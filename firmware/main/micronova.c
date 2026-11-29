@@ -354,6 +354,14 @@ static const int HOT_N = sizeof(HOT_ADDRS) / sizeof(HOT_ADDRS[0]);
 
 /* Ajoute une adresse à la liste froide, sauf si elle y est déjà ou si la liste
  * prioritaire la lit : une adresse lue deux fois allonge le tour pour rien. */
+/* Un registre est lu en continu s'il est dans la liste chaude ou dans la froide. */
+static bool mn_is_polled(uint16_t addr)
+{
+    for (int i = 0; i < HOT_N; i++) if (HOT_ADDRS[i] == addr) return true;
+    for (int i = 0; i < poll_list_count; i++) if (poll_list[i] == addr) return true;
+    return false;
+}
+
 static void poll_list_add(uint16_t addr)
 {
     if (poll_list_count >= POLL_LIST_MAX) return;
@@ -1349,14 +1357,12 @@ char *mn_registers_live_json(void)
             cJSON_AddNumberToObject(r, "raw",    v);
             char raw_hex[6]; snprintf(raw_hex, sizeof(raw_hex), "0x%02X", v);
             cJSON_AddStringToObject(r, "raw_hex", raw_hex);
-            bool polled = false;
-            for (int j = 0; j < poll_list_count; j++) if (poll_list[j] == a) { polled = true; break; }
-            cJSON_AddBoolToObject(r, "polled", polled);
+            cJSON_AddBoolToObject(r, "polled", mn_is_polled(a));
             cJSON_AddItemToArray(arr, r);
         }
-        /* Second: unlabeled polled entries - auto-name them "RAW_<hex>" */
-        for (int j = 0; j < poll_list_count; j++) {
-            uint16_t a = poll_list[j];
+        /* Ensuite les registres lus sans libellé, chauds puis froids, nommés "RAW_<hex>" */
+        for (int j = 0; j < HOT_N + poll_list_count; j++) {
+            uint16_t a = j < HOT_N ? HOT_ADDRS[j] : poll_list[j - HOT_N];
             if (a >= MN_RAM_MAX || emitted[a]) continue;
             emitted[a] = true;
             cJSON *r = cJSON_CreateObject();
