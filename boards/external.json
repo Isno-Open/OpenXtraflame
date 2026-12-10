@@ -5,13 +5,14 @@
     "choisi pour tomber sur les GPIO exposes de l'ATOM Lite. Micronova = 1200 8N2,",
     "mais micronova.c force ce reglage au boot ; ces valeurs servent au premier",
     "setup UART. Une carte nommee, pas lue.",
-    "web_install false : cette voie n'est validee sur aucun poele, elle n'est donc pas",
-    "proposee par la page d'installation par le navigateur. A retirer le jour ou elle l'est."
+    "status experimental : cette voie n'est validee sur aucun poele. La page d'installation par",
+    "le navigateur la propose quand meme, pour qui veut faire son propre montage (optocoupleur),",
+    "et l'affiche comme a l'etude. A retirer le jour ou elle est validee."
   ],
   "id": "external",
   "name": "external-esp32",
-  "label": "ESP32 (external)",
-  "web_install": false,
+  "label": "ESP32 (external, TX 23 / RX 19)",
+  "status": "experimental",
   "mcu": "esp32",
   "uart": { "num": 1, "tx": 23, "rx": 19, "baud": 1200, "data_bits": 8, "parity": "none", "stop_bits": 2 },
   "ui": { "button": 0, "button_active_low": true, "led": 2, "led_active_high": true }
