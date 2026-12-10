@@ -10,7 +10,7 @@
   ],
   "id": "external",
   "name": "external-esp32",
-  "label": "ESP32 externe sur le bus du poele",
+  "label": "ESP32 (external)",
   "web_install": false,
   "mcu": "esp32",
   "uart": { "num": 1, "tx": 23, "rx": 19, "baud": 1200, "data_bits": 8, "parity": "none", "stop_bits": 2 },
