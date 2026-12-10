@@ -4,6 +4,8 @@
 #
 #   bash scripts/release.sh
 #   -> dist/openextraflame-<cible>.bin                 image seule, pour l'onglet OTA (Pull)
+#   -> dist/openxtraflame-<cible>-full.bin             image complete, a ecrire a 0x0 (carte vierge,
+#                                                      installation par le navigateur)
 #   -> dist/openxtraflame-<cible>-<version>.tar.gz     bootloader + partitions + ota_data + image + flash.sh
 #
 # Cibles : blacklabel (module Extraflame d'origine, reflash) et external (ESP32 spare, M5Stack).
@@ -25,6 +27,10 @@ for target in blacklabel external; do
   run "idf.py -B $B -DSDKCONFIG=$B/sdkconfig -DIDF_TARGET=esp32 -DBOARD=$target build" | tail -n 3
   [ "$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['project_version'])" "$B/project_description.json")" = "$VER" ] || { echo "version compilee != $VER"; exit 1; }
   cp "$B/openextraflame.bin" "$ROOT/dist/openextraflame-$target.bin"
+  # Image complete : les memes fichiers aux memes adresses (flash_args), fusionnes par ESP-IDF. C'est
+  # elle que la page d'installation par le navigateur ecrit, d'ou son nom en <cible>-full.bin.
+  run "idf.py -B $B merge-bin -o openxtraflame-$target-full.bin" | tail -n 1
+  cp "$B/openxtraflame-$target-full.bin" "$ROOT/dist/"
   P="$ROOT/dist/pkg-$target"; rm -rf "$P"; mkdir -p "$P"
   cp "$B/bootloader/bootloader.bin" "$B/partition_table/partition-table.bin" "$B/ota_data_initial.bin" "$B/openextraflame.bin" "$P/"
   # Offsets : ceux de partitions.csv et du bootloader ESP32 (0x1000), repris de flash_args.
