@@ -162,6 +162,8 @@ void app_main(void)
      *    references, so lifetime = program lifetime anyway. */
     static app_config_t cfg;
     config_nvs_load(&cfg);
+    /* Carte ISNO : le launcher a pu deposer le WiFi du client (config_nvs.h). */
+    config_nvs_adopt_launcher_wifi(&cfg);
     ESP_LOGI(TAG, "Config loaded: provisioned=%s, wifi_ssid='%s', mqtt_host='%s'",
              cfg.provisioned ? "yes" : "no",
              cfg.wifi_ssid,

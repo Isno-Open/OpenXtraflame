@@ -196,6 +196,54 @@ esp_err_t config_nvs_load(app_config_t *cfg)
     return ESP_OK;
 }
 
+/* Le WiFi depose par le launcher ISNO : contrat du launcher (son isno_core/wifi_share.h,
+ * decrit dans son docs/WIFI-PARTAGE.md). Ces trois noms en sont la copie, ce sont des
+ * valeurs sur le fil. Bornes du 802.11 : SSID de 1 a 32 octets, clef de 8 a 64. */
+#define LAUNCHER_WIFI_NS       "isno_wifi"
+#define LAUNCHER_WIFI_KEY_SSID "ssid"
+#define LAUNCHER_WIFI_KEY_PASS "pass"
+#define LAUNCHER_SSID_BUF      33
+#define LAUNCHER_PASS_BUF      65
+#define LAUNCHER_PASS_MIN      8
+
+bool config_nvs_adopt_launcher_wifi(app_config_t *cfg)
+{
+    if (cfg == NULL || cfg->provisioned) {
+        return false;   /* le module a son reseau : il prime */
+    }
+
+    char ssid[LAUNCHER_SSID_BUF] = "", pass[LAUNCHER_PASS_BUF] = "";
+    nvs_handle_t src;
+    if (nvs_open(LAUNCHER_WIFI_NS, NVS_READONLY, &src) != ESP_OK) {
+        return false;   /* pas de launcher sur cette carte */
+    }
+    size_t ls = sizeof ssid, lp = sizeof pass;
+    /* Une valeur plus longue que le tampon rend une erreur : refusee, jamais tronquee. */
+    bool ok = nvs_get_str(src, LAUNCHER_WIFI_KEY_SSID, ssid, &ls) == ESP_OK && ssid[0] != '\0';
+    if (ok && nvs_get_str(src, LAUNCHER_WIFI_KEY_PASS, pass, &lp) != ESP_OK) {
+        ok = false;     /* clef absente ou hors bornes : le depot est incomplet */
+    }
+    nvs_close(src);
+    size_t plen = strlen(pass);
+    if (!ok || (plen != 0 && plen < LAUNCHER_PASS_MIN)) {
+        return false;
+    }
+
+    /* On travaille sur une copie : `cfg` ne change que si l'enregistrement a tenu, sinon
+     * le reseau servirait ce demarrage-ci puis serait redemande au suivant. */
+    static app_config_t next;   /* ~1 Ko : hors de la pile de la tache principale */
+    next = *cfg;
+    strlcpy(next.wifi_ssid, ssid, sizeof(next.wifi_ssid));
+    strlcpy(next.wifi_password, pass, sizeof(next.wifi_password));
+    next.provisioned = true;   /* sans ce drapeau, main.c ignore le reseau */
+    if (config_nvs_save(&next) != ESP_OK) {
+        return false;
+    }
+    *cfg = next;
+    ESP_LOGI(TAG, "reseau repris du launcher ISNO");   /* jamais le nom ni la clef */
+    return true;
+}
+
 esp_err_t config_nvs_save(const app_config_t *cfg)
 {
     nvs_handle_t h;

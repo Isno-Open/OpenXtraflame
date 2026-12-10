@@ -140,6 +140,12 @@ esp_err_t config_nvs_load(app_config_t *cfg);
 /* Save config to NVS */
 esp_err_t config_nvs_save(const app_config_t *cfg);
 
+/* Carte ISNO : reprend le WiFi que le launcher a depose avant de lancer le firmware, si le
+ * module n'est pas encore provisionne. Le range dans la config du module (avec le drapeau
+ * `provisioned`) et met `cfg` a jour. Rend vrai si un reseau a ete repris ; ne touche a rien
+ * sinon. Sans launcher (module flashe par USB), il n'y a rien a reprendre. */
+bool config_nvs_adopt_launcher_wifi(app_config_t *cfg);
+
 /* Reset config (=factory defaults) */
 esp_err_t config_nvs_reset(void);
 
