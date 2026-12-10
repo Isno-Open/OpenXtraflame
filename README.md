@@ -11,7 +11,9 @@ Custom firmware open-source pour les poêles à granulés Extraflame (et compati
 
 📖 **Le reverse complet, le dump du module Black Label et le protocole Micronova pas à pas** : [www.isno.fr/projets/openxtraflame](https://www.isno.fr/projets/openxtraflame)
 
-**Statut** : v0.1.0-rc3 (=release candidate, usage perso validé sur Extraflame Teodora Evo)
+**Statut** : release candidate, usage perso validé sur Extraflame Teodora Evo. Version courante : voir les [versions publiées](https://github.com/Isno-Open/OpenXtraflame/releases/latest).
+
+🔌 **Installer sans rien compiler** (module Black Label, depuis Chrome ou Edge) : [www.isno.fr/installer#openxtraflame](https://www.isno.fr/installer#openxtraflame). La sauvegarde du firmware d'origine reste à faire avant.
 
 ## Objectif
 
