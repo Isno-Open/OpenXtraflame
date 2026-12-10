@@ -4,10 +4,14 @@
     "releve dans firmware/main/hardware_config.h (cible EXTERNAL, 2026-07-07),",
     "choisi pour tomber sur les GPIO exposes de l'ATOM Lite. Micronova = 1200 8N2,",
     "mais micronova.c force ce reglage au boot ; ces valeurs servent au premier",
-    "setup UART. Une carte nommee, pas lue."
+    "setup UART. Une carte nommee, pas lue.",
+    "web_install false : cette voie n'est validee sur aucun poele, elle n'est donc pas",
+    "proposee par la page d'installation par le navigateur. A retirer le jour ou elle l'est."
   ],
   "id": "external",
   "name": "external-esp32",
+  "label": "ESP32 externe sur le bus du poele",
+  "web_install": false,
   "mcu": "esp32",
   "uart": { "num": 1, "tx": 23, "rx": 19, "baud": 1200, "data_bits": 8, "parity": "none", "stop_bits": 2 },
   "ui": { "button": 0, "button_active_low": true, "led": 2, "led_active_high": true }
