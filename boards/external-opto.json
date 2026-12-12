@@ -1,0 +1,23 @@
+{
+  "_comment": [
+    "ESP32-WROOM-32D d'appoint, cable sur le bus Micronova par un montage a",
+    "optocoupleurs (le meme qu'avec le composant micronova d'ESPHome) : UART TX 17 /",
+    "RX 16, 1200 8N2, signaux NON inverses cote ESP, broche de blocage RX GPIO4",
+    "(HAUTE pendant l'emission, BASSE sinon : l'echo n'arrive pas).",
+    "Variante de external.json, meme profil TARGET_EXTERNAL (toute carte sauf blacklabel).",
+    "uart.invert false : pas d'inversion RXD|TXD. uart.bus_enable_pin -1 : GPIO22",
+    "n'est pas pilote. Teste sur une Extraflame Terry Plus (001282800-002)."
+  ],
+  "id": "external-opto",
+  "name": "external-opto-esp32",
+  "label": "ESP32 (external-opto, TX 17 / RX 16)",
+  "status": "experimental",
+  "mcu": "esp32",
+  "uart": {
+    "num": 1, "tx": 17, "rx": 16, "baud": 1200, "data_bits": 8, "parity": "none", "stop_bits": 2,
+    "invert": false,
+    "rx_enable_pin": 4,
+    "bus_enable_pin": -1
+  },
+  "ui": { "button": 0, "button_active_low": true, "led": 2, "led_active_high": true }
+}
