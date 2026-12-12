@@ -102,5 +102,27 @@ Relevé par @Zippos92 (Alessio), [discussion #8](https://github.com/Isno-Open/Op
 |---|---|---|---|
 | 0x01 | RAM | température ambiante | conforme |
 | 0x21 | RAM | état du poêle | conforme |
-| 0x5A | RAM | semble suivre la sonde de la chambre de combustion | à confirmer |
+| 0x5A | RAM | semble suivre la sonde de la chambre de combustion | confirmé le 2026-12-12 (ci-dessous) |
 | 0x3E | RAM | descend à 0 pendant le nettoyage final, ce qui colle avec `FUMES_TEMP` (0 à l'arrêt) | à comparer à la télécommande poêle allumé |
+
+Second relevé le 2026-12-12, même montage sous le firmware OpenXtraflame (carte [`external-opto`](../boards/external-opto.json) : signaux non inversés, broche de blocage RX sur GPIO4), comparé à l'écran du poêle. Lecture seule, sauf les commandes de `0xE8` et de `0x21` indiquées.
+
+| Adresse | Mémoire | Ce qui est observé | État |
+|---|---|---|---|
+| 0x01 | RAM | 40 = 20 °C (valeur ÷ 2), comme l'écran | conforme |
+| 0x21 | RAM | état cohérent avec l'écran (0, 2, 3, 4, 6, 8) | conforme |
+| 0x33 | RAM | 16 (`0x10`, flamme perdue) quand l'écran affiche cette alarme | conforme |
+| 0x34 | RAM | puissance réelle : 4 quand l'écran affiche 04 | conforme |
+| 0x5A | RAM | température des fumées en °C, sans conversion : 59 quand l'écran affiche 59 °C (poêle éteint peu avant) | conforme |
+| 0xE8 | RAM | commande du module d'origine : `0x55` allume depuis l'état 0, `0xAA` éteint. En état 8 (alarme), `0xAA` est acquitté mais ignoré : l'alarme se remet à zéro sur l'écran | conforme |
+| 0x7F | EEPROM | 2 quand l'écran affiche la puissance 2 | conforme |
+| 0x7D | EEPROM | consigne ambiante : 22 quand l'écran affiche 22 | conforme |
+| 0x44 | EEPROM | 1, ventilation ambiante de l'écran | conforme |
+| 0xAB, 0xAC | EEPROM | ventilation des canaux 1 et 2 : 2 et 2, puis `0xAC` = 0 quand le canal 2 est éteint à l'écran | conforme |
+| 0x80, 0x81 | EEPROM | 37 et 37 : des **consignes** des canaux (6 à 38), pas des mesures. Les entrées Z1 et Z2 (sonde NTC 10k ou contact) sont pontées d'usine, la canalisation est alors toujours demandée | conforme |
+| 0xAF à 0xB2 | EEPROM | 0, programmes horaires désactivés comme à l'écran | conforme |
+| 0xF8 à 0xFD | EEPROM | horloge du poêle en BCD : jour de semaine (1 = lundi), heure, minute, jour, mois, année | conforme |
+| 0x1EA, 0x1EB | EEPROM banque 1 | heures totales : 8238 (lecture `loc 0x21`, pas `0x20`) | conforme |
+| 0x1EE, 0x1EF | EEPROM banque 1 | nombre d'allumages : 1935, puis 1936 après un allumage | conforme |
+
+À éviter sur ce poêle : écrire 1 dans `0x21` alors qu'il est en état 8 (alarme) a mis les ventilateurs au maximum, suivi des alarmes de dépression et d'extracteur de fumées. Pour allumer et éteindre, `0xE8` suffit.
