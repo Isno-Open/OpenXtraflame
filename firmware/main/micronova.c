@@ -1152,14 +1152,18 @@ esp_err_t micronova_start(void)
     /* GPIO22 = probable ENABLE d'un transceiver/level-shifter côté bus poêle
      * (=observé HIGH dans la capture QEMU du firmware original 2026-07-03).
      * Si ce pin n'est pas driven HIGH, le canal RX/TX peut être electriquement
-     * gated coupant toute communication avec le poêle. */
-    gpio_config_t gpio22_cfg = {
-        .pin_bit_mask = (1ULL << 22),
-        .mode = GPIO_MODE_OUTPUT,
-    };
-    ESP_ERROR_CHECK(gpio_config(&gpio22_cfg));
-    ESP_ERROR_CHECK(gpio_set_level((gpio_num_t)22, 1));
-    ESP_LOGI(TAG, "GPIO22 driven HIGH (=probable transceiver enable)");
+     * gated coupant toute communication avec le poêle.
+     * La broche vient de la carte (uart.bus_enable_pin, absente = 22 ; -1 = rien). */
+    const int bus_en_pin = (int)STOVE_BUS_ENABLE_PIN;
+    if (bus_en_pin >= 0) {
+        gpio_config_t bus_en_cfg = {
+            .pin_bit_mask = (1ULL << (bus_en_pin & 0x3F)),  /* & : -1 est filtre plus haut */
+            .mode = GPIO_MODE_OUTPUT,
+        };
+        ESP_ERROR_CHECK(gpio_config(&bus_en_cfg));
+        ESP_ERROR_CHECK(gpio_set_level((gpio_num_t)bus_en_pin, 1));
+        ESP_LOGI(TAG, "GPIO%d driven HIGH (=probable transceiver enable)", bus_en_pin);
+    }
 
     mn_mutex = xSemaphoreCreateMutex();
     memset(&mn_snapshot, 0, sizeof(mn_snapshot));
