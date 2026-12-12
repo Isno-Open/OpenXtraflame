@@ -91,3 +91,16 @@ Si votre poêle n'est pas Teodora Evo I_VENT et si OpenXtraflame le détecte mal
 5. Regarder si le registre `EEP_SET_POWER` bouge en direct
 6. Si oui = votre poêle est bien I_VENT (=Teodora Evo compatible)
 7. Sinon = testez les autres tables (à documenter dans une PR)
+
+## Relevés sur des poêles réels
+
+### Terry Plus (code 001282800-002, type `I_CANAL_2`)
+
+Relevé par @Zippos92 (Alessio), [discussion #8](https://github.com/Isno-Open/OpenXtraflame/discussions/8), le 2026-12-11. Montage : ESP32-WROOM-32D (DevKit HW-394) sur le bus Micronova par une interface à optocoupleur faite maison, sous ESPHome (`micronova`), 1200 bauds 8N2. Le type `I_CANAL_2` vient de [MODELES.md](MODELES.md), pas du relevé.
+
+| Adresse | Mémoire | Ce qui est observé | État |
+|---|---|---|---|
+| 0x01 | RAM | température ambiante | conforme |
+| 0x21 | RAM | état du poêle | conforme |
+| 0x5A | RAM | semble suivre la sonde de la chambre de combustion | à confirmer |
+| 0x3E | RAM | descend à 0 pendant le nettoyage final, ce qui colle avec `FUMES_TEMP` (0 à l'arrêt) | à comparer à la télécommande poêle allumé |
