@@ -44,6 +44,10 @@ static const char *TAG = "MICRONOVA";
 #define MN_TX_BUFFER_SIZE   256
 #define MN_TIMEOUT_MS       1000
 
+/* Inversion de ligne propre à la carte (boards/<carte>.json, uart.invert ;
+ * absente = RXD_INV|TXD_INV, le montage d'origine). */
+#define MN_UART_INV_MASK    (STOVE_UART_INVERT ? (UART_SIGNAL_RXD_INV | UART_SIGNAL_TXD_INV) : 0)
+
 extern EventGroupHandle_t app_event_group;
 extern const int STOVE_ONLINE_BIT;
 
@@ -853,9 +857,11 @@ char *mn_rx_raw_sample(int duration_ms)
     /* Restore UART on this pin */
     uart_set_pin(STOVE_UART_NUM, STOVE_UART_TX_PIN, STOVE_UART_RX_PIN,
                  UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
-    /* Re-enable inversion (=we reset the pin so line-inverse might have been lost) */
-    uart_set_line_inverse(STOVE_UART_NUM,
-                          UART_SIGNAL_RXD_INV | UART_SIGNAL_TXD_INV);
+    /* Re-enable inversion (=we reset the pin so line-inverse might have been lost).
+     * Only on boards that invert (uart.invert, default true). */
+    if (MN_UART_INV_MASK) {
+        uart_set_line_inverse(STOVE_UART_NUM, MN_UART_INV_MASK);
+    }
     gpio_set_pull_mode((gpio_num_t)STOVE_UART_RX_PIN, GPIO_PULLUP_ONLY);
 
     int duty_pct = samples > 0 ? (int)((high_count * 100) / samples) : 0;
@@ -1111,9 +1117,12 @@ esp_err_t micronova_start(void)
      * uart_set_pin() peut interférer avec le bit d'inversion du GPIO matrix. */
     ESP_ERROR_CHECK(uart_param_config(STOVE_UART_NUM, &cfg));
 
-    ESP_ERROR_CHECK(uart_set_line_inverse(STOVE_UART_NUM,
-                                          UART_SIGNAL_RXD_INV | UART_SIGNAL_TXD_INV));
-    ESP_LOGI(TAG, "UART%d line inversion set (0x24 = RXD_INV|TXD_INV)", STOVE_UART_NUM);
+    if (MN_UART_INV_MASK) {
+        ESP_ERROR_CHECK(uart_set_line_inverse(STOVE_UART_NUM, MN_UART_INV_MASK));
+        ESP_LOGI(TAG, "UART%d line inversion set (0x24 = RXD_INV|TXD_INV)", STOVE_UART_NUM);
+    } else {
+        ESP_LOGI(TAG, "UART%d line inversion disabled by board", STOVE_UART_NUM);
+    }
 
     ESP_ERROR_CHECK(uart_set_pin(STOVE_UART_NUM,
                                  STOVE_UART_TX_PIN,
@@ -1128,9 +1137,10 @@ esp_err_t micronova_start(void)
 
     /* Re-poser l'inversion APRÈS uart_set_pin, au cas où v5.x l'aurait clearée.
      * L'appel est idempotent et fixe CONF0.RXD_INV=1 CONF0.TXD_INV=1. */
-    ESP_ERROR_CHECK(uart_set_line_inverse(STOVE_UART_NUM,
-                                          UART_SIGNAL_RXD_INV | UART_SIGNAL_TXD_INV));
-    ESP_LOGI(TAG, "UART%d line inversion re-applied post pin/driver", STOVE_UART_NUM);
+    if (MN_UART_INV_MASK) {
+        ESP_ERROR_CHECK(uart_set_line_inverse(STOVE_UART_NUM, MN_UART_INV_MASK));
+        ESP_LOGI(TAG, "UART%d line inversion re-applied post pin/driver", STOVE_UART_NUM);
+    }
 
     /* Bus open-collector: force le pull-up interne sur RX pour maintenir l'idle
      * HIGH quand le poêle ne parle pas. uart_set_pin() désactive les pull-ups
