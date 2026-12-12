@@ -48,6 +48,30 @@ static const char *TAG = "MICRONOVA";
  * absente = RXD_INV|TXD_INV, le montage d'origine). */
 #define MN_UART_INV_MASK    (STOVE_UART_INVERT ? (UART_SIGNAL_RXD_INV | UART_SIGNAL_TXD_INV) : 0)
 
+/* Broche de blocage de la réception (uart.rx_enable_pin), comme enable_rx_pin
+ * du composant micronova d'ESPHome : HAUTE pendant l'émission, BASSE sinon.
+ * Sans broche déclarée, rien n'est piloté. */
+static void mn_rx_block(bool block)
+{
+    if ((int)STOVE_RX_ENABLE_PIN >= 0) {
+        gpio_set_level((gpio_num_t)STOVE_RX_ENABLE_PIN, block ? 1 : 0);
+    }
+}
+
+/* Émet sur le bus : broche de blocage HAUTE, write, attente de la fin
+ * d'émission, broche BASSE. Avec une broche de blocage, on ne la relâche
+ * qu'une fois l'émission vraiment finie (sinon l'écho passerait). */
+static void mn_uart_send(const uint8_t *buf, size_t len, TickType_t wait)
+{
+    mn_rx_block(true);
+    uart_write_bytes(STOVE_UART_NUM, (const char *)buf, len);
+    if (uart_wait_tx_done(STOVE_UART_NUM, wait) == ESP_ERR_TIMEOUT
+        && (int)STOVE_RX_ENABLE_PIN >= 0) {
+        uart_wait_tx_done(STOVE_UART_NUM, pdMS_TO_TICKS(2000));
+    }
+    mn_rx_block(false);
+}
+
 extern EventGroupHandle_t app_event_group;
 extern const int STOVE_ONLINE_BIT;
 
@@ -495,8 +519,7 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
     }
 
     uart_flush(STOVE_UART_NUM);
-    uart_write_bytes(STOVE_UART_NUM, (const char *)tx, tx_len);
-    uart_wait_tx_done(STOVE_UART_NUM, pdMS_TO_TICKS(50));
+    mn_uart_send(tx, tx_len, pdMS_TO_TICKS(50));
 
     if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
         mn_snapshot.tx_frames_count++;
@@ -632,8 +655,7 @@ char *mn_sniffer_capture(int duration_ms)
 
         if (!ping_sent && esp_timer_get_time() >= ping_at) {
             uint8_t ping[2] = { 0x00, 0x21 };  /* Micronova read STOVE_STATUS */
-            uart_write_bytes(STOVE_UART_NUM, (const char *)ping, sizeof(ping));
-            uart_wait_tx_done(STOVE_UART_NUM, pdMS_TO_TICKS(50));
+            mn_uart_send(ping, sizeof(ping), pdMS_TO_TICKS(50));
             ping_sent = true;
         }
     }
@@ -738,8 +760,7 @@ char *mn_raw_tx_ex(const char *tx_hex, int timeout_ms, bool wrap_slip)
         tx_wire_len = tx_len;
         memcpy(tx_wire, tx, tx_len);
     }
-    uart_write_bytes(STOVE_UART_NUM, (const char *)tx_wire, tx_wire_len);
-    uart_wait_tx_done(STOVE_UART_NUM, pdMS_TO_TICKS(100));
+    mn_uart_send(tx_wire, tx_wire_len, pdMS_TO_TICKS(100));
 
     uint8_t rx[128];
     int rx_len = uart_read_bytes(STOVE_UART_NUM, rx, sizeof(rx),
@@ -786,6 +807,7 @@ char *mn_tx_self_check(void)
      * at 38400 baud = ~13ms). */
     uint8_t burst[50];
     memset(burst, 0x55, sizeof(burst));
+    mn_rx_block(true);
     uart_write_bytes(STOVE_UART_NUM, (const char *)burst, sizeof(burst));
 
     /* Sample during the burst - ~30ms window covers the 13ms actual TX
@@ -798,7 +820,11 @@ char *mn_tx_self_check(void)
         if (lvl) high_count++;
         samples++;
     }
-    uart_wait_tx_done(STOVE_UART_NUM, pdMS_TO_TICKS(50));
+    if (uart_wait_tx_done(STOVE_UART_NUM, pdMS_TO_TICKS(50)) == ESP_ERR_TIMEOUT
+        && (int)STOVE_RX_ENABLE_PIN >= 0) {
+        uart_wait_tx_done(STOVE_UART_NUM, pdMS_TO_TICKS(2000));
+    }
+    mn_rx_block(false);
 
     int duty_pct = samples > 0 ? (int)((high_count * 100) / samples) : 0;
 
@@ -954,8 +980,7 @@ char *mn_addr_scan(uint8_t opcode, uint8_t start, uint8_t end, int per_addr_ms)
     for (int a = start; a <= (int)end; a++) {
         uart_flush(STOVE_UART_NUM);
         uint8_t tx[2] = { opcode, (uint8_t)a };
-        uart_write_bytes(STOVE_UART_NUM, (const char *)tx, 2);
-        uart_wait_tx_done(STOVE_UART_NUM, pdMS_TO_TICKS(50));
+        mn_uart_send(tx, 2, pdMS_TO_TICKS(50));
 
         uint8_t rx[16];
         int got = uart_read_bytes(STOVE_UART_NUM, rx, sizeof(rx),
@@ -1115,6 +1140,20 @@ esp_err_t micronova_start(void)
      *   → uart_driver_install
      * L'inversion doit être posée AVANT uart_set_pin car sur ESP-IDF v5.x,
      * uart_set_pin() peut interférer avec le bit d'inversion du GPIO matrix. */
+    /* Broche de blocage RX (si la carte en déclare une) : sortie BASSE dès le
+     * boot, avant toute émission. */
+    const int rx_en_pin = (int)STOVE_RX_ENABLE_PIN;
+    if (rx_en_pin >= 0) {
+        gpio_config_t rx_en_cfg = {
+            .pin_bit_mask = (1ULL << (rx_en_pin & 0x3F)),  /* & : -1 est filtre plus haut */
+            .mode = GPIO_MODE_OUTPUT,
+        };
+        ESP_ERROR_CHECK(gpio_set_level((gpio_num_t)rx_en_pin, 0));
+        ESP_ERROR_CHECK(gpio_config(&rx_en_cfg));
+        ESP_ERROR_CHECK(gpio_set_level((gpio_num_t)rx_en_pin, 0));
+        ESP_LOGI(TAG, "GPIO%d = RX enable (LOW idle, HIGH while transmitting)", rx_en_pin);
+    }
+
     ESP_ERROR_CHECK(uart_param_config(STOVE_UART_NUM, &cfg));
 
     if (MN_UART_INV_MASK) {
