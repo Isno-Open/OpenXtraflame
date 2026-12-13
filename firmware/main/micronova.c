@@ -44,6 +44,34 @@ static const char *TAG = "MICRONOVA";
 #define MN_TX_BUFFER_SIZE   256
 #define MN_TIMEOUT_MS       1000
 
+/* Inversion de ligne propre à la carte (boards/<carte>.json, uart.invert ;
+ * absente = RXD_INV|TXD_INV, le montage d'origine). */
+#define MN_UART_INV_MASK    (STOVE_UART_INVERT ? (UART_SIGNAL_RXD_INV | UART_SIGNAL_TXD_INV) : 0)
+
+/* Broche de blocage de la réception (uart.rx_enable_pin), comme enable_rx_pin
+ * du composant micronova d'ESPHome : HAUTE pendant l'émission, BASSE sinon.
+ * Sans broche déclarée, rien n'est piloté. */
+static void mn_rx_block(bool block)
+{
+    if ((int)STOVE_RX_ENABLE_PIN >= 0) {
+        gpio_set_level((gpio_num_t)STOVE_RX_ENABLE_PIN, block ? 1 : 0);
+    }
+}
+
+/* Émet sur le bus : broche de blocage HAUTE, write, attente de la fin
+ * d'émission, broche BASSE. Avec une broche de blocage, on ne la relâche
+ * qu'une fois l'émission vraiment finie (sinon l'écho passerait). */
+static void mn_uart_send(const uint8_t *buf, size_t len, TickType_t wait)
+{
+    mn_rx_block(true);
+    uart_write_bytes(STOVE_UART_NUM, (const char *)buf, len);
+    if (uart_wait_tx_done(STOVE_UART_NUM, wait) == ESP_ERR_TIMEOUT
+        && (int)STOVE_RX_ENABLE_PIN >= 0) {
+        uart_wait_tx_done(STOVE_UART_NUM, pdMS_TO_TICKS(2000));
+    }
+    mn_rx_block(false);
+}
+
 extern EventGroupHandle_t app_event_group;
 extern const int STOVE_ONLINE_BIT;
 
@@ -491,8 +519,7 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
     }
 
     uart_flush(STOVE_UART_NUM);
-    uart_write_bytes(STOVE_UART_NUM, (const char *)tx, tx_len);
-    uart_wait_tx_done(STOVE_UART_NUM, pdMS_TO_TICKS(50));
+    mn_uart_send(tx, tx_len, pdMS_TO_TICKS(50));
 
     if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
         mn_snapshot.tx_frames_count++;
@@ -518,12 +545,27 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
     }
 
     if (rx[0] == loc && rx[1] == addr) {
+        /* Ressemble à un écho. Mais sans écho (montage qui bloque la réception
+         * pendant l'émission, uart.rx_enable_pin), une vraie réponse [cks, val]
+         * peut avoir cette forme : cks == loc et val == addr, soit addr 0x00 ou
+         * 0x80 avec val == addr. Si rien ne suit et que les 2 octets forment une
+         * réponse valide, ce sont eux la réponse. Seulement avec la broche de
+         * blocage : une carte qui reçoit l'écho prendrait sinon l'écho d'une
+         * lecture restée sans réponse pour la réponse. */
+        uint8_t first[2] = { rx[0], rx[1] };
         ESP_LOGI(TAG, "RX echo detected [0x%02X 0x%02X], reading real reply",
                  rx[0], rx[1]);
         int got2 = uart_read_bytes(STOVE_UART_NUM, rx, 2, pdMS_TO_TICKS(MN_TIMEOUT_MS));
         if (got2 != 2) {
-            ESP_LOGW(TAG, "no reply after echo reg=0x%03X (got %d/2)", reg_addr, got2);
-            return false;
+            if ((int)STOVE_RX_ENABLE_PIN >= 0 && got2 <= 0
+                && first[0] == (uint8_t)((loc + addr + first[1]) & 0xFF)) {
+                ESP_LOGI(TAG, "nothing after 'echo' reg=0x%03X: it was the reply", reg_addr);
+                rx[0] = first[0];
+                rx[1] = first[1];
+            } else {
+                ESP_LOGW(TAG, "no reply after echo reg=0x%03X (got %d/2)", reg_addr, got2);
+                return false;
+            }
         }
     }
 
@@ -628,8 +670,7 @@ char *mn_sniffer_capture(int duration_ms)
 
         if (!ping_sent && esp_timer_get_time() >= ping_at) {
             uint8_t ping[2] = { 0x00, 0x21 };  /* Micronova read STOVE_STATUS */
-            uart_write_bytes(STOVE_UART_NUM, (const char *)ping, sizeof(ping));
-            uart_wait_tx_done(STOVE_UART_NUM, pdMS_TO_TICKS(50));
+            mn_uart_send(ping, sizeof(ping), pdMS_TO_TICKS(50));
             ping_sent = true;
         }
     }
@@ -734,8 +775,7 @@ char *mn_raw_tx_ex(const char *tx_hex, int timeout_ms, bool wrap_slip)
         tx_wire_len = tx_len;
         memcpy(tx_wire, tx, tx_len);
     }
-    uart_write_bytes(STOVE_UART_NUM, (const char *)tx_wire, tx_wire_len);
-    uart_wait_tx_done(STOVE_UART_NUM, pdMS_TO_TICKS(100));
+    mn_uart_send(tx_wire, tx_wire_len, pdMS_TO_TICKS(100));
 
     uint8_t rx[128];
     int rx_len = uart_read_bytes(STOVE_UART_NUM, rx, sizeof(rx),
@@ -782,6 +822,7 @@ char *mn_tx_self_check(void)
      * at 38400 baud = ~13ms). */
     uint8_t burst[50];
     memset(burst, 0x55, sizeof(burst));
+    mn_rx_block(true);
     uart_write_bytes(STOVE_UART_NUM, (const char *)burst, sizeof(burst));
 
     /* Sample during the burst - ~30ms window covers the 13ms actual TX
@@ -794,7 +835,11 @@ char *mn_tx_self_check(void)
         if (lvl) high_count++;
         samples++;
     }
-    uart_wait_tx_done(STOVE_UART_NUM, pdMS_TO_TICKS(50));
+    if (uart_wait_tx_done(STOVE_UART_NUM, pdMS_TO_TICKS(50)) == ESP_ERR_TIMEOUT
+        && (int)STOVE_RX_ENABLE_PIN >= 0) {
+        uart_wait_tx_done(STOVE_UART_NUM, pdMS_TO_TICKS(2000));
+    }
+    mn_rx_block(false);
 
     int duty_pct = samples > 0 ? (int)((high_count * 100) / samples) : 0;
 
@@ -853,9 +898,11 @@ char *mn_rx_raw_sample(int duration_ms)
     /* Restore UART on this pin */
     uart_set_pin(STOVE_UART_NUM, STOVE_UART_TX_PIN, STOVE_UART_RX_PIN,
                  UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
-    /* Re-enable inversion (=we reset the pin so line-inverse might have been lost) */
-    uart_set_line_inverse(STOVE_UART_NUM,
-                          UART_SIGNAL_RXD_INV | UART_SIGNAL_TXD_INV);
+    /* Re-enable inversion (=we reset the pin so line-inverse might have been lost).
+     * Only on boards that invert (uart.invert, default true). */
+    if (MN_UART_INV_MASK) {
+        uart_set_line_inverse(STOVE_UART_NUM, MN_UART_INV_MASK);
+    }
     gpio_set_pull_mode((gpio_num_t)STOVE_UART_RX_PIN, GPIO_PULLUP_ONLY);
 
     int duty_pct = samples > 0 ? (int)((high_count * 100) / samples) : 0;
@@ -948,8 +995,7 @@ char *mn_addr_scan(uint8_t opcode, uint8_t start, uint8_t end, int per_addr_ms)
     for (int a = start; a <= (int)end; a++) {
         uart_flush(STOVE_UART_NUM);
         uint8_t tx[2] = { opcode, (uint8_t)a };
-        uart_write_bytes(STOVE_UART_NUM, (const char *)tx, 2);
-        uart_wait_tx_done(STOVE_UART_NUM, pdMS_TO_TICKS(50));
+        mn_uart_send(tx, 2, pdMS_TO_TICKS(50));
 
         uint8_t rx[16];
         int got = uart_read_bytes(STOVE_UART_NUM, rx, sizeof(rx),
@@ -1109,11 +1155,28 @@ esp_err_t micronova_start(void)
      *   → uart_driver_install
      * L'inversion doit être posée AVANT uart_set_pin car sur ESP-IDF v5.x,
      * uart_set_pin() peut interférer avec le bit d'inversion du GPIO matrix. */
+    /* Broche de blocage RX (si la carte en déclare une) : sortie BASSE dès le
+     * boot, avant toute émission. */
+    const int rx_en_pin = (int)STOVE_RX_ENABLE_PIN;
+    if (rx_en_pin >= 0) {
+        gpio_config_t rx_en_cfg = {
+            .pin_bit_mask = (1ULL << (rx_en_pin & 0x3F)),  /* & : -1 est filtre plus haut */
+            .mode = GPIO_MODE_OUTPUT,
+        };
+        ESP_ERROR_CHECK(gpio_set_level((gpio_num_t)rx_en_pin, 0));
+        ESP_ERROR_CHECK(gpio_config(&rx_en_cfg));
+        ESP_ERROR_CHECK(gpio_set_level((gpio_num_t)rx_en_pin, 0));
+        ESP_LOGI(TAG, "GPIO%d = RX enable (LOW idle, HIGH while transmitting)", rx_en_pin);
+    }
+
     ESP_ERROR_CHECK(uart_param_config(STOVE_UART_NUM, &cfg));
 
-    ESP_ERROR_CHECK(uart_set_line_inverse(STOVE_UART_NUM,
-                                          UART_SIGNAL_RXD_INV | UART_SIGNAL_TXD_INV));
-    ESP_LOGI(TAG, "UART%d line inversion set (0x24 = RXD_INV|TXD_INV)", STOVE_UART_NUM);
+    if (MN_UART_INV_MASK) {
+        ESP_ERROR_CHECK(uart_set_line_inverse(STOVE_UART_NUM, MN_UART_INV_MASK));
+        ESP_LOGI(TAG, "UART%d line inversion set (0x24 = RXD_INV|TXD_INV)", STOVE_UART_NUM);
+    } else {
+        ESP_LOGI(TAG, "UART%d line inversion disabled by board", STOVE_UART_NUM);
+    }
 
     ESP_ERROR_CHECK(uart_set_pin(STOVE_UART_NUM,
                                  STOVE_UART_TX_PIN,
@@ -1128,9 +1191,10 @@ esp_err_t micronova_start(void)
 
     /* Re-poser l'inversion APRÈS uart_set_pin, au cas où v5.x l'aurait clearée.
      * L'appel est idempotent et fixe CONF0.RXD_INV=1 CONF0.TXD_INV=1. */
-    ESP_ERROR_CHECK(uart_set_line_inverse(STOVE_UART_NUM,
-                                          UART_SIGNAL_RXD_INV | UART_SIGNAL_TXD_INV));
-    ESP_LOGI(TAG, "UART%d line inversion re-applied post pin/driver", STOVE_UART_NUM);
+    if (MN_UART_INV_MASK) {
+        ESP_ERROR_CHECK(uart_set_line_inverse(STOVE_UART_NUM, MN_UART_INV_MASK));
+        ESP_LOGI(TAG, "UART%d line inversion re-applied post pin/driver", STOVE_UART_NUM);
+    }
 
     /* Bus open-collector: force le pull-up interne sur RX pour maintenir l'idle
      * HIGH quand le poêle ne parle pas. uart_set_pin() désactive les pull-ups
@@ -1142,14 +1206,18 @@ esp_err_t micronova_start(void)
     /* GPIO22 = probable ENABLE d'un transceiver/level-shifter côté bus poêle
      * (=observé HIGH dans la capture QEMU du firmware original 2026-07-03).
      * Si ce pin n'est pas driven HIGH, le canal RX/TX peut être electriquement
-     * gated coupant toute communication avec le poêle. */
-    gpio_config_t gpio22_cfg = {
-        .pin_bit_mask = (1ULL << 22),
-        .mode = GPIO_MODE_OUTPUT,
-    };
-    ESP_ERROR_CHECK(gpio_config(&gpio22_cfg));
-    ESP_ERROR_CHECK(gpio_set_level((gpio_num_t)22, 1));
-    ESP_LOGI(TAG, "GPIO22 driven HIGH (=probable transceiver enable)");
+     * gated coupant toute communication avec le poêle.
+     * La broche vient de la carte (uart.bus_enable_pin, absente = 22 ; -1 = rien). */
+    const int bus_en_pin = (int)STOVE_BUS_ENABLE_PIN;
+    if (bus_en_pin >= 0) {
+        gpio_config_t bus_en_cfg = {
+            .pin_bit_mask = (1ULL << (bus_en_pin & 0x3F)),  /* & : -1 est filtre plus haut */
+            .mode = GPIO_MODE_OUTPUT,
+        };
+        ESP_ERROR_CHECK(gpio_config(&bus_en_cfg));
+        ESP_ERROR_CHECK(gpio_set_level((gpio_num_t)bus_en_pin, 1));
+        ESP_LOGI(TAG, "GPIO%d driven HIGH (=probable transceiver enable)", bus_en_pin);
+    }
 
     mn_mutex = xSemaphoreCreateMutex();
     memset(&mn_snapshot, 0, sizeof(mn_snapshot));
