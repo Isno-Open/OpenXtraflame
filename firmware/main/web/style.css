@@ -348,6 +348,14 @@ input:focus, select:focus {
     padding: 0.85rem 1.5rem;
     font-size: 1rem;
 }
+/* Bouton inactif (ex. « Allumer » poêle en marche) : il doit se voir. */
+.btn:disabled,
+.btn:disabled:hover {
+    opacity: 0.4;
+    cursor: not-allowed;
+    background: transparent;
+    border-color: var(--border);
+}
 
 /* Save bar sticky */
 .save-bar {
