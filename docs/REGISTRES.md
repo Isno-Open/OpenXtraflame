@@ -73,6 +73,8 @@ Relevé en désassemblant le firmware, sans exécution. À confirmer par mesure.
 
 La méthode de la communauté (écrire 1 ou 6 dans `0x21`) fonctionne sur la Teodora Evo, mais ce n'est pas celle du module officiel.
 
+**Le firmware suit cette table depuis le 2026-12-13** (`firmware/main/stove_command.c`, éprouvé par `firmware/test/`), avec une différence voulue : la commande est explicite (allumer, éteindre, acquitter) et non une bascule, et **l'allumage est refusé en alarme** (états 8 et 9). Raison : sur une Terry Plus en alarme, écrire 1 dans `0x21` a mis les ventilateurs au maximum ([STOVE-TYPES.md](STOVE-TYPES.md)). L'allumage par `0x55` est confirmé sur cette Terry Plus ; sur la Teodora Evo, il reste à constater.
+
 **Inventaire des écritures.** Dans tout le code, le module n'écrit en RAM que ces deux registres (`0xE8`, et `0x21` remis à 0 depuis l'état 9), et saute l'écriture si la valeur lue est déjà la bonne. Il n'écrit jamais `RAM_SBLOCCO` ni `RAM_RESET_UTENTE`. En EEPROM, il écrit les réglages du tableau ci-dessous, les programmes horaires (heures, consigne, puissance, et un octet 0 ou 1 par jour tiré d'un masque de 7 bits), et l'interrupteur général de programmation quand il existe pour le type.
 
 **Réglages acceptés du cloud**, chacun borné par les minimums et maximums de la table avant écriture en EEPROM :

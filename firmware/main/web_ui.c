@@ -101,6 +101,12 @@ static esp_err_t handle_stove_cmd(httpd_req_t *req)
     else if (strncmp(cmd, "setpoint/", 9) == 0) r = mn_set_setpoint(atoi(cmd + 9));
     else if (strncmp(cmd, "power/", 6) == 0)    r = mn_set_power(atoi(cmd + 6));
     else return httpd_resp_send_404(req);
+    if (r == ESP_ERR_INVALID_STATE) {
+        /* Refus lié à l'état du poêle (alarme, bus hors ligne), pas à la valeur. */
+        httpd_resp_set_status(req, "409 Conflict");
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"refused by the module: alarm, shutdown in progress or unknown stove state\"}");
+    }
     if (r != ESP_OK) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "value out of range");
     return httpd_resp_send(req, "{\"ok\":true}", 11);
 }

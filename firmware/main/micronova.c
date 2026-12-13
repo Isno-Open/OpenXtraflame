@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include "micronova.h"
+#include "stove_command.h"
 #include "config_nvs.h"
 #include "hardware_config.h"
 #include "alarm_history.h"
@@ -177,22 +178,97 @@ esp_err_t mn_set_ram(mn_ram_addr_t addr, uint8_t value)
 }
 
 /* Forward decl - defined below in the master-task block. */
-static void mn_enqueue_write(uint16_t addr, uint8_t value);
+static bool mn_enqueue_write(uint16_t addr, uint8_t value);
 
 esp_err_t mn_write_register(mn_ram_addr_t addr, uint8_t value)
 {
     if (addr >= MN_RAM_MAX) return ESP_ERR_INVALID_ARG;
+    if (!mn_enqueue_write((uint16_t)addr, value)) {
+        ESP_LOGW(TAG, "write queue full, dropped [0x%02x] = 0x%02x", addr, value);
+        return ESP_ERR_NO_MEM;   /* jamais un succès pour une écriture perdue */
+    }
     mn_set_ram(addr, value);
-    mn_enqueue_write((uint16_t)addr, value);
     ESP_LOGI(TAG, "queued write [0x%02x] = 0x%02x", addr, value);
     return ESP_OK;
 }
 
-/* Allumage et extinction par le registre d'état, la méthode mesurée sur la
- * Teodora Evo : écrire l'état demandé, le poêle enchaîne. */
-esp_err_t mn_turn_on(void)     { return mn_write_register(MN_RAM_STOVE_STATE, MN_STATE_STARTING); }
-esp_err_t mn_turn_off(void)    { return mn_write_register(MN_RAM_STOVE_STATE, MN_STATE_FINAL_CLEANING); }
-esp_err_t mn_clear_alarm(void) { return mn_write_register(MN_RAM_STOVE_STATE, MN_STATE_OFF); }
+/* Allumage, extinction et acquittement : la décision vit dans stove_command.c
+ * (logique du module d'origine, éprouvée par firmware/test/). Ici on lit l'état
+ * courant et on exécute le plan. Avant le 2026-12-13, l'allumage écrivait 1 dans
+ * 0x21 en toute circonstance : sur une Terry Plus en alarme, cela a mis les
+ * ventilateurs au maximum (docs/STOVE-TYPES.md). */
+/* Commande envoyée que l'état relu ne montre pas encore (voir stove_pending_t).
+ * Elle tombe dès que l'état change, ou après MN_PENDING_MAX_MS si le poêle n'a
+ * pas réagi (commande perdue ou ignorée). */
+#define MN_PENDING_MAX_MS 60000
+static stove_pending_t mn_pending = STOVE_PENDING_NONE;
+/* Le registre d'état a-t-il été LU depuis que le bus répond ? Le bus peut
+ * répondre avant la première lecture de 0x21, qui vaut alors le zéro du
+ * démarrage : « éteindre » le prendrait pour l'arrêt (revue Codex). Remis à
+ * faux quand le poêle ne répond plus. */
+static volatile bool   mn_state_read = false;
+static uint8_t         mn_pending_state;
+static int64_t         mn_pending_since_us;
+
+/* HTTP, MQTT et cloud appellent mn_run_request depuis des tâches différentes :
+ * la décision et le suivi de l'attente se font sous ce verrou, sinon un
+ * « allumer » et un « éteindre » simultanés voient tous deux « rien en attente ». */
+static SemaphoreHandle_t mn_cmd_mutex = NULL;
+
+static esp_err_t mn_run_request_locked(stove_request_t request);
+
+static esp_err_t mn_run_request(stove_request_t request)
+{
+    if (mn_cmd_mutex == NULL || xSemaphoreTake(mn_cmd_mutex, pdMS_TO_TICKS(1000)) != pdTRUE) {
+        ESP_LOGW(TAG, "command lock unavailable, refused");
+        return ESP_ERR_INVALID_STATE;
+    }
+    const esp_err_t r = mn_run_request_locked(request);
+    xSemaphoreGive(mn_cmd_mutex);
+    return r;
+}
+
+static esp_err_t mn_run_request_locked(stove_request_t request)
+{
+    mn_stove_state_snapshot_t snap = { 0 };
+    mn_get_snapshot(&snap);
+    /* L'état lu dans la mémoire du bus, pas l'instantané rafraîchi chaque seconde. */
+    const uint8_t state = mn_get_ram(MN_RAM_STOVE_STATE);
+    const bool known = snap.online && mn_state_read;
+    if (mn_pending != STOVE_PENDING_NONE
+        && (state != mn_pending_state || esp_timer_get_time() - mn_pending_since_us > MN_PENDING_MAX_MS * 1000LL)) {
+        mn_pending = STOVE_PENDING_NONE;
+    }
+    const stove_plan_t plan = stove_plan(request, known, state, mn_pending);
+    if (plan.kind == STOVE_PLAN_REFUSED) {
+        ESP_LOGW(TAG, "command refused (state %d): %s", (int)state, plan.reason);
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (plan.kind == STOVE_PLAN_NOTHING) {
+        ESP_LOGI(TAG, "nothing to write (state %d): %s", (int)state, plan.reason);
+        return ESP_OK;
+    }
+    ESP_LOGI(TAG, "state %d: %s", (int)state, plan.reason);
+    for (uint8_t i = 0; i < plan.count; i++) {
+        /* Écrire 0x21 met la mémoire à la valeur VOULUE avant que le poêle l'ait
+         * reçue : l'état redevient inconnu jusqu'à la prochaine lecture, sinon un
+         * allumage juste après l'acquittement contournerait la garde d'alarme. */
+        esp_err_t r = mn_write_register((mn_ram_addr_t)plan.writes[i].reg, plan.writes[i].value);
+        /* APRÈS l'écriture : une lecture en vol qui finirait entre les deux
+         * remettrait sinon l'état « connu » sur la valeur voulue (0). */
+        if (plan.writes[i].reg == STOVE_REG_STATE) mn_state_read = false;
+        if (r != ESP_OK) { mn_pending = STOVE_PENDING_NONE; return r; }
+    }
+    mn_pending = request == STOVE_REQUEST_ON ? STOVE_PENDING_ON
+               : request == STOVE_REQUEST_OFF ? STOVE_PENDING_OFF : STOVE_PENDING_NONE;
+    mn_pending_state = state;
+    mn_pending_since_us = esp_timer_get_time();
+    return ESP_OK;
+}
+
+esp_err_t mn_turn_on(void)     { return mn_run_request(STOVE_REQUEST_ON); }
+esp_err_t mn_turn_off(void)    { return mn_run_request(STOVE_REQUEST_OFF); }
+esp_err_t mn_clear_alarm(void) { return mn_run_request(STOVE_REQUEST_CLEAR_ALARM); }
 
 static esp_err_t mn_write_bounded(mn_ram_addr_t addr, int value, int min, int max)
 {
@@ -451,21 +527,38 @@ static mn_write_cmd_t write_q[WRITE_Q_SIZE];
 static int write_q_head = 0;
 static int write_q_tail = 0;
 
-static void mn_enqueue_write(uint16_t addr, uint8_t value)
+/* La file est remplie par les tâches HTTP, MQTT et cloud, et vidée par la tâche
+ * du bus : section critique, sinon deux écritures simultanées prennent la même
+ * case et l'une se perd sans bruit. */
+static portMUX_TYPE write_q_lock = portMUX_INITIALIZER_UNLOCKED;
+
+/* Rend false si la file est pleine : l'écriture n'est PAS partie. */
+static bool mn_enqueue_write(uint16_t addr, uint8_t value)
 {
+    bool queued = false;
+    taskENTER_CRITICAL(&write_q_lock);
     int next = (write_q_head + 1) % WRITE_Q_SIZE;
-    if (next == write_q_tail) return;  /* queue full, drop */
-    write_q[write_q_head].addr  = addr;
-    write_q[write_q_head].value = value;
-    write_q_head = next;
+    if (next != write_q_tail) {
+        write_q[write_q_head].addr  = addr;
+        write_q[write_q_head].value = value;
+        write_q_head = next;
+        queued = true;
+    }
+    taskEXIT_CRITICAL(&write_q_lock);
+    return queued;
 }
 
 static bool mn_dequeue_write(mn_write_cmd_t *out)
 {
-    if (write_q_head == write_q_tail) return false;
-    *out = write_q[write_q_tail];
-    write_q_tail = (write_q_tail + 1) % WRITE_Q_SIZE;
-    return true;
+    bool got = false;
+    taskENTER_CRITICAL(&write_q_lock);
+    if (write_q_head != write_q_tail) {
+        *out = write_q[write_q_tail];
+        write_q_tail = (write_q_tail + 1) % WRITE_Q_SIZE;
+        got = true;
+    }
+    taskEXIT_CRITICAL(&write_q_lock);
+    return got;
 }
 
 /* Send one Micronova RWMS transaction and update the RAM shadow.
@@ -585,9 +678,16 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
      * PAS une vraie reply avec la valeur stove. Écrire dans le shadow avec ces
      * bytes met la CHECKSUM (=0x24=36 pour A0/7F/05) au lieu de la valeur écrite.
      * Solution : après write, mettre le shadow à la valeur qu'on VOULAIT écrire. */
-    if (reg_addr < MN_RAM_MAX) {
+    /* Le registre d'état décide des commandes (stove_command.c) : une lecture à
+     * la somme fausse n'y entre pas, ni dans la mémoire ni comme état connu.
+     * Une seule réponse bruitée donnant 0 au lieu de 8 aurait levé la garde
+     * d'alarme (relecture du 2026-12-13). Les autres registres gardent la valeur. */
+    const bool state_reg = !is_write && reg_addr == MN_RAM_STOVE_STATE;
+    const bool cksum_ok = cksum == expected_cksum;
+    if (reg_addr < MN_RAM_MAX && !(state_reg && !cksum_ok)) {
         mn_set_ram((mn_ram_addr_t)reg_addr, is_write ? value_to_write : value);
     }
+    if (state_reg && cksum_ok) mn_state_read = true;
     mn_debug_push(MN_DIR_TX_REPLY, addr, is_write ? value_to_write : value);
 
     if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
@@ -1124,6 +1224,7 @@ static void mn_watchdog_task(void *arg)
             /* Aucun byte reçu depuis 5s = poêle offline */
             if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(200)) == pdTRUE) {
                 mn_snapshot.online = false;
+                mn_state_read = false;
                 xSemaphoreGive(mn_mutex);
             }
             xEventGroupClearBits(app_event_group, STOVE_ONLINE_BIT);
@@ -1220,6 +1321,7 @@ esp_err_t micronova_start(void)
     }
 
     mn_mutex = xSemaphoreCreateMutex();
+    mn_cmd_mutex = xSemaphoreCreateMutex();
     memset(&mn_snapshot, 0, sizeof(mn_snapshot));
     memset(mn_ram_shadow, 0, sizeof(mn_ram_shadow));
 
@@ -1390,7 +1492,7 @@ char *mn_registers_live_json(void)
 {
     /* Adresses validées 2026-07-07 sur Teodora Evo I_VENT */
     struct { uint16_t a; const char *name; const char *unit; const char *hint; } LABELS[] = {
-        { MN_RAM_STOVE_STATE,   "MACHINE_STATE","enum",   "0x21 Extraflame 0=Off 1=CheckUp 2=Ignition 3=Prep 4=Precharge 5=Modulation 6=Work 7=Cleaning 8=Cooling 9=Standby 10=FinalClean 11=Recovery 12=IgnitionFinal (validé transition 6→7→8→9→0)" },
+        { MN_RAM_STOVE_STATE,   "MACHINE_STATE","enum",   "0x21 numérotation Micronova du bus : 0=Off 1=Allumage 2=Chargement 3=Ignition 4=En marche 5=Nettoyage brasier 6=Nettoyage final 7=Veille 8=Alarme 9=Alarme d'allumage (mesuré Teodora Evo 26/11 et Terry Plus 13/12 ; la table du cloud TotalControl est une autre numérotation)" },
         { MN_RAM_TAMB,          "TAMB",         "°C",     "ambient ×2 (÷2 pour °C)" },
         { MN_RAM_TH20,          "TH20",         "°C",     "eau (N/A sur I_VENT)" },
         { MN_RAM_FUMES_TEMP,    "FUMES_TEMP",   "°C",     "0x5A fumées (validé display=44)" },
@@ -1526,7 +1628,7 @@ char *mn_debug_dump_json(void)
 
 static const char *const mn_state_labels[MN_STATE_COUNT] = {
     "Off", "Allumage", "Chargement pellets", "Ignition", "En marche",
-    "Nettoyage brasier", "Nettoyage final", "Standby", "Alarme", "Alarme mémoire",
+    "Nettoyage brasier", "Nettoyage final", "Standby", "Alarme", "Alarme d'allumage",
 };
 
 const char *mn_state_label(int state)
