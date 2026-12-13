@@ -10,7 +10,10 @@
 #include "esp_err.h"
 #include "config_nvs.h"
 
-esp_err_t mqtt_bridge_start(const app_config_t *cfg);
+/* cfg : la configuration en service (celle de main.c, partagée avec la page).
+ * Les commandes MQTT qui enregistrent la config modifient et enregistrent
+ * celle-ci, pas une copie du démarrage. */
+esp_err_t mqtt_bridge_start(app_config_t *cfg);
 
 /* Publish full stove snapshot as JSON to <prefix>/state */
 esp_err_t mqtt_bridge_publish_state(void);

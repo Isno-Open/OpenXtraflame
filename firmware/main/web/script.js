@@ -1,5 +1,6 @@
 /* Bornes de la consigne, fournies par le firmware dans status.json. */
 let setpointLimits = null;
+let chronoLimits = null;
 /* openextraflame - Web UI script */
 const $ = id => document.getElementById(id);
 const $$ = sel => document.querySelectorAll(sel);
@@ -123,7 +124,7 @@ function fillStoveModelSelect() {
     const sel = $('stove-model-select');
     if (!sel || sel.options.length) return;
     const opt = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; };
-    sel.appendChild(opt('0|', '— Aucun choix (I_VENT par défaut) —'));
+    sel.appendChild(opt('0|', 'Aucun choix (I_VENT par défaut)'));
     STOVE_TYPES.forEach(t => {
         const g = document.createElement('optgroup');
         g.label = t.name;
@@ -170,24 +171,26 @@ function renderStoveModelInfo(m) {
     if ($('stove-model-current')) {
         const name = localStorage.getItem('stove_model_name');
         $('stove-model-current').textContent = t('Table active : {0}', typeName) +
-            (name && m.type_chosen ? ' — ' + name : '') + ' ' +
+            (name && m.type_chosen ? ', ' + name : '') + ' ' +
             (m.verified ? t('✓ vérifiée') : t('⚠ non vérifiée sur ce type'));
     }
     syncStoveModelSelect(m.type_chosen ? m.type_id : 0);
 }
 
-/* Boutons allumer / éteindre / reset actifs seulement là où ils servent,
- * selon les règles de stove_plan (stove_command.c) : allumer à l'arrêt
- * (0 ou 6) hors alarme, éteindre en route, en veille ou en alarme, reset en
- * alarme (8 et 9). Hors ligne, seul « éteindre » reste possible (0xAA est
- * sans danger). En état 8 la Terry Plus ignore 0xAA : l'alarme se lève sur
- * l'écran du poêle, la note le dit. */
+/* Boutons allumer / reset actifs seulement là où ils servent, selon les
+ * règles de stove_plan (stove_command.c) : allumer à l'arrêt (0 ou 6) hors
+ * alarme, reset en alarme (8 et 9). « Éteindre » reste toujours actif :
+ * stove_plan envoie 0xAA même à l'arrêt quand un allumage est en attente
+ * (l'état relu ne le montre pas encore), et 0xAA est sans danger ; sinon il
+ * répond « déjà à l'arrêt » sans rien écrire (revue Codex, PR #13). En état 8
+ * la Terry Plus ignore 0xAA : l'alarme se lève sur l'écran du poêle, la note
+ * le dit. */
 function syncStoveButtons(stove) {
     const st = stove?.online ? stove.state : null;
     const stopped = st === 0 || st === 6;
     const can = {
         'stove-on':    stopped,
-        'stove-off':   !stopped,
+        'stove-off':   true,
         'stove-reset': st === 8 || st === 9,
     };
     for (const [id, ok] of Object.entries(can)) if ($(id)) $(id).disabled = !ok;
@@ -308,6 +311,11 @@ async function loadStatus() {
         /* Pré-remplit les inputs éditables sans écraser si l'user est en train de taper */
         if (s.stove?.setpoint_min != null) {
             setpointLimits = { min: s.stove.setpoint_min, max: s.stove.setpoint_max };
+            /* Programmes : bornes propres au type (eau sur chaudière et hydros) ;
+             * ancien firmware sans ces champs : celles de la consigne. */
+            chronoLimits = s.stove.chrono_temp_max != null
+                ? { min: s.stove.chrono_temp_min, max: s.stove.chrono_temp_max }
+                : setpointLimits;
             if ($('m-setpoint-edit')) {
                 $('m-setpoint-edit').min = setpointLimits.min;
                 $('m-setpoint-edit').max = setpointLimits.max;
@@ -1023,7 +1031,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                 <input type="time" data-prog="${p.id-1}" data-field="stop" value="${p.stop}" style="width:100%">
                             </label>
                             <label style="font-size:12px">Consigne (°C)
-                                <input type="number" min="${setpointLimits?.min ?? ''}" max="${setpointLimits?.max ?? ''}" data-prog="${p.id-1}" data-field="temp_c" value="${p.temp_c}" style="width:100%">
+                                <input type="number" min="${chronoLimits?.min ?? ''}" max="${chronoLimits?.max ?? ''}" data-prog="${p.id-1}" data-field="temp_c" value="${p.temp_c}" style="width:100%">
                             </label>
                         </div>
                         <div style="display:flex;gap:8px;flex-wrap:wrap">${dayCbs}</div>
@@ -1212,6 +1220,7 @@ function refreshMaintLive(s) {
     renderMaintDiag(s.stove || {}, maintCache.params, maintCache.prOk);
 }
 
+let prWrite = false;
 async function loadMaintenance() {
     try {
         const [status, params, hist] = await Promise.all([
@@ -1221,6 +1230,9 @@ async function loadMaintenance() {
         ]);
         /* pr_table absent = ancien firmware : on garde le comportement I_VENT */
         const prOk = params.pr_table !== false;
+        /* Écriture Pr : seulement si le firmware la propose (coupée partout
+         * tant que les adresses Pr ne sont pas vérifiées). */
+        prWrite = params.pr_write === true;
         maintCache = { params: params.params || [], prOk };
         renderModelExtra(status.stove?.model, status.stove);
         renderMaintCounters(status.stove || {});
@@ -1271,7 +1283,7 @@ function renderMaintParams(params, prOk = true) {
             else if (Math.abs(pct) < 30) deltaColor = 'var(--warning)';
             else deltaColor = 'var(--danger)';
         }
-        const editable = raw != null && r.safety !== 'danger';
+        const editable = prWrite && raw != null && r.safety !== 'danger';
         const editBtn = editable ? `<button data-addr="${r.addr}" data-cur="${raw}" data-fac="${r.factory}" data-pr="${r.pr}" data-label="${r.label}" data-safety="${r.safety}" class="btn-edit-pr" style="padding:2px 6px;font-size:11px;background:var(--accent);color:var(--accent-fg);border:none;border-radius:3px;cursor:pointer">✏️</button>` : '';
         return `<tr style="border-bottom:1px solid var(--border)">
             <td style="padding:4px 6px;font-weight:bold">${r.pr}</td>
@@ -1457,7 +1469,7 @@ function renderMaintDiag(stove, params, prOk = true) {
     /* Alarmes récurrentes vérifiables ailleurs */
     if (stove.alarm_code && stove.alarm_code !== 0) {
         diagnostics.push({sev:'critical', icon:'🚨', title:t('Alarme active'),
-            detail:t('Code alarme actuel: {0} — {1}.', '0x' + stove.alarm_code.toString(16), t(alarmLabel(stove.alarm_code, stove.model))),
+            detail:t('Code alarme actuel: {0} ({1}).', '0x' + stove.alarm_code.toString(16), t(alarmLabel(stove.alarm_code, stove.model))),
             reco:t('Voir historique + résoudre cause avant modifications.')});
     }
 

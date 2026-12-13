@@ -167,6 +167,9 @@ static esp_err_t handle_status_json(httpd_req_t *req)
     const stove_map_t *map = mn_stove_map();
     cJSON_AddNumberToObject(stove, "setpoint_min", map->amb_min);
     cJSON_AddNumberToObject(stove, "setpoint_max", map->amb_max);
+    /* Bornes de la consigne d'un programme horaire (eau sur chaudière et hydros). */
+    cJSON_AddNumberToObject(stove, "chrono_temp_min", map->chrono_min);
+    cJSON_AddNumberToObject(stove, "chrono_temp_max", map->chrono_max);
     cJSON_AddNumberToObject(stove, "hours_total",  s.hours_total);
     cJSON_AddNumberToObject(stove, "starts_total", s.starts_total);
     cJSON_AddNumberToObject(stove, "hours_p1", s.hours_p1);
@@ -1097,6 +1100,8 @@ static esp_err_t handle_params_tech(httpd_req_t *req)
     /* La page n'affiche les libellés Pr (et ne propose l'écriture) que si la
      * table vaut pour le type choisi ; sinon valeurs brutes en lecture. */
     cJSON_AddBoolToObject(o, "pr_table", mn_stove_map()->pr_table);
+    /* Écriture coupée pour tous les types (voir handle_params_write). */
+    cJSON_AddBoolToObject(o, "pr_write", false);
     char *out = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     httpd_resp_set_type(req, "application/json");
@@ -1133,22 +1138,16 @@ static esp_err_t handle_params_write(httpd_req_t *req)
     if (val < 0 || val > 255) {
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "value must be 0-255");
     }
-    /* La table Pr01-Pr30 n'est vérifiée que pour I_VENT : sur les autres
-     * types, ces adresses portent d'autres réglages (sur I_CANAL_2, 0x44 est
-     * la ventilation ambiante et 0x4D-0x5A les programmes horaires). */
-    if (!mn_stove_map()->pr_table) {
-        httpd_resp_set_status(req, "403 Forbidden");
-        return httpd_resp_sendstr(req, "Pr table not verified for this stove type");
-    }
-    /* addr est l'adresse EEPROM Extraflame (0x40-0x5F) : interne = 0x100 + addr.
-     * (Avant : 0x140 + addr, soit EEPROM 0x80-0x9F, la mauvaise zone.) */
-    esp_err_t r = mn_write_register(0x100 + addr, (uint8_t)val);
-    char resp[128];
-    int n = snprintf(resp, sizeof(resp),
-        "{\"ok\":%s,\"addr\":%d,\"value\":%d}",
-        (r == ESP_OK) ? "true" : "false", addr, val);
-    httpd_resp_set_type(req, "application/json");
-    return httpd_resp_send(req, resp, n);
+    /* Écriture coupée pour TOUS les types tant que les adresses Pr ne sont
+     * pas vérifiées. Les libellés Pr01-Pr30 (valeurs « factory » I023 aria)
+     * n'ont jamais été confrontés à un poêle : sur I_VENT, EEPROM 0x40-0x5F
+     * porte aussi les programmes horaires (0x4E = arrêt du programme 1,
+     * docs/REGISTRES.md), et l'ancienne adresse 0x140 + addr tombait sur
+     * EEPROM 0x80-0x9F, où sont les puissances des programmes. Aucune des
+     * deux ne change le réglage annoncé (revue Codex, PR #13). */
+    (void)addr; (void)val;
+    httpd_resp_set_status(req, "403 Forbidden");
+    return httpd_resp_sendstr(req, "Pr writes disabled: Pr addresses not verified");
 }
 
 static esp_err_t handle_params_snapshot(httpd_req_t *req)

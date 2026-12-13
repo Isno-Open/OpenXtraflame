@@ -30,7 +30,7 @@
 #define CHR_EN_B9 .chrono_en = { E(0xB9), E(0xBA), E(0xBB), E(0xBC) }
 #define CHR_P_8E  .chrono_power = { E(0x8E), E(0x8F), E(0x90), E(0x91) }
 #define CHR_P_9E  .chrono_power = { E(0x9E), E(0x9F), E(0xA0), E(0xA1) }
-#define AMB_6_38  .amb_min = 6, .amb_max = 38
+#define AMB_6_38  .amb_min = 6, .amb_max = 38, .chrono_min = 6, .chrono_max = 38
 /* Alarmes du circulateur et de l'eau : chaudière et hydros. */
 #define AL_WATER  .al_press_min = 0x88, .al_sonda_boiler = 0x90, .al_sonda_puffer = 0xA0, \
                   .al_pwm_interf = 0xC2, .al_pwm_caldo = 0xC3, .al_pwm_stop = 0xC4, \
@@ -41,7 +41,7 @@
 /* Indexé par stove_type_t (1..12) ; l'ordre est celui des colonnes de REGISTRES.md. */
 static const stove_map_t MAPS[13] = {
     [STOVE_TYPE_I_CALD] = {
-        .name = "I_CALD", .amb_min = 0, .amb_max = 0,
+        .name = "I_CALD", .amb_min = 0, .amb_max = 0, .chrono_min = 65, .chrono_max = 80,
         .set_power = E(0x7F), .set_amb = E(0x7D), .tang_vel = E(0x44),
         .can1_vel = E(0xAB), .can1_temp = E(0x80),
         CHR_EN_AF, CHR_P_8E, H_BANK0, TOT_BANK0,
@@ -115,7 +115,8 @@ static const stove_map_t MAPS[13] = {
         .al_comando_coclea = 0x82,
     },
     [STOVE_TYPE_I_IDRO] = {
-        .name = "I_IDRO", AMB_6_38, .temp_min = 65, .temp_max = 80,
+        .name = "I_IDRO", .amb_min = 6, .amb_max = 38, .temp_min = 65, .temp_max = 80,
+        .chrono_min = 65, .chrono_max = 80,
         .set_power = E(0x45), .set_amb = E(0x30), .set_temp = E(0x31),
         .tang_enable = E(0x3F), .tang_vel = E(0x40),
         CHR_EN_B9, .chrono_power = { E(0x48), E(0x49), E(0x75), E(0xB7) },
@@ -125,6 +126,7 @@ static const stove_map_t MAPS[13] = {
     },
     [STOVE_TYPE_I_IDRO_2] = {
         .name = "I_IDRO_2", .amb_min = 6, .amb_max = 40, .temp_min = 65, .temp_max = 80,
+        .chrono_min = 65, .chrono_max = 80,
         .set_power = E(0x45), .set_amb = E(0x30), .set_temp = E(0x31),
         .tang_enable = E(0x3F), .tang_vel = E(0x40), .chrono_enable = E(0xB8),
         CHR_EN_B9, .chrono_power = { E(0xD4), E(0xD5), E(0xD6), E(0xD7) },
@@ -164,7 +166,7 @@ static const stove_map_t MAPS[13] = {
         .al_comando_coclea = 0x82, .al_blocco_coclea = 0x81,
     },
     [STOVE_TYPE_I_VENT_5] = {
-        .name = "I_VENT_5", .amb_min = 6, .amb_max = 41,
+        .name = "I_VENT_5", .amb_min = 6, .amb_max = 41, .chrono_min = 6, .chrono_max = 41,
         .set_power = E(0x7F), .set_amb = E(0x7D),
         .tang_enable = E(0x3F), .tang_vel = E(0x40), .chrono_enable = E(0xAE),
         CHR_EN_AF, H_BANK0, TOT_BANK1,   /* pas de puissance par programme */

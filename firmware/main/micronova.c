@@ -308,11 +308,9 @@ esp_err_t mn_set_setpoint(int celsius)
 esp_err_t mn_set_chrono_setpoint(mn_ram_addr_t addr, int celsius)
 {
     const stove_map_t *m = mn_stove_map();
-    /* Hydro : la consigne d'un programme est une température d'eau. */
-    int lo = m->temp_max ? m->temp_min : m->amb_min;
-    int hi = m->temp_max ? m->temp_max : m->amb_max;
-    if (hi == 0) return ESP_ERR_NOT_SUPPORTED;
-    return mn_write_bounded(addr, celsius, lo, hi);
+    /* Bornes propres aux programmes (eau sur chaudière et hydros). */
+    if (m->chrono_max == 0) return ESP_ERR_NOT_SUPPORTED;
+    return mn_write_bounded(addr, celsius, m->chrono_min, m->chrono_max);
 }
 
 uint8_t mn_get_ram(mn_ram_addr_t addr)

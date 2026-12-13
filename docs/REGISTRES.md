@@ -27,8 +27,6 @@ Lecture : `loc 0x00` pour la RAM, `0x20` pour l'EEPROM ; écriture : `0x80` pour
 | `EEPROM_SET_POWER_ADDR` | `0x7F` | 4 quand l'écran affiche 4 |
 | `EEPROM_SET_AMB_ADDR` | `0x7D` | 27 quand l'écran affiche 27 |
 | `RAM_T_FUMI_ADDR` | `0x02` | octet + 30 = la valeur de `0x5A`, sur toute la montée de 76 à 126 °C (2026-11-26) |
-| position du brasero | `0x7D` | comme « POS PUL » du menu état de la télécommande : pendant le nettoyage final, va et vient en continu entre 19 et 88 (environ 1,5 par seconde, un aller-retour toutes les 110 s environ), exactement la plage de POS PUL ; 0 une fois fermé et poêle en marche (2026-12-13, trois nettoyages, le dernier lu toutes les 2-3 s). `0x41` bouge aussi quand le brasero se déplace, mais reste vers 245 fermé comme ouvert : pas la position |
-| température de la carte | `0xAD` | °C × 2 : 59 et 58 quand le menu état affiche T.SCHEDA 29,5 puis 29 °C |
 | `RAM_POT_REALE_ADDR` | `0x34` | 12, 11, 9 puis 2 pendant que le poêle redescend de la puissance 4 à sa consigne de 1 : (octet ÷ 4) + 1 |
 | `RAM_STATO_GESTITO` | `0xE8` | 16 (`0x10`) au repos comme en marche ; `0xAA` écrit en marche éteint le poêle (état 4 vers 6 en moins de cinq secondes), puis le registre revient à 16 |
 | `RAM_ALLARM_ADDR` | `0x33` | 0 sans alarme (`0x40`, l'adresse supposée avant, vaut 205 dans le même état) |
@@ -62,6 +60,8 @@ Poêle de code modèle `001282800-002`, relié par une interface à optocoupleur
 | `COUNTERS_H_TOT` | `0x1EA`, `0x1EB` | 8238 h (banque EEPROM 1, lecture `loc 0x21`) |
 | `COUNTERS_STARTS` | `0x1EE`, `0x1EF` | 1935, puis 1936 après une tentative d'allumage |
 | horloge du poêle | `0xF8` à `0xFD` | BCD : jour de semaine (1 = lundi), heure, minute, jour, mois, année ; `06 16 48 12 12 26` = samedi 12/12/26 16:48 |
+| position du brasero | `0x7D` | comme « POS PUL » du menu état de la télécommande : pendant le nettoyage final, va et vient en continu entre 19 et 88 (environ 1,5 par seconde, un aller-retour toutes les 110 s environ), exactement la plage de POS PUL ; 0 une fois fermé et poêle en marche (2026-12-13, trois nettoyages, le dernier lu toutes les 2-3 s). `0x41` bouge aussi quand le brasero se déplace, mais reste vers 245 fermé comme ouvert : pas la position |
+| température de la carte | `0xAD` | °C × 2 : 59 et 58 quand le menu état affiche T.SCHEDA 29,5 puis 29 °C |
 
 Les adresses à trois chiffres de la table (`0x1EA`...) sont dans la **banque EEPROM 1** : lecture `loc 0x21`, pas `0x20`.
 

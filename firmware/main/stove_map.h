@@ -33,6 +33,10 @@ typedef struct {
     bool fan_modes;
     uint8_t amb_min, amb_max;     /* bornes SET_AMB ; 0/0 = non réglable */
     uint8_t temp_min, temp_max;   /* bornes SET_TEMP (eau) ; 0/0 = absent */
+    /* Bornes de la consigne d'un programme horaire (SET_CHRONOx_TEMP),
+     * propres au type : I_CALD n'a ni consigne ambiante ni consigne d'eau,
+     * mais ses programmes vont de 65 à 80 (docs/REGISTRES.md). 0/0 = absent. */
+    uint8_t chrono_min, chrono_max;
 
     /* EEPROM */
     uint16_t set_power, set_amb, set_temp;

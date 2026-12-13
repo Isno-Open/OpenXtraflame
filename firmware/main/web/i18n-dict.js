@@ -257,7 +257,7 @@ window.I18N_DICT = {
 'Vérifier étanchéité + augmenter Pr16-Pr22 (=aspiration).': ['Controlla la tenuta e aumenta Pr16-Pr22 (aspirazione).', 'Check sealing and raise Pr16-Pr22 (exhaust fan).'],
 'Vérifier étanchéité du conduit, faire contrôler l\'aspiration.': ['Controlla la tenuta della canna fumaria e fai verificare l\'aspirazione.', 'Check the flue sealing and have the exhaust fan checked.'],
 'Alarme active': ['Allarme attivo', 'Active alarm'],
-'Code alarme actuel: {0} — {1}.': ['Codice allarme attuale: {0} — {1}.', 'Current alarm code: {0} — {1}.'],
+'Code alarme actuel: {0} ({1}).': ['Codice allarme attuale: {0} ({1}).', 'Current alarm code: {0} ({1}).'],
 'Voir historique + résoudre cause avant modifications.': ['Guarda lo storico e risolvi la causa prima di modificare.', 'Check the history and fix the cause before changing anything.'],
 'Reco:': ['Consiglio:', 'Advice:'],
 'Aucun problème détecté par le diagnostic auto.': ['Nessun problema rilevato dall\'autodiagnosi.', 'No problem found by the self-diagnosis.'],
@@ -346,7 +346,7 @@ window.I18N_DICT = {
 /* Configuration du poêle */
 'Modèle': ['Modello', 'Model'],
 'Enregistrer le modèle': ['Salva modello', 'Save model'],
-'— Aucun choix (I_VENT par défaut) —': ['— Nessuna scelta (I_VENT predefinito) —', '— No choice (I_VENT default) —'],
+'Aucun choix (I_VENT par défaut)': ['Nessuna scelta (I_VENT predefinito)', 'No choice (I_VENT default)'],
 'Autre modèle {}': ['Altro modello {}', 'Other {} model'],
 'Enregistré, pris en compte sans redémarrage': ['Salvato, attivo senza riavvio', 'Saved, applied without restart'],
 'adresses vérifiées sur un poêle réel': ['indirizzi verificati su una stufa reale', 'addresses verified on a real stove'],

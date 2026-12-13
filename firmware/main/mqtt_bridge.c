@@ -37,6 +37,11 @@ static const char *TAG = "MQTT";
 
 static esp_mqtt_client_handle_t client = NULL;
 static app_config_t local_cfg;
+/* Configuration en service, partagée avec la page : les enregistrements
+ * partent d'elle. local_cfg est la copie du démarrage (topics, intervalle) ;
+ * l'enregistrer écraserait ce que la page a changé depuis, comme le modèle de
+ * poêle (revue d'Olivier, PR #13). */
+static app_config_t *live_cfg = NULL;
 static char sub_topic_prefix[128] = "";
 
 static void handle_command(const char *topic, size_t tlen,
@@ -52,14 +57,16 @@ static void handle_command(const char *topic, size_t tlen,
     if (strstr(topic, "/cmd/reset_service")) {
         mn_stove_state_snapshot_t s; mn_get_snapshot(&s);
         local_cfg.maint_service_h_at_reset = s.hours_total;
-        config_nvs_save(&local_cfg);
+        live_cfg->maint_service_h_at_reset = s.hours_total;
+        config_nvs_save(live_cfg);
         ESP_LOGI(TAG, "reset_service : h_at_reset=%d", s.hours_total);
         return;
     }
     if (strstr(topic, "/cmd/reset_cleaning")) {
         mn_stove_state_snapshot_t s; mn_get_snapshot(&s);
         local_cfg.maint_cleaning_starts_at_reset = s.starts_total;
-        config_nvs_save(&local_cfg);
+        live_cfg->maint_cleaning_starts_at_reset = s.starts_total;
+        config_nvs_save(live_cfg);
         ESP_LOGI(TAG, "reset_cleaning : starts_at_reset=%d", s.starts_total);
         return;
     }
@@ -85,7 +92,8 @@ static void handle_command(const char *topic, size_t tlen,
         }
         if (local_cfg.cloud_enabled == on) return;
         local_cfg.cloud_enabled = on;
-        config_nvs_save(&local_cfg);
+        live_cfg->cloud_enabled = on;
+        config_nvs_save(live_cfg);
         ESP_LOGI(TAG, "cloud_enabled = %s → reboot pour appliquer", on ? "ON" : "OFF");
         vTaskDelay(pdMS_TO_TICKS(200));
         esp_restart();
@@ -143,6 +151,12 @@ static void handle_command(const char *topic, size_t tlen,
     ESP_LOGW(TAG, "Unhandled command topic (len %d)", (int)tlen);
 }
 
+/* Table de registres pour laquelle la discovery Home Assistant a été publiée.
+ * Le type de poêle se change dans la page sans redémarrage : publish_task
+ * republie la discovery quand la table en service n'est plus celle-ci
+ * (entités eau, bornes des consignes ; revue Codex, PR #13). */
+static const stove_map_t *volatile disco_map = NULL;
+
 static void mqtt_event_handler(void *arg, esp_event_base_t base,
                                 int32_t id, void *data)
 {
@@ -155,6 +169,7 @@ static void mqtt_event_handler(void *arg, esp_event_base_t base,
         snprintf(topic, sizeof(topic), "%s/cmd/#", sub_topic_prefix);
         esp_mqtt_client_subscribe(client, topic, 1);
         if (local_cfg.ha_discovery_enabled) {
+            disco_map = mn_stove_map();
             mqtt_bridge_publish_discovery();
         }
         break;
@@ -176,14 +191,21 @@ static void publish_task(void *arg)
 {
     for (;;) {
         if ((xEventGroupGetBits(app_event_group) & MQTT_CONNECTED_BIT) != 0) {
+            const stove_map_t *m = mn_stove_map();
+            if (local_cfg.ha_discovery_enabled && disco_map != NULL && m != disco_map) {
+                ESP_LOGI(TAG, "stove type changed to %s: republishing discovery", m->name);
+                disco_map = m;
+                mqtt_bridge_publish_discovery();
+            }
             mqtt_bridge_publish_state();
         }
         vTaskDelay(pdMS_TO_TICKS(local_cfg.publish_interval_ms));
     }
 }
 
-esp_err_t mqtt_bridge_start(const app_config_t *cfg)
+esp_err_t mqtt_bridge_start(app_config_t *cfg)
 {
+    live_cfg = cfg;
     memcpy(&local_cfg, cfg, sizeof(local_cfg));
     snprintf(sub_topic_prefix, sizeof(sub_topic_prefix),
              "%s/%s", cfg->mqtt_topic_prefix, cfg->stove_name);
@@ -215,7 +237,8 @@ esp_err_t mqtt_bridge_start(const app_config_t *cfg)
     esp_mqtt_client_register_event(client, ESP_EVENT_ANY_ID, mqtt_event_handler, NULL);
     esp_mqtt_client_start(client);
 
-    xTaskCreate(publish_task, "mqtt_pub", 4096, NULL, 4, NULL);
+    /* 6144 : la tâche peut republier la discovery (cJSON, gros tampons). */
+    xTaskCreate(publish_task, "mqtt_pub", 6144, NULL, 4, NULL);
     /* Diagnostic: prints the exact username the client will send to the
      * broker (=so users can catch cases where NVS is silently empty even
      * though the UI form had something in it) and the length of the
@@ -796,10 +819,10 @@ esp_err_t mqtt_bridge_publish_discovery(void)
             cJSON_AddStringToObject(p, "name", name);
             cJSON_AddStringToObject(p, "state_topic", chrono_topic);
             cJSON_AddStringToObject(p, "value_template", tpl);
-            /* Mêmes bornes que mn_set_chrono_setpoint : eau si le type en a, sinon ambiance. */
+            /* Mêmes bornes que mn_set_chrono_setpoint (propres au type). */
             const stove_map_t *sm = mn_stove_map();
-            int lo = sm->temp_max ? sm->temp_min : (sm->amb_max ? sm->amb_min : MN_SETPOINT_MIN_C);
-            int hi = sm->temp_max ? sm->temp_max : (sm->amb_max ? sm->amb_max : MN_SETPOINT_MAX_C);
+            int lo = sm->chrono_max ? sm->chrono_min : MN_SETPOINT_MIN_C;
+            int hi = sm->chrono_max ? sm->chrono_max : MN_SETPOINT_MAX_C;
             cJSON_AddNumberToObject(p, "min", lo);
             cJSON_AddNumberToObject(p, "max", hi);
             cJSON_AddNumberToObject(p, "step", 1);

@@ -18,7 +18,11 @@
 #define KEY_MQTT_PWD          "mpwd"
 #define KEY_MQTT_PREFIX       "mprefix"
 #define KEY_MQTT_TLS          "mtls"
-#define KEY_STOVE_TYPE        "stype"
+/* Modèle de poêle CHOISI dans la page. Nouvelle clé : l'ancienne ("stype"),
+ * écrite par v0.1.0-beta1 sans être lue sur les cartes externes, n'est plus
+ * lue ; elle aurait sinon pris effet sans que l'utilisateur l'ait choisi
+ * (revue d'Olivier, PR #13). */
+#define KEY_STOVE_TYPE        "stype_user"
 #define KEY_STOVE_NAME        "sname"
 #define KEY_HA_DISCOVERY      "ha_disc"
 #define KEY_PUBLISH_INTERVAL  "pub_ms"
