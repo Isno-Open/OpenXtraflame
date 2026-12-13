@@ -300,6 +300,9 @@ window.I18N_DICT = {
 'Version actuelle': ['Versione attuale', 'Current version'],
 'Uploader firmware .bin': ['Carica firmware .bin', 'Upload firmware .bin'],
 'Envoi {}%': ['Invio {}%', 'Upload {}%'],
+/* État du pull OTA suivi de sa progression : le libellé avant la
+ * parenthèse est traduit par sa propre clé. */
+'{} ({}%)': ['{} ({}%)', '{} ({}%)'],
 'Rollback version précédente': ['Torna alla versione precedente', 'Roll back to previous version'],
 'Ou directement depuis GitHub (=one-click)': ['Oppure direttamente da GitHub (un clic)', 'Or straight from GitHub (one click)'],
 'renseignée automatiquement selon la cible (blacklabel / external)': ['compilato automaticamente in base al target (blacklabel / external)', 'filled in automatically for the target (blacklabel / external)'],
