@@ -1370,6 +1370,7 @@ const ALARM_KEY_LABELS = {
     blocco_coclea:       'Blocage vis sans fin',
     sonda_camera:        'Sonde chambre défectueuse',
     corrente_max:        'Courant maximal dépassé',
+    porta_serbatoio:     'Porte du réservoir de pellets ouverte',
 };
 
 function alarmLabel(code, model) {

@@ -78,6 +78,9 @@ typedef struct {
     uint8_t al_pwm_stop2, al_pwm_blocco, al_pwm_flusso, al_press_max;
     uint8_t al_sovratemp_h2o, al_guasto_botola, al_blocco_coclea;
     uint8_t al_sonda_camera, al_corrente_max;
+    /* Porte du réservoir de pellets ouverte (Terry Plus) ; hors table Black
+     * Label. */
+    uint8_t al_porta_serbatoio;
 } stove_map_t;
 
 /* Carte du type ; jamais NULL (type inconnu = I_VENT). */

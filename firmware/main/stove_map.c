@@ -92,6 +92,10 @@ static const stove_map_t MAPS[13] = {
         .brazier_pos = 0x7D,
         .al_comando_coclea = 0xC0, .al_guasto_botola = 0x84, .al_blocco_coclea = 0xA0,
         .al_sonda_camera = 0xCD, .al_corrente_max = 0x88,
+        /* 0x90 tant que la porte du réservoir de pellets est ouverte, 0 une
+         * fois refermée ; la télécommande affiche « CHIUDERE SERBATOIO-
+         * PORTA » (2026-12-13). */
+        .al_porta_serbatoio = 0x90,
     },
     [STOVE_TYPE_I_CANAL_3] = {
         .name = "I_CANAL_3", AMB_6_38,
@@ -212,6 +216,7 @@ const char *stove_map_alarm_key(stove_type_t t, uint8_t code)
         { m->al_blocco_coclea,  "blocco_coclea" },
         { m->al_sonda_camera,   "sonda_camera" },
         { m->al_corrente_max,   "corrente_max" },
+        { m->al_porta_serbatoio, "porta_serbatoio" },
     };
     for (size_t i = 0; i < sizeof(own) / sizeof(own[0]); i++) {
         if (own[i].code != 0 && own[i].code == code) return own[i].label;
