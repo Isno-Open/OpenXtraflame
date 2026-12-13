@@ -10,7 +10,14 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
         message(FATAL_ERROR "carte inconnue : ${BOARD_JSON} n'existe pas (-DBOARD=isno-super | external | blacklabel)")
     endif()
     file(MAKE_DIRECTORY "${BOARD_HDR_DIR}")
-    execute_process(COMMAND python3 "${CMAKE_CURRENT_LIST_DIR}/../../tools/gen_board.py" "${BOARD_JSON}" "${BOARD_HDR_DIR}/board_pins.h"
+    # Le Python d'ESP-IDF (PYTHON, pose par idf.py) : « python3 » n'existe pas
+    # sous Windows. Repli sur python3 hors idf.py.
+    if(PYTHON)
+        set(GEN_BOARD_PY "${PYTHON}")
+    else()
+        set(GEN_BOARD_PY python3)
+    endif()
+    execute_process(COMMAND "${GEN_BOARD_PY}" "${CMAKE_CURRENT_LIST_DIR}/../../tools/gen_board.py" "${BOARD_JSON}" "${BOARD_HDR_DIR}/board_pins.h"
                     RESULT_VARIABLE r)
     if(NOT r EQUAL 0)
         message(FATAL_ERROR "gen_board.py a refuse ${BOARD_JSON}")
