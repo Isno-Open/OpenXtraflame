@@ -771,9 +771,25 @@ document.addEventListener('DOMContentLoaded', () => {
     /* Registres live retirés (=carte UI supprimée, /api/registers reste dispo debug) */
     /* Chrono live - éditable inline */
     let chronoState = null;
+    /* Modifs pas encore sauvées : l'auto-refresh ne doit pas les écraser.
+     * Remis à false par le rechargement manuel (on abandonne les modifs) et
+     * dès qu'une sauvegarde réussit (les champs valent alors le poêle) : une
+     * relecture qui échoue ne bloque donc jamais l'auto-refresh. Une modif
+     * faite pendant l'envoi n'est pas dans la sauvegarde : chronoEdits
+     * compte les modifs pour la garder. */
+    let chronoDirty = false;
+    let chronoEdits = 0;
+    const chronoWrap = document.getElementById('chrono-programs');
+    if (chronoWrap) {
+        const edited = () => { chronoDirty = true; chronoEdits++; };
+        chronoWrap.addEventListener('input',  edited);
+        chronoWrap.addEventListener('change', edited);
+    }
     async function loadChrono() {
+        if (chronoDirty) return;
         try {
             const d = await j('/api/chrono');
+            if (chronoDirty) return;   /* modif pendant le fetch */
             chronoState = d;
             const wrap = document.getElementById('chrono-programs');
             if (wrap && d.programs) {
@@ -808,9 +824,10 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } catch (e) {}
     }
-    document.getElementById('chrono-reload').addEventListener('click', loadChrono);
+    document.getElementById('chrono-reload').addEventListener('click', () => { chronoDirty = false; loadChrono(); });
     document.getElementById('chrono-save').addEventListener('click', async () => {
         const resEl = document.getElementById('chrono-save-result');
+        const editsSent = chronoEdits;
         const payload = {
             programs: [0,1,2,3].map(idx => {
                 const inputs = document.querySelectorAll(`input[data-prog="${idx}"]`);
@@ -835,7 +852,10 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             const j2 = await r.json();
             resEl.textContent = j2.ok ? `✅ ${j2.writes} écritures` : '❌ erreur';
-            setTimeout(loadChrono, 2000);
+            if (j2.ok) {
+                if (chronoEdits === editsSent) chronoDirty = false;
+                setTimeout(loadChrono, 2000);
+            }
         } catch (e) {
             resEl.textContent = '❌ ' + e.message;
         }
@@ -862,7 +882,8 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
     loadChrono();
-    /* Auto-refresh chrono toutes les 10s pour voir les changements HA/EEPROM */
+    /* Auto-refresh chrono toutes les 10s pour voir les changements HA/EEPROM,
+     * sauf s'il y a des modifs pas encore sauvées. */
     setInterval(loadChrono, 10000);
     /* Auto-refresh config (=inclut pellet) toutes les 15s */
     setInterval(async () => {
