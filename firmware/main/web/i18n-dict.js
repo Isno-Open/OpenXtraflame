@@ -212,6 +212,7 @@ window.I18N_DICT = {
 'Réservoir vide': ['Serbatoio vuoto', 'Hopper empty'],
 'Température chambre': ['Temperatura camera', 'Chamber temperature'],
 'Température échangeur d\'air': ['Temperatura scambiatore aria', 'Air exchanger temperature'],
+'Température carte': ['Temperatura scheda', 'Board temperature'],
 'Température chambre ×4 (hypothèse)': ['Temperatura camera ×4 (ipotesi)', 'Chamber temperature ×4 (hypothesis)'],
 'Extracteur de fumées, vitesse': ['Estrattore fumi, velocità', 'Exhaust fan, speed'],
 'tr/min': ['giri/min', 'rpm'],

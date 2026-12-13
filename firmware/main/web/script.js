@@ -206,6 +206,7 @@ const MODEL_EXTRA_LABELS = {
     t_chamber_raw:    ['Température chambre', 'brut'],
     t_chamber_x4:     ['Température chambre ×4 (hypothèse)', '°C'],
     t_exchanger:      ['Température échangeur d\'air', '°C'],
+    t_board:          ['Température carte', '°C'],
     t_puffer_top_raw: ['Puffer haut', 'brut'],
     t_puffer_bot_raw: ['Puffer bas', 'brut'],
     t_boiler_raw:     ['Ballon', 'brut'],

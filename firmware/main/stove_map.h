@@ -61,6 +61,9 @@ typedef struct {
     /* Sonde de l'échangeur d'air, °C = octet (Terry Plus) ; hors table Black
      * Label. Les canaux démarrent quand elle dépasse leur seuil. */
     uint16_t t_exchanger;
+    /* Température de la carte, °C = octet / 2 (« T.SCHEDA » du menu état du
+     * Terry Plus) ; hors table Black Label. */
+    uint16_t t_board;
 
     /* Codes d'alarme propres au type (RAM 0x33) ; 0 = sans objet. */
     uint8_t al_sonda_h20, al_comando_coclea, al_press_min, al_sonda_boiler;

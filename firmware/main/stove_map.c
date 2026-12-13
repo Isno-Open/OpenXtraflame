@@ -77,6 +77,10 @@ static const stove_map_t MAPS[13] = {
          * ambiants et 27 °C de fumées (2026-12-13). Pas la sonde de chambre :
          * × 4 donnait 428 °C en marche et 100 °C poêle froid. */
         .t_exchanger = 0x15,
+        /* Température de la carte, ÷ 2 : 59 et 58 quand le menu « Stato
+         * stufa » de la télécommande affiche T.SCHEDA 29,5 puis 29 °C
+         * (2026-12-13). */
+        .t_board = 0xAD,
         .al_comando_coclea = 0xC0, .al_guasto_botola = 0x84, .al_blocco_coclea = 0xA0,
         .al_sonda_camera = 0xCD, .al_corrente_max = 0x88,
     },
