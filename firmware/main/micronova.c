@@ -313,6 +313,17 @@ esp_err_t mn_set_chrono_setpoint(mn_ram_addr_t addr, int celsius)
     return mn_write_bounded(addr, celsius, m->chrono_min, m->chrono_max);
 }
 
+/* Adresses dont la mémoire vaut une vraie lecture du poêle (réponse à la
+ * bonne somme), et pas le zéro du démarrage ni une valeur seulement écrite
+ * (pas encore relue). */
+static uint8_t mn_ram_known_bits[MN_RAM_MAX / 8];
+
+bool mn_ram_known(mn_ram_addr_t addr)
+{
+    if (addr >= MN_RAM_MAX) return false;
+    return (mn_ram_known_bits[addr / 8] >> (addr % 8)) & 1;
+}
+
 uint8_t mn_get_ram(mn_ram_addr_t addr)
 {
     if (addr >= MN_RAM_MAX) return 0;
@@ -423,8 +434,18 @@ static void update_snapshot_from_shadow(void)
         float price_per_kg = (c->pellet_sack_size_kg > 0.01f)
             ? (c->pellet_price_per_sack_eur / c->pellet_sack_size_kg) : 0.0f;
         mn_snapshot.pellets_cost_lifetime_eur = total * price_per_kg;
-        /* Prédiction date recharge trémie via ring buffer 7j interne */
-        pellet_forecast_tick(since_refill);
+        /* Prédiction date recharge trémie via ring buffer 7j interne. Le
+         * relevé du jour est gardé 24 h : il ne part qu'une fois tous les
+         * compteurs d'heures par puissance LUS sur le poêle. Sinon, avec
+         * l'heure SNTP valide avant le premier tour de lecture, la mémoire
+         * encore à zéro deviendrait la base du jour (revue Codex, PR #13). */
+        bool counters_read = true;
+        for (int i = 0; i < 5; i++) {
+            if ((m->h_lsb[i] != SM_NA && !mn_ram_known((mn_ram_addr_t)m->h_lsb[i]))
+             || (m->h_msb[i] != SM_NA && !mn_ram_known((mn_ram_addr_t)m->h_msb[i])))
+                counters_read = false;
+        }
+        if (counters_read) pellet_forecast_tick(since_refill);
         mn_snapshot.pellets_days_left =
             pellet_forecast_days_left(mn_snapshot.pellets_remaining_kg);
         mn_snapshot.pellets_empty_ts =
@@ -775,6 +796,11 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
     }
     if (state_reg && cksum_ok) mn_state_read = true;
     if (!is_write && reg_addr == MN_RAM_ALLARM) mn_alarm_seen = true;
+    if (reg_addr < MN_RAM_MAX) {
+        const uint8_t bit = (uint8_t)(1u << (reg_addr % 8));
+        if (!is_write && cksum_ok) mn_ram_known_bits[reg_addr / 8] |= bit;
+        else                       mn_ram_known_bits[reg_addr / 8] &= (uint8_t)~bit;
+    }
     mn_debug_push(MN_DIR_TX_REPLY, addr, is_write ? value_to_write : value);
 
     if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
@@ -1534,7 +1560,15 @@ char *mn_stove_extra_json(void)
     cJSON *o = cJSON_CreateObject();
     cJSON_AddNumberToObject(o, "type_id", t);
     cJSON_AddStringToObject(o, "type_name", m->name);
-    cJSON_AddBoolToObject  (o, "type_chosen", mn_cfg_ref && stove_map_type_valid((int)mn_cfg_ref->stove_type));
+    /* Black Label : le type vient de secret1 (mn_detected_stove_type), le
+     * choix enregistré n'y est pas lu ; la page cache alors le sélecteur. */
+#ifdef TARGET_BLACKLABEL
+    const bool selectable = false;
+#else
+    const bool selectable = true;
+#endif
+    cJSON_AddBoolToObject  (o, "type_selectable", selectable);
+    cJSON_AddBoolToObject  (o, "type_chosen", selectable && mn_cfg_ref && stove_map_type_valid((int)mn_cfg_ref->stove_type));
     cJSON_AddBoolToObject  (o, "verified", m->verified);
     cJSON_AddBoolToObject  (o, "pr_table", m->pr_table);
     cJSON_AddBoolToObject  (o, "fan_modes", m->fan_modes);

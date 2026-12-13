@@ -261,6 +261,9 @@ esp_err_t mn_set_chrono_setpoint(mn_ram_addr_t addr, int celsius);
 
 /* Get current RAM shadow value */
 uint8_t mn_get_ram(mn_ram_addr_t addr);
+/* Vrai si la mémoire de addr vient d'une vraie lecture du poêle (pas le zéro
+ * du démarrage, ni une valeur écrite pas encore relue). */
+bool mn_ram_known(mn_ram_addr_t addr);
 
 /* Return the whole RAM shadow as heap-allocated JSON (=caller frees).
  * Shape: {"registers": [{"addr":48,"hex":"0x30","value":21}, ...]} */

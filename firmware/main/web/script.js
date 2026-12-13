@@ -165,6 +165,8 @@ async function saveStoveModel() {
 
 function renderStoveModelInfo(m) {
     if (!m) return;
+    /* Black Label : type détecté depuis secret1, le choix n'y est pas lu. */
+    if ($('stove-model-card')) $('stove-model-card').hidden = m.type_selectable === false;
     const typeName = m.type_name + (m.type_chosen ? '' : ' ' + t('(par défaut)'));
     if ($('info-stove-verified')) $('info-stove-verified').textContent =
         m.verified ? 'adresses vérifiées sur un poêle réel' : 'adresses du module officiel, non vérifiées sur ce type';
