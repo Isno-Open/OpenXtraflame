@@ -127,8 +127,6 @@ typedef enum {
     MN_RAM_T_FUMI            = MN_RAM_FUMES_TEMP,
     MN_RAM_POT_REALE         = MN_RAM_POWER_GET,   /* now empirically = pwr%2 or step */
     MN_RAM_ALLARM            = 0x33,               /* RAM_ALLARM_ADDR, tous types (Addrs_dyn) */
-    MN_RAM_ACCENDI           = MN_RAM_STOVE_STATE, /* ON = write 0x21 = 1 */
-    MN_RAM_SPEGNI            = MN_RAM_STOVE_STATE, /* OFF = write 0x21 = 6 */
     MN_RAM_SBLOCCO           = 0x06,               /* RAM_SBLOCCO_ADDR, tous types ; jamais écrit */
     MN_RAM_T_CAMERA          = MN_RAM_FUMES_TEMP,  /* alias approx */
 
@@ -241,6 +239,9 @@ esp_err_t mn_write_register(mn_ram_addr_t addr, uint8_t value);
 #define MN_POWER_MAX       5
 #define MN_SETPOINT_MIN_C  6
 #define MN_SETPOINT_MAX_C  38
+/* Allumer, éteindre, acquitter, toujours par 0xE8 comme le module d'origine
+ * (stove_command.h). ESP_ERR_INVALID_STATE : refusé (bus hors ligne, poêle en
+ * alarme pour l'allumage), rien n'est écrit. */
 esp_err_t mn_turn_on(void);
 esp_err_t mn_turn_off(void);
 esp_err_t mn_clear_alarm(void);

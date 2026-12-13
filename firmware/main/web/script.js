@@ -406,6 +406,11 @@ async function reboot() {
 async function stoveCmd(cmd) {
     try {
         const r = await fetch('/api/stove/' + cmd, {method: 'POST'});
+        if (r.status === 409) {
+            /* Refus du module selon l'état du poêle : jamais d'allumage en alarme. */
+            toast('❌ Commande refusée : poêle en alarme ou injoignable. Acquitter l\'alarme d\'abord.', 'error');
+            return;
+        }
         if (!r.ok) {
             toast(`❌ Commande poêle refusée (HTTP ${r.status})`, 'error');
             return;

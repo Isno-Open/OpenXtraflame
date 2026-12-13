@@ -27,6 +27,7 @@ idf_component_register(
         "cloud_bridge.c"
         "cloud_rest.c"
         "micronova.c"
+        "stove_command.c"
         "web_ui.c"
         "leds.c"
         "ota.c"

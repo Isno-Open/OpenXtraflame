@@ -1,0 +1,100 @@
+/* Essais de la décision allumer / éteindre / acquitter (main/stove_command.c),
+ * sur l'ordinateur, sans poêle ni ESP-IDF :
+ *
+ *     sh firmware/test/run.sh
+ *
+ * Chaque cas dit ce que le module d'origine fait (docs/REGISTRES.md), et le cas
+ * qui a produit la règle : jamais 1 dans 0x21, jamais d'allumage en alarme. */
+#include <stdio.h>
+#include <stdlib.h>
+#include "stove_command.h"
+
+static int failures = 0;
+
+#define CHECK(cond, msg) do { if (!(cond)) { printf("ÉCHEC : %s (ligne %d)\n", msg, __LINE__); failures++; } } while (0)
+
+/* Aucune écriture de 0x21 autre que 0, quel que soit l'état et la demande. */
+static void never_writes_state_except_zero(void)
+{
+    for (int r = STOVE_REQUEST_ON; r <= STOVE_REQUEST_CLEAR_ALARM; r++) {
+        for (int s = 0; s <= 255; s++) {
+            for (int online = 0; online <= 1; online++) {
+                stove_plan_t p = stove_plan((stove_request_t)r, online, (uint8_t)s);
+                for (int i = 0; i < p.count; i++) {
+                    if (p.writes[i].reg == STOVE_REG_STATE) CHECK(p.writes[i].value == STOVE_STATE_CLEARED, "0x21 écrit avec autre chose que 0");
+                    else CHECK(p.writes[i].reg == STOVE_REG_MANAGED, "registre écrit hors de 0xE8 et 0x21");
+                }
+                if (p.kind != STOVE_PLAN_WRITE) CHECK(p.count == 0, "écritures dans un plan sans écriture");
+            }
+        }
+    }
+}
+
+static void on(void)
+{
+    stove_plan_t p = stove_plan(STOVE_REQUEST_ON, true, STOVE_STATE_OFF);
+    CHECK(p.kind == STOVE_PLAN_WRITE && p.count == 1, "arrêt : allumer écrit une commande");
+    CHECK(p.writes[0].reg == STOVE_REG_MANAGED && p.writes[0].value == STOVE_CMD_ON, "arrêt : allumer = 0xE8 <- 0x55");
+
+    p = stove_plan(STOVE_REQUEST_ON, true, STOVE_STATE_FINAL_CLEANING);
+    CHECK(p.kind == STOVE_PLAN_WRITE && p.writes[0].value == STOVE_CMD_ON, "nettoyage final : allumer = 0x55, comme le module d'origine");
+
+    for (int s = 1; s <= 7; s++) {
+        if (s == STOVE_STATE_FINAL_CLEANING) continue;
+        CHECK(stove_plan(STOVE_REQUEST_ON, true, (uint8_t)s).kind == STOVE_PLAN_NOTHING, "en route : allumer ne fait rien");
+    }
+}
+
+static void on_refused_in_alarm(void)
+{
+    /* Le cas de la Terry Plus : en alarme, aucune commande d'allumage ne part. */
+    CHECK(stove_plan(STOVE_REQUEST_ON, true, STOVE_STATE_ALARM).kind == STOVE_PLAN_REFUSED, "alarme (8) : allumer refusé");
+    CHECK(stove_plan(STOVE_REQUEST_ON, true, STOVE_STATE_IGNITION_ALARM).kind == STOVE_PLAN_REFUSED, "alarme d'allumage (9) : allumer refusé");
+}
+
+static void off(void)
+{
+    for (int s = 1; s <= STOVE_STATE_IGNITION_ALARM; s++) {
+        if (s == STOVE_STATE_FINAL_CLEANING) continue;
+        stove_plan_t p = stove_plan(STOVE_REQUEST_OFF, true, (uint8_t)s);
+        CHECK(p.kind == STOVE_PLAN_WRITE && p.count == 1, "éteindre écrit une commande");
+        CHECK(p.writes[0].reg == STOVE_REG_MANAGED && p.writes[0].value == STOVE_CMD_OFF, "éteindre = 0xE8 <- 0xAA");
+    }
+    CHECK(stove_plan(STOVE_REQUEST_OFF, true, STOVE_STATE_OFF).kind == STOVE_PLAN_NOTHING, "arrêt : éteindre ne fait rien");
+    CHECK(stove_plan(STOVE_REQUEST_OFF, true, STOVE_STATE_FINAL_CLEANING).kind == STOVE_PLAN_NOTHING, "nettoyage final : éteindre ne fait rien");
+}
+
+static void clear_alarm(void)
+{
+    stove_plan_t p = stove_plan(STOVE_REQUEST_CLEAR_ALARM, true, STOVE_STATE_IGNITION_ALARM);
+    CHECK(p.kind == STOVE_PLAN_WRITE && p.count == 2, "alarme d'allumage : deux écritures");
+    CHECK(p.writes[0].reg == STOVE_REG_MANAGED && p.writes[0].value == STOVE_CMD_OFF, "d'abord 0xE8 <- 0xAA");
+    CHECK(p.writes[1].reg == STOVE_REG_STATE && p.writes[1].value == STOVE_STATE_CLEARED, "puis 0x21 <- 0");
+
+    p = stove_plan(STOVE_REQUEST_CLEAR_ALARM, true, STOVE_STATE_ALARM);
+    CHECK(p.kind == STOVE_PLAN_WRITE && p.count == 1 && p.writes[0].reg == STOVE_REG_MANAGED, "alarme (8) : 0xAA seul, jamais 0x21");
+
+    CHECK(stove_plan(STOVE_REQUEST_CLEAR_ALARM, true, 4).kind == STOVE_PLAN_NOTHING, "en marche : rien à acquitter");
+}
+
+static void refused_when_unknown(void)
+{
+    /* Hors ligne, la mémoire vaut 0 (« arrêt ») sans rien avoir lu : allumer
+     * enverrait 0x55 à un poêle peut-être en alarme. */
+    for (int r = STOVE_REQUEST_ON; r <= STOVE_REQUEST_CLEAR_ALARM; r++)
+        CHECK(stove_plan((stove_request_t)r, false, STOVE_STATE_OFF).kind == STOVE_PLAN_REFUSED, "hors ligne : tout refusé");
+    CHECK(stove_plan(STOVE_REQUEST_ON, true, 12).kind == STOVE_PLAN_REFUSED, "état au-delà de 9 : refusé");
+}
+
+int main(void)
+{
+    never_writes_state_except_zero();
+    on();
+    on_refused_in_alarm();
+    off();
+    clear_alarm();
+    refused_when_unknown();
+    if (failures) { printf("%d échec(s)\n", failures); return EXIT_FAILURE; }
+    printf("stove_command : tous les essais passent\n");
+    return EXIT_SUCCESS;
+}

@@ -132,13 +132,20 @@ uint8_t mn_write(uint8_t loc, uint8_t addr, uint8_t value) {
 | Lire FUMES_TEMP (0x3E) | 0x00 | 0x3E | `00 3E` | `[cks][°C]`, cks=(0x00+0x3E+val) |
 | Lire STOVE_STATE (0x21) | 0x00 | 0x21 | `00 21` | `[cks][état]` |
 | Lire TAMB (0x01, valeur = °C×2) | 0x00 | 0x01 | `00 01` | `[cks][temp×2]` |
-| **DÉMARRER le poêle** (write STOVE_STATE 0x21 = 0x01) | 0x80 | 0x21 | `80 21 01 A2` | `[cks][01]` |
-| **ÉTEINDRE** (write STOVE_STATE 0x21 = 0x06) | 0x80 | 0x21 | `80 21 06 A7` | `[cks][06]` |
-| Reset alarme (write STOVE_STATE 0x21 = 0x00) | 0x80 | 0x21 | `80 21 00 A1` | `[cks][00]` |
+| **ALLUMER** (write RAM 0xE8 = 0x55), depuis l'état 0 ou 6 seulement | 0x80 | 0xE8 | `80 E8 55 BD` | `[cks][55]` |
+| **ÉTEINDRE** (write RAM 0xE8 = 0xAA) | 0x80 | 0xE8 | `80 E8 AA 12` | `[cks][AA]` |
+| Acquitter l'alarme d'allumage (état 9) : `0xE8` = `0xAA`, puis 0x21 = 0x00 | 0x80 | 0x21 | `80 21 00 A1` | `[cks][00]` |
 | Régler consigne temp (write TEMP_SET 0x7D) | 0x80 | 0x7D | `80 7D <val> <cks>` | `[cks][val]` |
 | Régler puissance (write POWER_SET 0x7F, 1-5) | 0x80 | 0x7F | `80 7F <n> <cks>` | `[cks][n]` |
-> Checksum additif : ex. `80 21 01` → 0x80+0x21+0x01 = **0xA2**. Les commandes ON/OFF/reset
+> Checksum additif : ex. `80 E8 55` → 0x80+0xE8+0x55 = 0x1BD, soit **0xBD**. Les commandes ON/OFF/reset
 > et les consignes s'écrivent en RAM (loc `0x80`). Adresses = Micronova standard (voir §4).
+>
+> ⚠️ **Ne jamais allumer en écrivant 1 dans `0x21`.** Cette méthode de la communauté marche sur la
+> Teodora Evo, mais sur une Terry Plus en alarme elle a mis les ventilateurs au maximum, suivi des
+> alarmes de dépression et d'extracteur (relevé du 2026-12-13, [STOVE-TYPES.md](STOVE-TYPES.md)).
+> Le module d'origine ne commande que par `0xE8`, selon l'état ([REGISTRES.md](REGISTRES.md)), et le
+> firmware fait de même depuis le 2026-12-13 (`firmware/main/stove_command.c`) : il refuse d'allumer
+> un poêle en alarme.
 
 ### 3.5 Timing / robustesse (relevé dans le moteur de poll `FUN_400e51e4`)
 - **Retry** : jusqu'à ~3 tentatives par registre, avec délai croissant **~100 ms × n** entre essais.
@@ -187,13 +194,15 @@ uint8_t mn_write(uint8_t loc, uint8_t addr, uint8_t value) {
 | TEMP_GET | 0x9D | °C | Consigne temp active | ✅ à valider allumé |
 | POWER_GET | 0x9F | 1..5 | Puissance courante | ✅ à valider allumé |
 
-### Commandes (=write à 0x21 STOVE_STATE)
+### Commandes (=write à 0xE8, comme le module d'origine)
 
-| Commande | Value | Trame TX complète |
+| Commande | État du poêle | Trame TX complète |
 |---|---|---|
-| **Allumer** | `0x01` | `80 21 01 A2` |
-| **Éteindre** | `0x06` | `80 21 06 A7` |
-| Force OFF (=reset alarme) | `0x00` | `80 21 00 A1` |
+| **Allumer** | 0 ou 6 seulement, **jamais en alarme** (8, 9) | `80 E8 55 BD` |
+| **Éteindre** | 1 à 5, 7, 8, 9 | `80 E8 AA 12` |
+| Acquitter l'alarme d'allumage | 9 : éteindre, puis `0x21` = 0 | `80 E8 AA 12` puis `80 21 00 A1` |
+
+Écrire 1 ou 6 dans `0x21` (ancienne méthode de ce tableau) est abandonné : voir l'avertissement du §3.4.
 
 ### Modes utilisés selon type de poêle
 

@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include "micronova.h"
+#include "stove_command.h"
 #include "config_nvs.h"
 #include "hardware_config.h"
 #include "alarm_history.h"
@@ -188,11 +189,35 @@ esp_err_t mn_write_register(mn_ram_addr_t addr, uint8_t value)
     return ESP_OK;
 }
 
-/* Allumage et extinction par le registre d'état, la méthode mesurée sur la
- * Teodora Evo : écrire l'état demandé, le poêle enchaîne. */
-esp_err_t mn_turn_on(void)     { return mn_write_register(MN_RAM_STOVE_STATE, MN_STATE_STARTING); }
-esp_err_t mn_turn_off(void)    { return mn_write_register(MN_RAM_STOVE_STATE, MN_STATE_FINAL_CLEANING); }
-esp_err_t mn_clear_alarm(void) { return mn_write_register(MN_RAM_STOVE_STATE, MN_STATE_OFF); }
+/* Allumage, extinction et acquittement : la décision vit dans stove_command.c
+ * (logique du module d'origine, éprouvée par firmware/test/). Ici on lit l'état
+ * courant et on exécute le plan. Avant le 2026-12-13, l'allumage écrivait 1 dans
+ * 0x21 en toute circonstance : sur une Terry Plus en alarme, cela a mis les
+ * ventilateurs au maximum (docs/STOVE-TYPES.md). */
+static esp_err_t mn_run_request(stove_request_t request)
+{
+    mn_stove_state_snapshot_t snap = { 0 };
+    mn_get_snapshot(&snap);
+    const stove_plan_t plan = stove_plan(request, snap.online, (uint8_t)snap.state);
+    if (plan.kind == STOVE_PLAN_REFUSED) {
+        ESP_LOGW(TAG, "command refused (state %d): %s", (int)snap.state, plan.reason);
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (plan.kind == STOVE_PLAN_NOTHING) {
+        ESP_LOGI(TAG, "nothing to write (state %d): %s", (int)snap.state, plan.reason);
+        return ESP_OK;
+    }
+    ESP_LOGI(TAG, "state %d: %s", (int)snap.state, plan.reason);
+    for (uint8_t i = 0; i < plan.count; i++) {
+        esp_err_t r = mn_write_register((mn_ram_addr_t)plan.writes[i].reg, plan.writes[i].value);
+        if (r != ESP_OK) return r;
+    }
+    return ESP_OK;
+}
+
+esp_err_t mn_turn_on(void)     { return mn_run_request(STOVE_REQUEST_ON); }
+esp_err_t mn_turn_off(void)    { return mn_run_request(STOVE_REQUEST_OFF); }
+esp_err_t mn_clear_alarm(void) { return mn_run_request(STOVE_REQUEST_CLEAR_ALARM); }
 
 static esp_err_t mn_write_bounded(mn_ram_addr_t addr, int value, int min, int max)
 {
