@@ -58,12 +58,18 @@ typedef struct {
      * où c'est vérifié sur un poêle (Terry Plus, offset 250). */
     uint16_t fumes_fan;
     uint16_t fumes_rpm_offset;
-    /* Sonde de l'échangeur d'air, °C = octet (Terry Plus) ; hors table Black
-     * Label. Les canaux démarrent quand elle dépasse leur seuil. */
+    /* Sonde des fumées, °C = octet. SM_NA = RAM 0x5A, l'adresse commune
+     * (Teodora Evo) ; un type la change seulement si c'est vérifié. */
+    uint16_t t_fumes;
+    /* Sonde de l'échangeur d'air, sur le côté des conduits de la chambre,
+     * °C = octet (Terry Plus) ; hors table Black Label. */
     uint16_t t_exchanger;
     /* Température de la carte, °C = octet / 2 (« T.SCHEDA » du menu état du
      * Terry Plus) ; hors table Black Label. */
     uint16_t t_board;
+    /* Position du brasero mobile, comme « POS PUL » de la télécommande
+     * (0 = fermé) ; hors table Black Label, à confirmer. */
+    uint16_t brazier_pos;
 
     /* Codes d'alarme propres au type (RAM 0x33) ; 0 = sans objet. */
     uint8_t al_sonda_h20, al_comando_coclea, al_press_min, al_sonda_boiler;

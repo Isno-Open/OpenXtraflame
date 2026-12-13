@@ -386,7 +386,7 @@ static void update_snapshot_from_shadow(void)
     }
     mn_snapshot.t_ambient       = (float)SH(m->tamb) / 2.0f;
     mn_snapshot.t_water         = (float)SH(m->th20) / 2.0f;
-    mn_snapshot.t_smoke         = mn_ram_shadow[MN_RAM_FUMES_TEMP];
+    mn_snapshot.t_smoke         = mn_ram_shadow[m->t_fumes != SM_NA ? m->t_fumes : MN_RAM_FUMES_TEMP];
     mn_snapshot.t_chamber       = mn_ram_shadow[MN_RAM_FLAME_POWER];
     /* Consigne = EEPROM 0x7D uniquement (=même raison que power_level, plus de
      * fallback qui pollue avec des valeurs transitoires du buffer d'affichage). */
@@ -526,7 +526,7 @@ static void build_poll_lists(stove_type_t t)
     hot_add(m->tamb != SM_NA ? m->tamb : m->th20);
     hot_add(m->set_power);
     hot_add(MN_RAM_POWER_REAL);
-    hot_add(MN_RAM_FUMES_TEMP);
+    hot_add(m->t_fumes != SM_NA ? m->t_fumes : MN_RAM_FUMES_TEMP);
     hot_add(m->set_amb);
     hot_add(MN_RAM_ALLARM);
 
@@ -539,6 +539,7 @@ static void build_poll_lists(stove_type_t t)
     poll_list_add(m->t_camera);
     poll_list_add(m->t_exchanger);
     poll_list_add(m->t_board);
+    poll_list_add(m->brazier_pos);
     poll_list_add(m->fumes_fan);
     poll_list_add(m->t_puffer_sup);
     poll_list_add(m->t_puffer_inf);
@@ -1557,6 +1558,7 @@ char *mn_stove_extra_json(void)
         if (m->t_camera != SM_NA) cJSON_AddNumberToObject(x, "t_chamber_x4", mn_ram_shadow[m->t_camera] * 4);
         X_RAW ("t_exchanger",    m->t_exchanger);
         X_HALF("t_board",        m->t_board);
+        X_RAW ("brazier_pos",    m->brazier_pos);
         X_RAW ("t_puffer_top_raw", m->t_puffer_sup);
         X_RAW ("t_puffer_bot_raw", m->t_puffer_inf);
         X_RAW ("t_boiler_raw",   m->t_boiler);

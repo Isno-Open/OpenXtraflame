@@ -72,15 +72,24 @@ static const stove_map_t MAPS[13] = {
          * 0x37 suit à 10-20 tr/min près ; état 3 : 2350 / 2360-2370. Seule la
          * vitesse mesurée (0x37) est lue ; la consigne 0x36 n'est pas affichée. */
         .fumes_fan = 0x37, .fumes_rpm_offset = 250,
-        /* Sonde de l'échangeur d'air, en °C sans conversion (Terry Plus) :
-         * les canaux démarrent vers 115-116 ; poêle froid 25 pour 18,5 °C
-         * ambiants et 27 °C de fumées (2026-12-13). Pas la sonde de chambre :
-         * × 4 donnait 428 °C en marche et 100 °C poêle froid. */
-        .t_exchanger = 0x15,
+        /* Sondes inversées par rapport à la Teodora Evo (2026-12-13) : la
+         * sonde de l'échangeur, sur le côté des conduits de la chambre, est
+         * 0x5A (retirée, elle est descendue à 28 °C ; remise, 76 poêle
+         * éteint), et la sonde des fumées, à la sortie vers le conduit juste
+         * après l'extracteur, est 0x15 (les canaux démarrent quand elle
+         * atteint 115-116 °C, le seuil de l'échangeur se règle sur les
+         * fumées). °C sans conversion. */
+        .t_fumes = 0x15,
+        .t_exchanger = 0x5A,
         /* Température de la carte, ÷ 2 : 59 et 58 quand le menu « Stato
          * stufa » de la télécommande affiche T.SCHEDA 29,5 puis 29 °C
          * (2026-12-13). */
         .t_board = 0xAD,
+        /* Position du brasero, provisoire : 48 pendant le nettoyage final,
+         * quand POS PUL va de 19 à 88 à la télécommande, puis 0 une fois
+         * fermé ; 0 poêle en marche (2026-12-13). À confirmer au prochain
+         * nettoyage, lu en continu à côté de POS PUL. */
+        .brazier_pos = 0x7D,
         .al_comando_coclea = 0xC0, .al_guasto_botola = 0x84, .al_blocco_coclea = 0xA0,
         .al_sonda_camera = 0xCD, .al_corrente_max = 0x88,
     },
