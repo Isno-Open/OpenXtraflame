@@ -766,9 +766,20 @@ document.addEventListener('DOMContentLoaded', () => {
     /* Registres live retirés (=carte UI supprimée, /api/registers reste dispo debug) */
     /* Chrono live - éditable inline */
     let chronoState = null;
-    async function loadChrono() {
+    /* Modifs pas encore sauvées : l'auto-refresh ne doit pas les écraser.
+     * Remis à false au rechargement manuel et après une sauvegarde réussie. */
+    let chronoDirty = false;
+    const chronoWrap = document.getElementById('chrono-programs');
+    if (chronoWrap) {
+        chronoWrap.addEventListener('input',  () => { chronoDirty = true; });
+        chronoWrap.addEventListener('change', () => { chronoDirty = true; });
+    }
+    async function loadChrono(force) {
+        if (chronoDirty && force !== true) return;
         try {
             const d = await j('/api/chrono');
+            if (chronoDirty && force !== true) return;   /* modif pendant le fetch */
+            chronoDirty = false;
             chronoState = d;
             const wrap = document.getElementById('chrono-programs');
             if (wrap && d.programs) {
@@ -803,7 +814,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } catch (e) {}
     }
-    document.getElementById('chrono-reload').addEventListener('click', loadChrono);
+    document.getElementById('chrono-reload').addEventListener('click', () => loadChrono(true));
     document.getElementById('chrono-save').addEventListener('click', async () => {
         const resEl = document.getElementById('chrono-save-result');
         const payload = {
@@ -830,7 +841,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             const j2 = await r.json();
             resEl.textContent = j2.ok ? `✅ ${j2.writes} écritures` : '❌ erreur';
-            setTimeout(loadChrono, 2000);
+            if (j2.ok) setTimeout(() => loadChrono(true), 2000);
         } catch (e) {
             resEl.textContent = '❌ ' + e.message;
         }
@@ -857,7 +868,8 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
     loadChrono();
-    /* Auto-refresh chrono toutes les 10s pour voir les changements HA/EEPROM */
+    /* Auto-refresh chrono toutes les 10s pour voir les changements HA/EEPROM,
+     * sauf s'il y a des modifs pas encore sauvées. */
     setInterval(loadChrono, 10000);
     /* Auto-refresh config (=inclut pellet) toutes les 15s */
     setInterval(async () => {
