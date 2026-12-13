@@ -1008,7 +1008,7 @@ function renderMaintParams(params) {
             else deltaColor = 'var(--danger)';
         }
         const editable = raw != null && r.safety !== 'danger';
-        const editBtn = editable ? `<button data-addr="${r.addr}" data-cur="${raw}" data-fac="${r.factory}" data-label="${r.pr} ${r.label}" data-safety="${r.safety}" class="btn-edit-pr" style="padding:2px 6px;font-size:11px;background:var(--accent);color:var(--accent-fg);border:none;border-radius:3px;cursor:pointer">✏️</button>` : '';
+        const editBtn = editable ? `<button data-addr="${r.addr}" data-cur="${raw}" data-fac="${r.factory}" data-pr="${r.pr}" data-label="${r.label}" data-safety="${r.safety}" class="btn-edit-pr" style="padding:2px 6px;font-size:11px;background:var(--accent);color:var(--accent-fg);border:none;border-radius:3px;cursor:pointer">✏️</button>` : '';
         return `<tr style="border-bottom:1px solid var(--border)">
             <td style="padding:4px 6px;font-weight:bold">${r.pr}</td>
             <td style="padding:4px 6px">0x${r.addr.toString(16).padStart(2,'0')}</td>
@@ -1033,7 +1033,7 @@ async function editPrParam(d) {
     /* Fenêtres natives (prompt, confirm, alert) : hors de la page, donc
      * traduites ici avec t() et non par i18n.js. */
     const raw = prompt(
-        t('Modifier {0}', t(d.label)) + '\n\n' +
+        t('Modifier {0}', d.pr + ' ' + t(d.label)) + '\n\n' +
         t('Actuel : {0}', cur) + '\n' +
         t('Factory Micronova I023 aria : {0}', fac) + '\n' +
         t('Zone : {0}', d.safety.toUpperCase()) + '\n\n' +
