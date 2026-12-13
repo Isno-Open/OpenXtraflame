@@ -20,7 +20,7 @@ static bool is_alarm(uint8_t s)    { return s == STOVE_STATE_ALARM || s == STOVE
 /* 1 à 5 et 7 : en route, en marche, en nettoyage ou en veille. */
 static bool is_running(uint8_t s)  { return (s >= 1 && s <= 5) || s == 7; }
 
-stove_plan_t stove_plan(stove_request_t request, bool online, uint8_t state)
+stove_plan_t stove_plan(stove_request_t request, bool online, uint8_t state, stove_pending_t pending)
 {
     if (!online) return plan_of(STOVE_PLAN_REFUSED, "bus hors ligne : état du poêle inconnu");
     if (state > STOVE_STATE_IGNITION_ALARM) return plan_of(STOVE_PLAN_REFUSED, "état inconnu (au-delà de 9)");
@@ -31,13 +31,18 @@ stove_plan_t stove_plan(stove_request_t request, bool online, uint8_t state)
         /* Jamais d'allumage pendant une alarme : elle s'acquitte d'abord, sur le
          * poêle ou par reset_alarm. C'est la raison d'être de ce fichier. */
         if (is_alarm(state)) return plan_of(STOVE_PLAN_REFUSED, "poêle en alarme : l'acquitter avant d'allumer");
+        if (pending == STOVE_PENDING_OFF) return plan_of(STOVE_PLAN_REFUSED, "extinction en cours : attendre qu'elle aboutisse");
         if (is_running(state)) return plan_of(STOVE_PLAN_NOTHING, "déjà en route");
+        if (pending == STOVE_PENDING_ON) return plan_of(STOVE_PLAN_NOTHING, "allumage déjà demandé");
         push(&p, STOVE_REG_MANAGED, STOVE_CMD_ON);
         p.reason = "allumage par 0xE8";
         return p;
 
     case STOVE_REQUEST_OFF:
-        if (is_stopped(state)) return plan_of(STOVE_PLAN_NOTHING, "déjà à l'arrêt");
+        /* Un allumage en file que l'état ne montre pas encore : éteindre quand
+         * même, sinon le poêle démarrerait après un « éteindre » accepté. */
+        if (is_stopped(state) && pending != STOVE_PENDING_ON) return plan_of(STOVE_PLAN_NOTHING, "déjà à l'arrêt");
+        if (pending == STOVE_PENDING_OFF) return plan_of(STOVE_PLAN_NOTHING, "extinction déjà demandée");
         /* En route, en marche, en veille, ou en alarme (8 et 9) : le module
          * d'origine éteint dans tous ces cas, toujours par 0xE8. */
         push(&p, STOVE_REG_MANAGED, STOVE_CMD_OFF);

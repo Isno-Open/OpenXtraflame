@@ -194,24 +194,41 @@ esp_err_t mn_write_register(mn_ram_addr_t addr, uint8_t value)
  * courant et on exécute le plan. Avant le 2026-12-13, l'allumage écrivait 1 dans
  * 0x21 en toute circonstance : sur une Terry Plus en alarme, cela a mis les
  * ventilateurs au maximum (docs/STOVE-TYPES.md). */
+/* Commande envoyée que l'état relu ne montre pas encore (voir stove_pending_t).
+ * Elle tombe dès que l'état change, ou après MN_PENDING_MAX_MS si le poêle n'a
+ * pas réagi (commande perdue ou ignorée). */
+#define MN_PENDING_MAX_MS 60000
+static stove_pending_t mn_pending = STOVE_PENDING_NONE;
+static uint8_t         mn_pending_state;
+static int64_t         mn_pending_since_us;
+
 static esp_err_t mn_run_request(stove_request_t request)
 {
     mn_stove_state_snapshot_t snap = { 0 };
     mn_get_snapshot(&snap);
-    const stove_plan_t plan = stove_plan(request, snap.online, (uint8_t)snap.state);
+    const uint8_t state = (uint8_t)snap.state;
+    if (mn_pending != STOVE_PENDING_NONE
+        && (state != mn_pending_state || esp_timer_get_time() - mn_pending_since_us > MN_PENDING_MAX_MS * 1000LL)) {
+        mn_pending = STOVE_PENDING_NONE;
+    }
+    const stove_plan_t plan = stove_plan(request, snap.online, state, mn_pending);
     if (plan.kind == STOVE_PLAN_REFUSED) {
-        ESP_LOGW(TAG, "command refused (state %d): %s", (int)snap.state, plan.reason);
+        ESP_LOGW(TAG, "command refused (state %d): %s", (int)state, plan.reason);
         return ESP_ERR_INVALID_STATE;
     }
     if (plan.kind == STOVE_PLAN_NOTHING) {
-        ESP_LOGI(TAG, "nothing to write (state %d): %s", (int)snap.state, plan.reason);
+        ESP_LOGI(TAG, "nothing to write (state %d): %s", (int)state, plan.reason);
         return ESP_OK;
     }
-    ESP_LOGI(TAG, "state %d: %s", (int)snap.state, plan.reason);
+    ESP_LOGI(TAG, "state %d: %s", (int)state, plan.reason);
     for (uint8_t i = 0; i < plan.count; i++) {
         esp_err_t r = mn_write_register((mn_ram_addr_t)plan.writes[i].reg, plan.writes[i].value);
         if (r != ESP_OK) return r;
     }
+    mn_pending = request == STOVE_REQUEST_ON ? STOVE_PENDING_ON
+               : request == STOVE_REQUEST_OFF ? STOVE_PENDING_OFF : STOVE_PENDING_NONE;
+    mn_pending_state = state;
+    mn_pending_since_us = esp_timer_get_time();
     return ESP_OK;
 }
 

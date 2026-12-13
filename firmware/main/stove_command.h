@@ -39,6 +39,16 @@ typedef enum {
     STOVE_REQUEST_CLEAR_ALARM,
 } stove_request_t;
 
+/* Commande déjà envoyée dont le poêle n'a pas encore changé d'état. Une
+ * écriture n'est que mise en file, et l'état se relit plus tard : sans ce
+ * suivi, « éteindre » juste après « allumer » voyait encore l'arrêt, ne
+ * faisait rien, et l'allumage partait quand même (revue Codex, 2026-12-13). */
+typedef enum {
+    STOVE_PENDING_NONE,
+    STOVE_PENDING_ON,
+    STOVE_PENDING_OFF,
+} stove_pending_t;
+
 typedef enum {
     STOVE_PLAN_WRITE,     /* écrire `writes`, dans l'ordre */
     STOVE_PLAN_NOTHING,   /* déjà dans l'état demandé : rien à écrire, pas une erreur */
@@ -57,5 +67,7 @@ typedef struct {
 } stove_plan_t;
 
 /* `online` : le bus a répondu, donc `state` est une lecture et non le zéro
- * d'une mémoire jamais remplie. Hors ligne, tout est refusé. */
-stove_plan_t stove_plan(stove_request_t request, bool online, uint8_t state);
+ * d'une mémoire jamais remplie. Hors ligne, tout est refusé.
+ * `pending` : la commande envoyée que l'état ne reflète pas encore.
+ * Éteindre l'emporte toujours ; allumer est refusé pendant une extinction. */
+stove_plan_t stove_plan(stove_request_t request, bool online, uint8_t state, stove_pending_t pending);
