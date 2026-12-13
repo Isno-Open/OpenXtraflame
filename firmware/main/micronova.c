@@ -199,6 +199,11 @@ esp_err_t mn_write_register(mn_ram_addr_t addr, uint8_t value)
  * pas réagi (commande perdue ou ignorée). */
 #define MN_PENDING_MAX_MS 60000
 static stove_pending_t mn_pending = STOVE_PENDING_NONE;
+/* Le registre d'état a-t-il été LU depuis que le bus répond ? Le bus peut
+ * répondre avant la première lecture de 0x21, qui vaut alors le zéro du
+ * démarrage : « éteindre » le prendrait pour l'arrêt (revue Codex). Remis à
+ * faux quand le poêle ne répond plus. */
+static volatile bool   mn_state_read = false;
 static uint8_t         mn_pending_state;
 static int64_t         mn_pending_since_us;
 
@@ -206,12 +211,14 @@ static esp_err_t mn_run_request(stove_request_t request)
 {
     mn_stove_state_snapshot_t snap = { 0 };
     mn_get_snapshot(&snap);
-    const uint8_t state = (uint8_t)snap.state;
+    /* L'état lu dans la mémoire du bus, pas l'instantané rafraîchi chaque seconde. */
+    const uint8_t state = mn_get_ram(MN_RAM_STOVE_STATE);
+    const bool known = snap.online && mn_state_read;
     if (mn_pending != STOVE_PENDING_NONE
         && (state != mn_pending_state || esp_timer_get_time() - mn_pending_since_us > MN_PENDING_MAX_MS * 1000LL)) {
         mn_pending = STOVE_PENDING_NONE;
     }
-    const stove_plan_t plan = stove_plan(request, snap.online, state, mn_pending);
+    const stove_plan_t plan = stove_plan(request, known, state, mn_pending);
     if (plan.kind == STOVE_PLAN_REFUSED) {
         ESP_LOGW(TAG, "command refused (state %d): %s", (int)state, plan.reason);
         return ESP_ERR_INVALID_STATE;
@@ -630,6 +637,7 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
     if (reg_addr < MN_RAM_MAX) {
         mn_set_ram((mn_ram_addr_t)reg_addr, is_write ? value_to_write : value);
     }
+    if (!is_write && reg_addr == MN_RAM_STOVE_STATE) mn_state_read = true;
     mn_debug_push(MN_DIR_TX_REPLY, addr, is_write ? value_to_write : value);
 
     if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
@@ -1166,6 +1174,7 @@ static void mn_watchdog_task(void *arg)
             /* Aucun byte reçu depuis 5s = poêle offline */
             if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(200)) == pdTRUE) {
                 mn_snapshot.online = false;
+                mn_state_read = false;
                 xSemaphoreGive(mn_mutex);
             }
             xEventGroupClearBits(app_event_group, STOVE_ONLINE_BIT);
