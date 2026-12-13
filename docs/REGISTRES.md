@@ -46,10 +46,10 @@ Poêle de code modèle `001282800-002`, relié par une interface à optocoupleur
 | `RAM_STOVE_STATUS_ADDR` | `0x21` | état cohérent avec l'écran (0, 2, 3, 4, 6, 8) |
 | `RAM_TAMB_ADDR` | `0x01` | 40 = 20 °C, comme l'écran |
 | `RAM_ALLARM_ADDR` | `0x33` | 16 (`0x10`, mancata fiamma) quand l'écran affiche l'alarme de perte de flamme |
-| température des fumées | `0x5A` | °C sans conversion : 59 quand l'écran affiche 59 °C de fumées, poêle éteint peu avant (état 0) ; 108 en fin de cycle |
+| sonde de l'échangeur d'air | `0x5A` | °C sans conversion. Sur le côté des conduits de la chambre : retirée de son logement poêle éteint, elle descend à 28 °C, remise elle remonte (76) (2026-12-13). Ce n'est pas la température des fumées sur ce poêle, à l'inverse de la Teodora Evo ; le relevé « 59 comme l'écran » est retiré, les premières lignes de l'écran de la télécommande sont abîmées |
 | extracteur de fumées, consigne | `0x36` | tr/min = valeur × 10 + 250 : 140 = 1650 en allumage (état 2), exactement « fumées allumage » du menu 55 ; 210 = 2350 en état 3 |
 | extracteur de fumées, vitesse mesurée | `0x37` | même formule, suit la consigne à 10–20 tr/min près (1660–1670, puis 2360–2370) |
-| sonde de l'échangeur d'air | `0x15` | °C sans conversion : les canaux démarrent vers 115-116 ; poêle froid 25 pour 18,5 °C ambiants et 27 °C de fumées (2026-12-13) ; 89-107 en marche. Pas la sonde de chambre : × 4 (conversion `chambTemp`) donnerait 428 °C en marche et 100 °C poêle froid |
+| température des fumées | `0x15` | °C sans conversion. Sonde à la sortie vers le conduit, juste après l'extracteur : les canaux démarrent quand elle atteint 115-116, le seuil de l'échangeur suivant les fumées ; poêle froid 25 pour 18,5 °C ambiants ; 89-121 en marche (2026-12-13). Le firmware la lit pour ce type (`t_fumes`) |
 | `RAM_POT_REALE_ADDR` | `0x34` | 4 en marche à la puissance 2 : (octet ÷ 4) + 1 = 2 |
 | `EEPROM_SET_POWER_ADDR` | `0x7F` | 2 quand l'écran affiche 2 |
 | `EEPROM_SET_AMB_ADDR` | `0x7D` | 22 quand l'écran affiche 22 |
