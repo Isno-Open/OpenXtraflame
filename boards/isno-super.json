@@ -61,7 +61,8 @@
   },
   "uart": {
     "tx": 17,
-    "rx": 18
+    "rx": 18,
+    "bus_enable_pin": -1
   },
   "usb": {
     "dm": 19,
