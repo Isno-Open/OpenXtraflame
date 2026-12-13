@@ -666,12 +666,12 @@ document.addEventListener('DOMContentLoaded', () => {
     /* Safe mode : bouton d'urgence pour boot minimal (=juste OTA) */
     const safeBtn = $('safe-mode-btn');
     if (safeBtn) safeBtn.addEventListener('click', async () => {
-        if (!await confirm('Activer safe mode et rebooter ?\nAu prochain boot, Micronova/MQTT/Cloud seront désactivés.\nUn 2e reboot ramène en mode normal.')) return;
+        if (!await confirm(t('Activer safe mode et rebooter ?\nAu prochain boot, Micronova/MQTT/Cloud seront désactivés.\nUn 2e reboot ramène en mode normal.'))) return;
         try {
             await fetch('/api/safe_mode', {method: 'POST'});
             safeBtn.textContent = '🔄 Reboot en cours...';
             safeBtn.disabled = true;
-        } catch (e) { alert('Erreur : ' + e); }
+        } catch (e) { alert(t('Erreur : {0}', e)); }
     });
 
     /* Test MQTT connection against the values currently in the form */
@@ -959,7 +959,7 @@ function initMaintTab() {
     });
     bind('m-refresh-params', () => loadMaintenance());
     bind('m-rollback', async () => {
-        if (!confirm('Rollback vers version firmware précédente ? Le module va redémarrer.')) return;
+        if (!confirm(t('Rollback vers version firmware précédente ? Le module va redémarrer.'))) return;
         try { await fetch('/ota/rollback', {method:'POST'});
             $('m-rollback-result').textContent = '✓ Rollback lancé, reboot en cours...';
         } catch(e) { $('m-rollback-result').textContent = '✗ ' + e.message; }
@@ -1030,24 +1030,26 @@ async function editPrParam(d) {
     const addr = parseInt(d.addr);
     const cur = parseInt(d.cur);
     const fac = parseInt(d.fac);
+    /* Fenêtres natives (prompt, confirm, alert) : hors de la page, donc
+     * traduites ici avec t() et non par i18n.js. */
     const raw = prompt(
-        `Modifier ${d.label}\n\n` +
-        `Actuel : ${cur}\n` +
-        `Factory Micronova I023 aria : ${fac}\n` +
-        `Zone : ${d.safety.toUpperCase()}\n\n` +
-        `Nouvelle valeur (0-255) :`,
+        t('Modifier {0}', t(d.label)) + '\n\n' +
+        t('Actuel : {0}', cur) + '\n' +
+        t('Factory Micronova I023 aria : {0}', fac) + '\n' +
+        t('Zone : {0}', d.safety.toUpperCase()) + '\n\n' +
+        t('Nouvelle valeur (0-255) :'),
         String(fac));
     if (raw === null) return;
     const val = parseInt(raw, 10);
     if (isNaN(val) || val < 0 || val > 255) {
-        alert('Valeur invalide (0-255 requis)');
+        alert(t('Valeur invalide (0-255 requis)'));
         return;
     }
     const warn = d.safety === 'combustion'
-        ? `⚠️ COMBUSTION : cette modif change le comportement combustion.\n`
-        + `Vérifie la vitre + flamme pendant 30 min après application.\n\n`
-        : `Zone SAFE : ajustement modéré recommandé.\n\n`;
-    if (!confirm(warn + `Confirmer écriture Pr addr=0x${addr.toString(16)} valeur=${val} ?`)) return;
+        ? '⚠️ ' + t('COMBUSTION : cette modif change le comportement combustion.') + '\n'
+        + t('Vérifie la vitre + flamme pendant 30 min après application.') + '\n\n'
+        : t('Zone SAFE : ajustement modéré recommandé.') + '\n\n';
+    if (!confirm(warn + t('Confirmer écriture Pr addr={0} valeur={1} ?', '0x' + addr.toString(16), val))) return;
     try {
         const r = await fetch('/api/params/tech/write', {
             method: 'POST',
@@ -1056,13 +1058,13 @@ async function editPrParam(d) {
         });
         const j = await r.json();
         if (j.ok) {
-            alert(`✓ Écriture queue. Valeur sera confirmée au prochain poll cycle.`);
+            alert('✓ ' + t('Écriture queue. Valeur sera confirmée au prochain poll cycle.'));
             setTimeout(loadMaintenance, 3000);
         } else {
-            alert(`✗ Écriture refusée : ${JSON.stringify(j)}`);
+            alert('✗ ' + t('Écriture refusée : {0}', JSON.stringify(j)));
         }
     } catch(e) {
-        alert(`✗ Erreur : ${e.message}`);
+        alert('✗ ' + t('Erreur : {0}', e.message));
     }
 }
 
