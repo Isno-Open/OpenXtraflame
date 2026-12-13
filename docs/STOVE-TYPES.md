@@ -102,7 +102,7 @@ Relevé par @Zippos92 (Alessio), [discussion #8](https://github.com/Isno-Open/Op
 |---|---|---|---|
 | 0x01 | RAM | température ambiante | conforme |
 | 0x21 | RAM | état du poêle | conforme |
-| 0x5A | RAM | semble suivre la sonde de la chambre de combustion | confirmé le 2026-12-12 (ci-dessous) |
+| 0x5A | RAM | semble suivre la sonde de la chambre de combustion | c'est la sonde de l'échangeur d'air (ci-dessous) |
 | 0x3E | RAM | descend à 0 pendant le nettoyage final, ce qui colle avec `FUMES_TEMP` (0 à l'arrêt) | relu poêle allumé le 2026-12-13 (ci-dessous) |
 
 Second relevé le 2026-12-12, même montage sous le firmware OpenXtraflame (carte [`external-opto`](../boards/external-opto.json) : signaux non inversés, broche de blocage RX sur GPIO4), comparé à l'écran du poêle. Lecture seule, sauf les commandes de `0xE8` et de `0x21` indiquées.
@@ -113,9 +113,9 @@ Second relevé le 2026-12-12, même montage sous le firmware OpenXtraflame (cart
 | 0x21 | RAM | état cohérent avec l'écran (0, 2, 3, 4, 6, 8) | conforme |
 | 0x33 | RAM | 16 (`0x10`, flamme perdue) quand l'écran affiche cette alarme | conforme |
 | 0x34 | RAM | puissance réelle, la valeur brute que montre la télécommande : 4 quand l'écran affiche 04, 8 quand la télécommande affiche « pot reale 08 » avec la puissance demandée à 3 (`0x7F` = 3) | conforme |
-| 0x5A | RAM | température des fumées en °C, sans conversion : 59 quand l'écran affiche 59 °C (poêle éteint peu avant) | conforme |
-| 0x3E | RAM | 0 poêle éteint ; en marche (état 4, puissance demandée 3, réelle 8), reste à 120 pendant que les fumées (`0x5A`) montent de 135 à 158 °C et l'échangeur (`0x15`) de 110 à 121 °C : ce n'est pas une température sur ce poêle | rôle inconnu |
-| 0x15 | RAM | sonde de l'échangeur d'air, en °C sans conversion : 25 poêle froid (pièce à 18,5 °C), 110 en marche ; les ventilateurs des canaux démarrent vers 115-116 | conforme |
+| 0x5A | RAM | sonde de l'échangeur d'air, sur le côté des conduits de la chambre, en °C sans conversion : retirée de son logement poêle éteint, elle descend à 28 °C, remise elle remonte (76). Ce n'est **pas** la température des fumées sur ce poêle, à l'inverse de la Teodora Evo. Le relevé « 59 comme l'écran » du 2026-12-12 est retiré : les premières lignes de l'écran de la télécommande sont abîmées et la température des fumées n'y est pas lisible | conforme |
+| 0x3E | RAM | 0 poêle éteint ; en marche (état 4, puissance demandée 3, réelle 8), reste à 120 pendant que l'échangeur (`0x5A`) monte de 135 à 158 °C et les fumées (`0x15`) de 110 à 121 °C : ce n'est pas une température sur ce poêle | rôle inconnu |
+| 0x15 | RAM | sonde des fumées, à la sortie vers le conduit juste après l'extracteur, en °C sans conversion : 25 poêle froid (pièce à 18,5 °C), 110 à 121 en marche ; les ventilateurs des canaux démarrent vers 115-116, le seuil de l'échangeur suivant les fumées | conforme |
 | 0x36, 0x37 | RAM | extracteur de fumées, consigne et vitesse mesurée : tr/min = valeur × 10 + 250. 140 à l'allumage = 1650 tr/min, la valeur « Fumi accensione » du menu installateur ; 162 et 163 (1870 et 1880 tr/min) en puissance 3 | conforme |
 | 0xE8 | RAM | commande du module d'origine : `0x55` allume depuis l'état 0, `0xAA` éteint. En état 8 (alarme), `0xAA` est acquitté mais ignoré : l'alarme se remet à zéro sur l'écran | conforme |
 | 0x7F | EEPROM | 2 quand l'écran affiche la puissance 2 | conforme |
