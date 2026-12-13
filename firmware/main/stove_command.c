@@ -33,7 +33,6 @@ stove_plan_t stove_plan(stove_request_t request, bool online, uint8_t state, sto
         if (is_alarm(state)) return plan_of(STOVE_PLAN_REFUSED, "poêle en alarme : l'acquitter avant d'allumer");
         if (pending == STOVE_PENDING_OFF) return plan_of(STOVE_PLAN_REFUSED, "extinction en cours : attendre qu'elle aboutisse");
         if (is_running(state)) return plan_of(STOVE_PLAN_NOTHING, "déjà en route");
-        if (pending == STOVE_PENDING_ON) return plan_of(STOVE_PLAN_NOTHING, "allumage déjà demandé");
         push(&p, STOVE_REG_MANAGED, STOVE_CMD_ON);
         p.reason = "allumage par 0xE8";
         return p;
@@ -42,7 +41,9 @@ stove_plan_t stove_plan(stove_request_t request, bool online, uint8_t state, sto
         /* Un allumage en file que l'état ne montre pas encore : éteindre quand
          * même, sinon le poêle démarrerait après un « éteindre » accepté. */
         if (is_stopped(state) && pending != STOVE_PENDING_ON) return plan_of(STOVE_PLAN_NOTHING, "déjà à l'arrêt");
-        if (pending == STOVE_PENDING_OFF) return plan_of(STOVE_PLAN_NOTHING, "extinction déjà demandée");
+        /* Une extinction déjà en file repart quand même : si elle s'est perdue
+         * (file pleine, pas de réponse), la répéter est le seul recours, et 0xAA
+         * répété est sans danger (revue Codex). */
         /* En route, en marche, en veille, ou en alarme (8 et 9) : le module
          * d'origine éteint dans tous ces cas, toujours par 0xE8. */
         push(&p, STOVE_REG_MANAGED, STOVE_CMD_OFF);

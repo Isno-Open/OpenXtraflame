@@ -94,9 +94,12 @@ static void pending_commands(void)
     /* Éteindre puis allumer avant que l'état ne bouge : refusé, pas ignoré. */
     CHECK(stove_plan(STOVE_REQUEST_ON, true, 4, STOVE_PENDING_OFF).kind == STOVE_PLAN_REFUSED, "extinction en attente : allumer refusé");
     CHECK(stove_plan(STOVE_REQUEST_ON, true, STOVE_STATE_OFF, STOVE_PENDING_OFF).kind == STOVE_PLAN_REFUSED, "extinction en attente, à l'arrêt : allumer refusé");
-    /* Même demande répétée : rien de plus. */
-    CHECK(stove_plan(STOVE_REQUEST_ON, true, STOVE_STATE_OFF, STOVE_PENDING_ON).kind == STOVE_PLAN_NOTHING, "allumage déjà demandé");
-    CHECK(stove_plan(STOVE_REQUEST_OFF, true, 4, STOVE_PENDING_OFF).kind == STOVE_PLAN_NOTHING, "extinction déjà demandée");
+    /* Demande répétée : elle repart. Une commande perdue (file pleine, pas de
+     * réponse) ne doit pas bloquer la suivante. */
+    stove_plan_t again = stove_plan(STOVE_REQUEST_OFF, true, 4, STOVE_PENDING_OFF);
+    CHECK(again.kind == STOVE_PLAN_WRITE && again.writes[0].value == STOVE_CMD_OFF, "extinction répétée : 0xAA repart");
+    again = stove_plan(STOVE_REQUEST_ON, true, STOVE_STATE_OFF, STOVE_PENDING_ON);
+    CHECK(again.kind == STOVE_PLAN_WRITE && again.writes[0].value == STOVE_CMD_ON, "allumage répété : 0x55 repart");
     /* L'alarme prime sur tout : jamais 0x55 en alarme, même avec une commande en attente. */
     for (int pd = STOVE_PENDING_NONE; pd <= STOVE_PENDING_OFF; pd++) {
         CHECK(stove_plan(STOVE_REQUEST_ON, true, STOVE_STATE_ALARM, (stove_pending_t)pd).kind == STOVE_PLAN_REFUSED, "alarme : allumer refusé, quelle que soit l'attente");

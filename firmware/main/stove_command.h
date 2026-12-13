@@ -69,5 +69,6 @@ typedef struct {
 /* `online` : le bus a répondu, donc `state` est une lecture et non le zéro
  * d'une mémoire jamais remplie. Hors ligne, tout est refusé.
  * `pending` : la commande envoyée que l'état ne reflète pas encore.
- * Éteindre l'emporte toujours ; allumer est refusé pendant une extinction. */
+ * Éteindre l'emporte toujours et se répète à chaque demande ; allumer est
+ * refusé pendant une extinction. */
 stove_plan_t stove_plan(stove_request_t request, bool online, uint8_t state, stove_pending_t pending);
