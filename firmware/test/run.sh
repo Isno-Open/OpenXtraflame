@@ -22,5 +22,8 @@ grep -q "stove_plan(request" "$main/micronova.c" || { echo "ÉCHEC : mn_run_requ
 if grep -rnE "mn_write_register\((MN_RAM_STOVE_STATE|MN_RAM_STOVE_STATUS|0x21)\b" "$main"; then
     echo "ÉCHEC : écriture directe du registre d'état 0x21 (passer par stove_command.c)"; fail=1
 fi
+# Après une écriture de 0x21 (acquittement), l'état doit redevenir inconnu.
+grep -q "if (plan.writes\[i\].reg == STOVE_REG_STATE) mn_state_read = false;" "$main/micronova.c" \
+    || { echo "ÉCHEC : l'écriture de 0x21 ne rend pas l'état inconnu"; fail=1; }
 [ "$fail" -eq 0 ] && echo "appels : les commandes passent par stove_command"
 exit "$fail"

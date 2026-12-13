@@ -229,6 +229,10 @@ static esp_err_t mn_run_request(stove_request_t request)
     }
     ESP_LOGI(TAG, "state %d: %s", (int)state, plan.reason);
     for (uint8_t i = 0; i < plan.count; i++) {
+        /* Écrire 0x21 met la mémoire à la valeur VOULUE avant que le poêle l'ait
+         * reçue : l'état redevient inconnu jusqu'à la prochaine lecture, sinon un
+         * allumage juste après l'acquittement contournerait la garde d'alarme. */
+        if (plan.writes[i].reg == STOVE_REG_STATE) mn_state_read = false;
         esp_err_t r = mn_write_register((mn_ram_addr_t)plan.writes[i].reg, plan.writes[i].value);
         if (r != ESP_OK) return r;
     }
