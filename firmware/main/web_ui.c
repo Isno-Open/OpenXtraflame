@@ -42,6 +42,10 @@ extern const char style_css_start[]   asm("_binary_style_css_start");
 extern const char style_css_end[]     asm("_binary_style_css_end");
 extern const char script_js_start[]   asm("_binary_script_js_start");
 extern const char script_js_end[]     asm("_binary_script_js_end");
+extern const char i18n_dict_js_start[] asm("_binary_i18n_dict_js_start");
+extern const char i18n_dict_js_end[]   asm("_binary_i18n_dict_js_end");
+extern const char i18n_js_start[]     asm("_binary_i18n_js_start");
+extern const char i18n_js_end[]       asm("_binary_i18n_js_end");
 
 static const char *TAG = "WEB";
 static app_config_t *g_cfg = NULL;
@@ -75,6 +79,21 @@ static esp_err_t handle_js(httpd_req_t *req)
     httpd_resp_set_type(req, "application/javascript");
     SET_NO_CACHE(req);
     return httpd_resp_send(req, script_js_start, script_js_end - script_js_start - 1);
+}
+
+/* Langue de la page : dictionnaire (i18n-dict.js) puis moteur (i18n.js). */
+static esp_err_t handle_i18n_dict_js(httpd_req_t *req)
+{
+    httpd_resp_set_type(req, "application/javascript");
+    SET_NO_CACHE(req);
+    return httpd_resp_send(req, i18n_dict_js_start, i18n_dict_js_end - i18n_dict_js_start - 1);
+}
+
+static esp_err_t handle_i18n_js(httpd_req_t *req)
+{
+    httpd_resp_set_type(req, "application/javascript");
+    SET_NO_CACHE(req);
+    return httpd_resp_send(req, i18n_js_start, i18n_js_end - i18n_js_start - 1);
 }
 
 static esp_err_t handle_ap_json(httpd_req_t *req)
@@ -1206,6 +1225,8 @@ esp_err_t web_ui_start(app_config_t *cfg)
         { .uri = "/",                     .method = HTTP_GET,  .handler = handle_index,        },
         { .uri = "/style.css",            .method = HTTP_GET,  .handler = handle_css,          },
         { .uri = "/script.js",            .method = HTTP_GET,  .handler = handle_js,           },
+        { .uri = "/i18n-dict.js",         .method = HTTP_GET,  .handler = handle_i18n_dict_js, },
+        { .uri = "/i18n.js",              .method = HTTP_GET,  .handler = handle_i18n_js,      },
         { .uri = "/ap.json",              .method = HTTP_GET,  .handler = handle_ap_json,      },
         { .uri = "/status.json",          .method = HTTP_GET,  .handler = handle_status_json,  },
         { .uri = "/config.json",          .method = HTTP_GET,  .handler = handle_config_get,   },

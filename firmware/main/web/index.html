@@ -17,7 +17,12 @@
             <p class="tagline">Contrôle local Extraflame &middot; <span id="version">v1.0</span></p>
         </div>
     </div>
-    <div class="theme-toggle">
+    <div class="theme-toggle" style="display:flex;gap:6px;align-items:center">
+        <select id="lang-select" title="Langue" aria-label="Langue / Lingua / Language" style="width:auto;padding:0.25rem 0.4rem">
+            <option value="fr">FR</option>
+            <option value="it">IT</option>
+            <option value="en">EN</option>
+        </select>
         <button id="theme-btn" title="Changer thème">🌓</button>
     </div>
 </header>
@@ -600,6 +605,8 @@
     </div>
 </div>
 
+<script src="/i18n-dict.js"></script>
+<script src="/i18n.js"></script>
 <script src="/script.js"></script>
 </body>
 </html>
