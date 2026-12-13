@@ -61,9 +61,10 @@ typedef struct {
     /* Sonde des fumées, °C = octet. SM_NA = RAM 0x5A, l'adresse commune
      * (Teodora Evo) ; un type la change seulement si c'est vérifié. */
     uint16_t t_fumes;
-    /* Sonde de l'échangeur d'air, sur le côté des conduits de la chambre,
-     * °C = octet (Terry Plus) ; hors table Black Label. */
-    uint16_t t_exchanger;
+    /* Thermocouple de la chambre de combustion (« sonde K courbe en
+     * chambre » de la vue éclatée), °C = octet (Terry Plus) ; hors table
+     * Black Label. */
+    uint16_t t_chamber_k;
     /* Température de la carte, °C = octet / 2 (« T.SCHEDA » du menu état du
      * Terry Plus) ; hors table Black Label. */
     uint16_t t_board;

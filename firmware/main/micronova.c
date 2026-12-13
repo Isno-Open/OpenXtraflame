@@ -537,7 +537,7 @@ static void build_poll_lists(stove_type_t t)
     poll_list_add(m->causa_st7);
     poll_list_add(m->serbatoio_vuoto);
     poll_list_add(m->t_camera);
-    poll_list_add(m->t_exchanger);
+    poll_list_add(m->t_chamber_k);
     poll_list_add(m->t_board);
     poll_list_add(m->brazier_pos);
     poll_list_add(m->fumes_fan);
@@ -1556,7 +1556,7 @@ char *mn_stove_extra_json(void)
         X_RAW ("t_chamber_raw",  m->t_camera);
         /* chambTemp du module d'origine = octet × 4 (°C). */
         if (m->t_camera != SM_NA) cJSON_AddNumberToObject(x, "t_chamber_x4", mn_ram_shadow[m->t_camera] * 4);
-        X_RAW ("t_exchanger",    m->t_exchanger);
+        X_RAW ("t_chamber_k",    m->t_chamber_k);
         X_HALF("t_board",        m->t_board);
         X_RAW ("brazier_pos",    m->brazier_pos);
         X_RAW ("t_puffer_top_raw", m->t_puffer_sup);

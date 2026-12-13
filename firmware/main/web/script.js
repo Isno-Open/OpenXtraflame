@@ -205,7 +205,7 @@ const MODEL_EXTRA_LABELS = {
     tank_empty:       ['Réservoir vide', ''],
     t_chamber_raw:    ['Température chambre', 'brut'],
     t_chamber_x4:     ['Température chambre ×4 (hypothèse)', '°C'],
-    t_exchanger:      ['Température échangeur d\'air', '°C'],
+    t_chamber_k:      ['Température chambre (sonde K)', '°C'],
     t_board:          ['Température carte', '°C'],
     /* Comme POS PUL de la télécommande : 0 = fermé. Registre à confirmer. */
     brazier_pos:      ['Position brasero (à confirmer)', ''],

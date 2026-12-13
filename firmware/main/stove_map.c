@@ -72,15 +72,15 @@ static const stove_map_t MAPS[13] = {
          * 0x37 suit à 10-20 tr/min près ; état 3 : 2350 / 2360-2370. Seule la
          * vitesse mesurée (0x37) est lue ; la consigne 0x36 n'est pas affichée. */
         .fumes_fan = 0x37, .fumes_rpm_offset = 250,
-        /* Sondes inversées par rapport à la Teodora Evo (2026-12-13) : la
-         * sonde de l'échangeur, sur le côté des conduits de la chambre, est
-         * 0x5A (retirée, elle est descendue à 28 °C ; remise, 76 poêle
-         * éteint), et la sonde des fumées, à la sortie vers le conduit juste
-         * après l'extracteur, est 0x15 (les canaux démarrent quand elle
-         * atteint 115-116 °C, le seuil de l'échangeur se règle sur les
-         * fumées). °C sans conversion. */
+        /* Sondes inversées par rapport à la Teodora Evo (2026-12-13). 0x5A
+         * est le thermocouple de la chambre (« sonde K courbe en chambre » de
+         * la vue éclatée) : retiré de son logement poêle éteint, il est
+         * descendu à 28 °C, remis il remonte (76). La sonde des fumées, à la
+         * sortie vers le conduit juste après l'extracteur, est 0x15 : les
+         * canaux démarrent quand elle atteint 115-116 °C, le seuil de
+         * l'échangeur suivant les fumées. °C sans conversion. */
         .t_fumes = 0x15,
-        .t_exchanger = 0x5A,
+        .t_chamber_k = 0x5A,
         /* Température de la carte, ÷ 2 : 59 et 58 quand le menu « Stato
          * stufa » de la télécommande affiche T.SCHEDA 29,5 puis 29 °C
          * (2026-12-13). */
