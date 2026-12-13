@@ -47,7 +47,7 @@ Poêle de code modèle `001282800-002`, relié par une interface à optocoupleur
 |---|---|---|
 | `RAM_STOVE_STATUS_ADDR` | `0x21` | état cohérent avec l'écran (0, 2, 3, 4, 6, 8) |
 | `RAM_TAMB_ADDR` | `0x01` | 40 = 20 °C, comme l'écran |
-| `RAM_ALLARM_ADDR` | `0x33` | 16 (`0x10`, mancata fiamma) quand l'écran affiche l'alarme de perte de flamme ; 144 (`0x90`) tant que la porte du réservoir de pellets est ouverte, 0 une fois refermée, la télécommande affichant « CHIUDERE SERBATOIO-PORTA » (2026-12-13) |
+| `RAM_ALLARM_ADDR` | `0x33` | 16 (`0x10`, mancata fiamma) quand l'écran affiche l'alarme de perte de flamme ; 144 (`0x90`) tant qu'une porte est ouverte : réservoir de pellets, porte du foyer ou tiroir à cendres, le même code pour les trois ; 0 une fois refermée, la télécommande affichant « CHIUDERE SERBATOIO-PORTA » (2026-12-13) |
 | thermocouple de la chambre | `0x5A` | °C sans conversion. « Sonde K courbe en chambre » de la vue éclatée : retiré de son logement poêle éteint, il descend à 28 °C, remis il remonte (76) (2026-12-13). Ce n'est pas la température des fumées sur ce poêle, à l'inverse de la Teodora Evo ; le relevé « 59 comme l'écran » est retiré, les premières lignes de l'écran de la télécommande sont abîmées |
 | extracteur de fumées, consigne | `0x36` | tr/min = valeur × 10 + 250 : 140 = 1650 en allumage (état 2), exactement « fumées allumage » du menu 55 ; 210 = 2350 en état 3 |
 | extracteur de fumées, vitesse mesurée | `0x37` | même formule, suit la consigne à 10–20 tr/min près (1660–1670, puis 2360–2370) |

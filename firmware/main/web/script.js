@@ -1371,7 +1371,7 @@ const ALARM_KEY_LABELS = {
     blocco_coclea:       'Blocage vis sans fin',
     sonda_camera:        'Sonde chambre défectueuse',
     corrente_max:        'Courant maximal dépassé',
-    porta_serbatoio:     'Porte du réservoir de pellets ouverte',
+    porta_aperta:        'Porte ouverte (réservoir, foyer ou tiroir à cendres)',
 };
 
 function alarmLabel(code, model) {
