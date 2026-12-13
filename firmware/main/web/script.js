@@ -767,19 +767,24 @@ document.addEventListener('DOMContentLoaded', () => {
     /* Chrono live - éditable inline */
     let chronoState = null;
     /* Modifs pas encore sauvées : l'auto-refresh ne doit pas les écraser.
-     * Remis à false au rechargement manuel et après une sauvegarde réussie. */
+     * Remis à false par le rechargement manuel (on abandonne les modifs) et
+     * dès qu'une sauvegarde réussit (les champs valent alors le poêle) : une
+     * relecture qui échoue ne bloque donc jamais l'auto-refresh. Une modif
+     * faite pendant l'envoi n'est pas dans la sauvegarde : chronoEdits
+     * compte les modifs pour la garder. */
     let chronoDirty = false;
+    let chronoEdits = 0;
     const chronoWrap = document.getElementById('chrono-programs');
     if (chronoWrap) {
-        chronoWrap.addEventListener('input',  () => { chronoDirty = true; });
-        chronoWrap.addEventListener('change', () => { chronoDirty = true; });
+        const edited = () => { chronoDirty = true; chronoEdits++; };
+        chronoWrap.addEventListener('input',  edited);
+        chronoWrap.addEventListener('change', edited);
     }
-    async function loadChrono(force) {
-        if (chronoDirty && force !== true) return;
+    async function loadChrono() {
+        if (chronoDirty) return;
         try {
             const d = await j('/api/chrono');
-            if (chronoDirty && force !== true) return;   /* modif pendant le fetch */
-            chronoDirty = false;
+            if (chronoDirty) return;   /* modif pendant le fetch */
             chronoState = d;
             const wrap = document.getElementById('chrono-programs');
             if (wrap && d.programs) {
@@ -814,9 +819,10 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } catch (e) {}
     }
-    document.getElementById('chrono-reload').addEventListener('click', () => loadChrono(true));
+    document.getElementById('chrono-reload').addEventListener('click', () => { chronoDirty = false; loadChrono(); });
     document.getElementById('chrono-save').addEventListener('click', async () => {
         const resEl = document.getElementById('chrono-save-result');
+        const editsSent = chronoEdits;
         const payload = {
             programs: [0,1,2,3].map(idx => {
                 const inputs = document.querySelectorAll(`input[data-prog="${idx}"]`);
@@ -841,7 +847,10 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             const j2 = await r.json();
             resEl.textContent = j2.ok ? `✅ ${j2.writes} écritures` : '❌ erreur';
-            if (j2.ok) setTimeout(() => loadChrono(true), 2000);
+            if (j2.ok) {
+                if (chronoEdits === editsSent) chronoDirty = false;
+                setTimeout(loadChrono, 2000);
+            }
         } catch (e) {
             resEl.textContent = '❌ ' + e.message;
         }
