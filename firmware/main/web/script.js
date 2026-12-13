@@ -207,7 +207,8 @@ const MODEL_EXTRA_LABELS = {
     t_chamber_x4:     ['Température chambre ×4 (hypothèse)', '°C'],
     t_chamber_k:      ['Température chambre (sonde K)', '°C'],
     t_board:          ['Température carte', '°C'],
-    /* Comme POS PUL de la télécommande : 0 = fermé. */
+    /* Comme POS PUL de la télécommande : 0 = fermé ; lu comme un
+     * pourcentage d'ouverture (88 au plus vu en nettoyage). */
     brazier_pos:      ['Position brasero', ''],
     t_puffer_top_raw: ['Puffer haut', 'brut'],
     t_puffer_bot_raw: ['Puffer bas', 'brut'],
@@ -246,7 +247,7 @@ function renderModelExtra(m, stove) {
             v = FAN_MODE_NAMES[v] ?? v;
             unit = '';
         }
-        if (k === 'brazier_pos' && v === 0) v = t('fermé') + ' (0)';
+        if (k === 'brazier_pos') v = v === 0 ? t('fermé') + ' (0 %)' : v + ' %';
         return `<tr style="border-bottom:1px solid var(--border)"><td style="padding:4px 6px">${label}</td>` +
                `<td style="padding:4px 6px;text-align:right;font-family:monospace">${v} ${unit ? t(unit) : ''}</td></tr>`;
     });

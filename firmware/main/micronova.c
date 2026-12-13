@@ -529,6 +529,9 @@ static void build_poll_lists(stove_type_t t)
     hot_add(m->t_fumes != SM_NA ? m->t_fumes : MN_RAM_FUMES_TEMP);
     hot_add(m->set_amb);
     hot_add(MN_RAM_ALLARM);
+    /* Position du brasero : un cycle de nettoyage dure une dizaine de
+     * secondes, la liste froide (~50 s) le manquerait. SM_NA ailleurs. */
+    hot_add(m->brazier_pos);
 
     poll_list_count = 0;
     /* RAM communes, puis celles du type. */
@@ -539,7 +542,6 @@ static void build_poll_lists(stove_type_t t)
     poll_list_add(m->t_camera);
     poll_list_add(m->t_chamber_k);
     poll_list_add(m->t_board);
-    poll_list_add(m->brazier_pos);
     poll_list_add(m->fumes_fan);
     poll_list_add(m->t_puffer_sup);
     poll_list_add(m->t_puffer_inf);
