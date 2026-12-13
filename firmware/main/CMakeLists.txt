@@ -41,6 +41,8 @@ idf_component_register(
         "web/index.html"
         "web/style.css"
         "web/script.js"
+        "web/i18n-dict.js"
+        "web/i18n.js"
         "certs/extraflame_ca.pem"
     REQUIRES
         nvs_flash
