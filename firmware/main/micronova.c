@@ -546,16 +546,19 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
 
     if (rx[0] == loc && rx[1] == addr) {
         /* Ressemble à un écho. Mais sans écho (montage qui bloque la réception
-         * pendant l'émission), une vraie réponse [cks, val] peut avoir cette
-         * forme : cks == loc et val == addr, soit addr 0x00 ou 0x80 avec
-         * val == addr. Si rien ne suit et que les 2 octets forment une réponse
-         * valide, ce sont eux la réponse. */
+         * pendant l'émission, uart.rx_enable_pin), une vraie réponse [cks, val]
+         * peut avoir cette forme : cks == loc et val == addr, soit addr 0x00 ou
+         * 0x80 avec val == addr. Si rien ne suit et que les 2 octets forment une
+         * réponse valide, ce sont eux la réponse. Seulement avec la broche de
+         * blocage : une carte qui reçoit l'écho prendrait sinon l'écho d'une
+         * lecture restée sans réponse pour la réponse. */
         uint8_t first[2] = { rx[0], rx[1] };
         ESP_LOGI(TAG, "RX echo detected [0x%02X 0x%02X], reading real reply",
                  rx[0], rx[1]);
         int got2 = uart_read_bytes(STOVE_UART_NUM, rx, 2, pdMS_TO_TICKS(MN_TIMEOUT_MS));
         if (got2 != 2) {
-            if (got2 <= 0 && first[0] == (uint8_t)((loc + addr + first[1]) & 0xFF)) {
+            if ((int)STOVE_RX_ENABLE_PIN >= 0 && got2 <= 0
+                && first[0] == (uint8_t)((loc + addr + first[1]) & 0xFF)) {
                 ESP_LOGI(TAG, "nothing after 'echo' reg=0x%03X: it was the reply", reg_addr);
                 rx[0] = first[0];
                 rx[1] = first[1];
