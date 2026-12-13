@@ -45,6 +45,29 @@ const idx = () => LANGS.indexOf(lang) - 1;   /* it = 0, en = 1 */
 /* Traduction de la langue choisie ; null si la ligne ne l'a pas encore. */
 const pick = tr => (tr && tr[idx()]) || null;
 
+/* Traduction -> français pour la langue choisie. script.js remet parfois
+ * un texte qu'il a lu dans la page (libellé d'un bouton après une action) :
+ * ce texte est déjà traduit, on retrouve son original pour qu'il suive
+ * encore les changements de langue. Clés exactes seulement, préfixe
+ * d'icônes compris. Reconstruit à chaque changement de langue. */
+let REV = null, revLang = null;
+function source(s) {
+    if (lang === 'fr') return s;
+    if (revLang !== lang) {
+        REV = new Map();
+        for (const [fr, tr] of EXACT) { const v = pick(tr); if (v) REV.set(norm(v), fr); }
+        revLang = lang;
+    }
+    const k = norm(s);
+    let fr = REV.get(k);
+    if (!fr) {
+        const m = k.match(/^((?:\p{Extended_Pictographic}|[^\p{L}\p{N}(«])+)(.+)$/u);
+        if (m && REV.has(m[2])) fr = m[1] + REV.get(m[2]);
+    }
+    if (!fr) return s;
+    return s.match(/^\s*/)[0] + fr + s.match(/\s*$/)[0];
+}
+
 /* Traduit une chaîne française ; rend null si inconnue. */
 function lookup(s, depth = 0) {
     const k = norm(s);
@@ -101,7 +124,7 @@ function doText(node) {
     /* Trames du bus (une ligne par trame, chaque seconde) : seul le message
      * d'attente entre parenthèses est un texte de la page. */
     if (p.closest && p.closest('.debug-log') && !cur.trim().startsWith('(')) { node.__fr = undefined; return; }
-    node.__fr = cur;   /* texte posé par la page : c'est l'original */
+    node.__fr = source(cur);   /* texte posé par la page : c'est l'original */
     apply(node);
 }
 
