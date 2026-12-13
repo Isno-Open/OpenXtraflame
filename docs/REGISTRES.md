@@ -27,6 +27,8 @@ Lecture : `loc 0x00` pour la RAM, `0x20` pour l'EEPROM ; écriture : `0x80` pour
 | `EEPROM_SET_POWER_ADDR` | `0x7F` | 4 quand l'écran affiche 4 |
 | `EEPROM_SET_AMB_ADDR` | `0x7D` | 27 quand l'écran affiche 27 |
 | `RAM_T_FUMI_ADDR` | `0x02` | octet + 30 = la valeur de `0x5A`, sur toute la montée de 76 à 126 °C (2026-11-26) |
+| position du brasero | `0x7D` | comme « POS PUL » du menu état de la télécommande : de 0 à 80 environ pendant le nettoyage final (19 à 88 à la télécommande), 0 une fois fermé et poêle en marche (2026-12-13, deux nettoyages). `0x41` bouge aussi quand le brasero se déplace, mais reste vers 245 fermé comme ouvert : pas la position |
+| température de la carte | `0xAD` | °C × 2 : 59 et 58 quand le menu état affiche T.SCHEDA 29,5 puis 29 °C |
 | `RAM_POT_REALE_ADDR` | `0x34` | 12, 11, 9 puis 2 pendant que le poêle redescend de la puissance 4 à sa consigne de 1 : (octet ÷ 4) + 1 |
 | `RAM_STATO_GESTITO` | `0xE8` | 16 (`0x10`) au repos comme en marche ; `0xAA` écrit en marche éteint le poêle (état 4 vers 6 en moins de cinq secondes), puis le registre revient à 16 |
 | `RAM_ALLARM_ADDR` | `0x33` | 0 sans alarme (`0x40`, l'adresse supposée avant, vaut 205 dans le même état) |
@@ -45,7 +47,7 @@ Poêle de code modèle `001282800-002`, relié par une interface à optocoupleur
 |---|---|---|
 | `RAM_STOVE_STATUS_ADDR` | `0x21` | état cohérent avec l'écran (0, 2, 3, 4, 6, 8) |
 | `RAM_TAMB_ADDR` | `0x01` | 40 = 20 °C, comme l'écran |
-| `RAM_ALLARM_ADDR` | `0x33` | 16 (`0x10`, mancata fiamma) quand l'écran affiche l'alarme de perte de flamme |
+| `RAM_ALLARM_ADDR` | `0x33` | 16 (`0x10`, mancata fiamma) quand l'écran affiche l'alarme de perte de flamme ; 144 (`0x90`) tant que la porte du réservoir de pellets est ouverte, 0 une fois refermée, la télécommande affichant « CHIUDERE SERBATOIO-PORTA » (2026-12-13) |
 | thermocouple de la chambre | `0x5A` | °C sans conversion. « Sonde K courbe en chambre » de la vue éclatée : retiré de son logement poêle éteint, il descend à 28 °C, remis il remonte (76) (2026-12-13). Ce n'est pas la température des fumées sur ce poêle, à l'inverse de la Teodora Evo ; le relevé « 59 comme l'écran » est retiré, les premières lignes de l'écran de la télécommande sont abîmées |
 | extracteur de fumées, consigne | `0x36` | tr/min = valeur × 10 + 250 : 140 = 1650 en allumage (état 2), exactement « fumées allumage » du menu 55 ; 210 = 2350 en état 3 |
 | extracteur de fumées, vitesse mesurée | `0x37` | même formule, suit la consigne à 10–20 tr/min près (1660–1670, puis 2360–2370) |

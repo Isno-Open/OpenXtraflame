@@ -207,8 +207,8 @@ const MODEL_EXTRA_LABELS = {
     t_chamber_x4:     ['Température chambre ×4 (hypothèse)', '°C'],
     t_chamber_k:      ['Température chambre (sonde K)', '°C'],
     t_board:          ['Température carte', '°C'],
-    /* Comme POS PUL de la télécommande : 0 = fermé. Registre à confirmer. */
-    brazier_pos:      ['Position brasero (à confirmer)', ''],
+    /* Comme POS PUL de la télécommande : 0 = fermé. */
+    brazier_pos:      ['Position brasero', ''],
     t_puffer_top_raw: ['Puffer haut', 'brut'],
     t_puffer_bot_raw: ['Puffer bas', 'brut'],
     t_boiler_raw:     ['Ballon', 'brut'],

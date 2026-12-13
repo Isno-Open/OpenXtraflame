@@ -214,6 +214,7 @@ window.I18N_DICT = {
 'Température chambre (sonde K)': ['Temperatura camera (sonda K)', 'Chamber temperature (K probe)'],
 'Température échangeur d\'air': ['Temperatura scambiatore aria', 'Air exchanger temperature'],
 'Température carte': ['Temperatura scheda', 'Board temperature'],
+'Position brasero': ['Posizione braciere', 'Brazier position'],
 'Position brasero (à confirmer)': ['Posizione braciere (da confermare)', 'Brazier position (to be confirmed)'],
 'fermé': ['chiuso', 'closed'],
 'Température chambre ×4 (hypothèse)': ['Temperatura camera ×4 (ipotesi)', 'Chamber temperature ×4 (hypothesis)'],

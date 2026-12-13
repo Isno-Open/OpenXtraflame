@@ -85,10 +85,10 @@ static const stove_map_t MAPS[13] = {
          * stufa » de la télécommande affiche T.SCHEDA 29,5 puis 29 °C
          * (2026-12-13). */
         .t_board = 0xAD,
-        /* Position du brasero, provisoire : 48 pendant le nettoyage final,
-         * quand POS PUL va de 19 à 88 à la télécommande, puis 0 une fois
-         * fermé ; 0 poêle en marche (2026-12-13). À confirmer au prochain
-         * nettoyage, lu en continu à côté de POS PUL. */
+        /* Position du brasero : pendant le nettoyage final elle va de 0 à
+         * 80 environ et revient à 0 une fois fermé, comme POS PUL à la
+         * télécommande (19 à 88 en nettoyage, 0 fermé) ; 0 poêle en marche
+         * (2026-12-13, deux nettoyages). */
         .brazier_pos = 0x7D,
         .al_comando_coclea = 0xC0, .al_guasto_botola = 0x84, .al_blocco_coclea = 0xA0,
         .al_sonda_camera = 0xCD, .al_corrente_max = 0x88,

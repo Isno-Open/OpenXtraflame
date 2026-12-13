@@ -69,7 +69,7 @@ typedef struct {
      * Terry Plus) ; hors table Black Label. */
     uint16_t t_board;
     /* Position du brasero mobile, comme « POS PUL » de la télécommande
-     * (0 = fermé) ; hors table Black Label, à confirmer. */
+     * (0 = fermé) ; hors table Black Label. */
     uint16_t brazier_pos;
 
     /* Codes d'alarme propres au type (RAM 0x33) ; 0 = sans objet. */
