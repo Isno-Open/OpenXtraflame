@@ -27,7 +27,7 @@ Lecture : `loc 0x00` pour la RAM, `0x20` pour l'EEPROM ; écriture : `0x80` pour
 | `EEPROM_SET_POWER_ADDR` | `0x7F` | 4 quand l'écran affiche 4 |
 | `EEPROM_SET_AMB_ADDR` | `0x7D` | 27 quand l'écran affiche 27 |
 | `RAM_T_FUMI_ADDR` | `0x02` | octet + 30 = la valeur de `0x5A`, sur toute la montée de 76 à 126 °C (2026-11-26) |
-| position du brasero | `0x7D` | comme « POS PUL » du menu état de la télécommande : de 0 à 80 environ pendant le nettoyage final (19 à 88 à la télécommande), 0 une fois fermé et poêle en marche (2026-12-13, deux nettoyages). `0x41` bouge aussi quand le brasero se déplace, mais reste vers 245 fermé comme ouvert : pas la position |
+| position du brasero | `0x7D` | comme « POS PUL » du menu état de la télécommande : pendant le nettoyage final, va et vient en continu entre 19 et 88 (environ 1,5 par seconde, un aller-retour toutes les 110 s environ), exactement la plage de POS PUL ; 0 une fois fermé et poêle en marche (2026-12-13, trois nettoyages, le dernier lu toutes les 2-3 s). `0x41` bouge aussi quand le brasero se déplace, mais reste vers 245 fermé comme ouvert : pas la position |
 | température de la carte | `0xAD` | °C × 2 : 59 et 58 quand le menu état affiche T.SCHEDA 29,5 puis 29 °C |
 | `RAM_POT_REALE_ADDR` | `0x34` | 12, 11, 9 puis 2 pendant que le poêle redescend de la puissance 4 à sa consigne de 1 : (octet ÷ 4) + 1 |
 | `RAM_STATO_GESTITO` | `0xE8` | 16 (`0x10`) au repos comme en marche ; `0xAA` écrit en marche éteint le poêle (état 4 vers 6 en moins de cinq secondes), puis le registre revient à 16 |
