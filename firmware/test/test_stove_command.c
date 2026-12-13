@@ -77,12 +77,30 @@ static void clear_alarm(void)
     CHECK(stove_plan(STOVE_REQUEST_CLEAR_ALARM, true, 4, STOVE_PENDING_NONE).kind == STOVE_PLAN_NOTHING, "en marche : rien à acquitter");
 }
 
+/* La règle centrale, balayée en entier : 0x55 ne part jamais quand l'état est
+ * inconnu, en alarme (8, 9) ou au-delà de 9, quelle que soit l'attente. */
+static void never_ignites_blind_or_in_alarm(void)
+{
+    for (int s = 0; s <= 255; s++)
+        for (int online = 0; online <= 1; online++)
+            for (int pd = STOVE_PENDING_NONE; pd <= STOVE_PENDING_OFF; pd++)
+                for (int r = STOVE_REQUEST_ON; r <= STOVE_REQUEST_CLEAR_ALARM; r++) {
+                    if (online && s < STOVE_STATE_ALARM) continue;
+                    stove_plan_t p = stove_plan((stove_request_t)r, online, (uint8_t)s, (stove_pending_t)pd);
+                    for (int i = 0; i < p.count; i++)
+                        CHECK(!(p.writes[i].reg == STOVE_REG_MANAGED && p.writes[i].value == STOVE_CMD_ON), "0x55 hors ligne, en alarme ou état inconnu");
+                }
+}
+
 static void refused_when_unknown(void)
 {
     /* Hors ligne, la mémoire vaut 0 (« arrêt ») sans rien avoir lu : allumer
      * enverrait 0x55 à un poêle peut-être en alarme. */
-    for (int r = STOVE_REQUEST_ON; r <= STOVE_REQUEST_CLEAR_ALARM; r++)
-        CHECK(stove_plan((stove_request_t)r, false, STOVE_STATE_OFF, STOVE_PENDING_NONE).kind == STOVE_PLAN_REFUSED, "hors ligne : tout refusé");
+    CHECK(stove_plan(STOVE_REQUEST_ON, false, STOVE_STATE_OFF, STOVE_PENDING_NONE).kind == STOVE_PLAN_REFUSED, "état inconnu : allumer refusé");
+    CHECK(stove_plan(STOVE_REQUEST_CLEAR_ALARM, false, STOVE_STATE_IGNITION_ALARM, STOVE_PENDING_NONE).kind == STOVE_PLAN_REFUSED, "état inconnu : acquitter refusé");
+    /* Éteindre reste toujours possible : 0xAA est sans danger. */
+    stove_plan_t off = stove_plan(STOVE_REQUEST_OFF, false, STOVE_STATE_OFF, STOVE_PENDING_NONE);
+    CHECK(off.kind == STOVE_PLAN_WRITE && off.count == 1 && off.writes[0].value == STOVE_CMD_OFF, "état inconnu : éteindre écrit 0xAA");
     CHECK(stove_plan(STOVE_REQUEST_ON, true, 12, STOVE_PENDING_NONE).kind == STOVE_PLAN_REFUSED, "état au-delà de 9 : refusé");
 }
 
@@ -109,6 +127,7 @@ static void pending_commands(void)
 int main(void)
 {
     pending_commands();
+    never_ignites_blind_or_in_alarm();
     never_writes_state_except_zero();
     on();
     on_refused_in_alarm();

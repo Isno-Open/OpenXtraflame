@@ -22,7 +22,15 @@ static bool is_running(uint8_t s)  { return (s >= 1 && s <= 5) || s == 7; }
 
 stove_plan_t stove_plan(stove_request_t request, bool online, uint8_t state, stove_pending_t pending)
 {
-    if (!online) return plan_of(STOVE_PLAN_REFUSED, "bus hors ligne : état du poêle inconnu");
+    /* État inconnu (bus muet, ou pas encore relu) : éteindre part quand même,
+     * 0xAA est sans danger et arrêter doit toujours rester possible. Tout le
+     * reste est refusé : allumer à l'aveugle peut tomber sur une alarme. */
+    if (!online) {
+        if (request != STOVE_REQUEST_OFF) return plan_of(STOVE_PLAN_REFUSED, "état du poêle inconnu");
+        stove_plan_t off = plan_of(STOVE_PLAN_WRITE, "extinction par 0xE8, état inconnu");
+        push(&off, STOVE_REG_MANAGED, STOVE_CMD_OFF);
+        return off;
+    }
     if (state > STOVE_STATE_IGNITION_ALARM) return plan_of(STOVE_PLAN_REFUSED, "état inconnu (au-delà de 9)");
 
     stove_plan_t p = plan_of(STOVE_PLAN_WRITE, "");

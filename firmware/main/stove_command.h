@@ -66,8 +66,8 @@ typedef struct {
     const char       *reason; /* pour le journal, en clair */
 } stove_plan_t;
 
-/* `online` : le bus a répondu, donc `state` est une lecture et non le zéro
- * d'une mémoire jamais remplie. Hors ligne, tout est refusé.
+/* `online` : l'état a été réellement lu, ce n'est pas le zéro d'une mémoire
+ * jamais remplie. Sinon, seule l'extinction part (0xAA, sans danger).
  * `pending` : la commande envoyée que l'état ne reflète pas encore.
  * Éteindre l'emporte toujours et se répète à chaque demande ; allumer est
  * refusé pendant une extinction. */
