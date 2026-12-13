@@ -87,6 +87,8 @@ static volatile bool mn_sniffer_pause = false;
  * Ecrit par MQTT commands, lu par le poêle.
  */
 static uint8_t mn_ram_shadow[MN_RAM_MAX];
+/* Le registre d'alarme (RAM 0x33) a été lu au moins une fois depuis le boot. */
+static volatile bool mn_alarm_seen = false;
 
 /* Reference to app config for pellet kg calc (=set once at boot) */
 static const app_config_t *mn_cfg_ref = NULL;
@@ -96,10 +98,12 @@ void mn_set_config_ref(const void *cfg) { mn_cfg_ref = (const app_config_t *)cfg
  * Lit stove_model + matricola depuis partition secret1 (=préservée fabrication
  * Extraflame), applique heuristique préfixe → stove_type. Cached au premier appel.
  * Fallback : I_VENT (=Teodora Evo, la plus courante). */
-static stove_type_t cached_stove_type = STOVE_TYPE_UNKNOWN;
 static char cached_stove_model[16] = "";
 static char cached_matricola[16]   = "";
 static char cached_secure_code[16] = "";
+
+#ifdef TARGET_BLACKLABEL
+static stove_type_t cached_stove_type = STOVE_TYPE_UNKNOWN;
 
 static stove_type_t detect_type_from_model(const char *stove_model, const char *matricola)
 {
@@ -119,12 +123,20 @@ static stove_type_t detect_type_from_model(const char *stove_model, const char *
     if (c0 == 'C' || c0 == 'D')                 return STOVE_TYPE_I_CANAL;
     return STOVE_TYPE_I_VENT;
 }
+#endif
 
 stove_type_t mn_detected_stove_type(void)
 {
+#ifndef TARGET_BLACKLABEL
+    /* TARGET_EXTERNAL : pas de partition secret1, rien à détecter. Le type est
+     * celui que l'utilisateur a CHOISI (config stove_type, page Poêle) ; sans
+     * choix, I_VENT comme avant. Relu à chaque appel : un changement de modèle
+     * s'applique sans redémarrer (mn_slave_task reconstruit les listes). */
+    int t = mn_cfg_ref ? (int)mn_cfg_ref->stove_type : 0;
+    return stove_map_type_valid(t) ? (stove_type_t)t : STOVE_TYPE_I_VENT;
+#else
     if (cached_stove_type != STOVE_TYPE_UNKNOWN) return cached_stove_type;
 
-#ifdef TARGET_BLACKLABEL
     if (config_nvs_read_stove_secrets(cached_secure_code, sizeof(cached_secure_code),
                                        cached_stove_model, sizeof(cached_stove_model),
                                        cached_matricola,   sizeof(cached_matricola)) == ESP_OK) {
@@ -136,12 +148,13 @@ stove_type_t mn_detected_stove_type(void)
         cached_stove_type = STOVE_TYPE_I_VENT;
         ESP_LOGW(TAG, "Stove detection: secret1 unavailable -> fallback I_VENT");
     }
-#else
-    /* TARGET_EXTERNAL : pas de partition secret1 (=spare ESP32),
-     * fallback safe sur I_VENT. */
-    cached_stove_type = STOVE_TYPE_I_VENT;
-#endif
     return cached_stove_type;
+#endif
+}
+
+const stove_map_t *mn_stove_map(void)
+{
+    return stove_map_get(mn_detected_stove_type());
 }
 
 const char *mn_get_stove_model(void)     { return cached_stove_model; }
@@ -279,19 +292,27 @@ static esp_err_t mn_write_bounded(mn_ram_addr_t addr, int value, int min, int ma
     return mn_write_register(addr, (uint8_t)value);
 }
 
+/* Adresse et bornes viennent de la carte du type en service (stove_map). */
 esp_err_t mn_set_power(int level)
 {
-    return mn_write_bounded(MN_EEP_POWER_SET_IVENT, level, MN_POWER_MIN, MN_POWER_MAX);
+    return mn_write_bounded((mn_ram_addr_t)mn_stove_map()->set_power, level, MN_POWER_MIN, MN_POWER_MAX);
 }
 
 esp_err_t mn_set_setpoint(int celsius)
 {
-    return mn_write_bounded(MN_EEP_TEMP_SET_IVENT, celsius, MN_SETPOINT_MIN_C, MN_SETPOINT_MAX_C);
+    const stove_map_t *m = mn_stove_map();
+    if (m->set_amb == SM_NA || m->amb_max == 0) return ESP_ERR_NOT_SUPPORTED;
+    return mn_write_bounded((mn_ram_addr_t)m->set_amb, celsius, m->amb_min, m->amb_max);
 }
 
 esp_err_t mn_set_chrono_setpoint(mn_ram_addr_t addr, int celsius)
 {
-    return mn_write_bounded(addr, celsius, MN_SETPOINT_MIN_C, MN_SETPOINT_MAX_C);
+    const stove_map_t *m = mn_stove_map();
+    /* Hydro : la consigne d'un programme est une température d'eau. */
+    int lo = m->temp_max ? m->temp_min : m->amb_min;
+    int hi = m->temp_max ? m->temp_max : m->amb_max;
+    if (hi == 0) return ESP_ERR_NOT_SUPPORTED;
+    return mn_write_bounded(addr, celsius, lo, hi);
 }
 
 uint8_t mn_get_ram(mn_ram_addr_t addr)
@@ -316,12 +337,16 @@ void mn_get_snapshot(mn_stove_state_snapshot_t *out)
 /* Mise à jour snapshot depuis shadow RAM après chaque frame reçue */
 static void update_snapshot_from_shadow(void)
 {
+    /* Carte du type en service : AVANT le mutex (mn_stove_map ne le prend pas). */
+    const stove_map_t *m = mn_stove_map();
+    /* Valeur du shadow, 0 si le type n'a pas ce registre. */
+    #define SH(a) ((a) != SM_NA ? mn_ram_shadow[(a)] : 0)
     if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(200)) != pdTRUE) return;
     /* Micronova standard encoding: température × 2 pour ambient. */
     mn_snapshot.state           = (mn_stove_state_t)mn_ram_shadow[MN_RAM_STOVE_STATE];
-    /* P.set = source EEPROM 0x7F uniquement (=persistant, stable, plus de fallback
-     * RAM 0x4F qui fait sauter la valeur sur le buffer d'affichage fluctuant). */
-    mn_snapshot.power_level     = mn_ram_shadow[MN_EEP_POWER_SET_IVENT];
+    /* P.set = source EEPROM SET_POWER du type uniquement (=persistant, stable, plus
+     * de fallback RAM 0x4F qui fait sauter la valeur sur le buffer d'affichage). */
+    mn_snapshot.power_level     = SH(m->set_power);
     /* POT_REALE (0x34) n'est pas un niveau : le module d'origine en tire le niveau 1..5 par
      * (octet / 4) + 1, et seulement en marche. Vérifié sur Teodora Evo le 2026-11-26 :
      * 12, 11 puis 9 lus pendant que l'afficheur descend de 4 à 3. Hors marche : 0. */
@@ -330,9 +355,15 @@ static void update_snapshot_from_shadow(void)
         : 0;
     mn_snapshot.stove_type      = mn_detected_stove_type();
     {
-        uint8_t prev_alarm = mn_snapshot.alarm_code;
         mn_snapshot.alarm_code = mn_ram_shadow[MN_RAM_ALLARM];
-        if (mn_snapshot.alarm_code != prev_alarm) {
+        /* Historique : seulement une fois le registre d'alarme vraiment lu
+         * (au boot l'ombre vaut 0 et fermerait à tort une alarme en cours)
+         * et l'heure valide (SNTP). On compare au dernier code CONNU de
+         * l'historique, pas au cycle précédent : une alarme survenue avant
+         * la synchro de l'heure est notée dès que l'heure arrive.
+         * alarm_history_on_code_change() ne fait rien (ni NVS) si le code
+         * n'a pas changé ; elle n'écrit en NVS qu'à un vrai changement. */
+        if (mn_alarm_seen) {
             time_t now_epoch = 0;
             time(&now_epoch);
             if (now_epoch > 1700000000) {
@@ -343,7 +374,7 @@ static void update_snapshot_from_shadow(void)
     /* Décomposition bits d'alarme (=ordre firmware original, cf docs/CLOUD) */
     {
         uint8_t a = mn_snapshot.alarm_code;
-        mn_snapshot.modulation          = mn_ram_shadow[MN_RAM_MODULATION];
+        mn_snapshot.modulation          = SH(m->mod);
         mn_snapshot.alarm_sonda_fumi    = !!(a & 0x01);
         mn_snapshot.alarm_hot_fumi      = !!(a & 0x02);
         mn_snapshot.alarm_fumi_corto    = !!(a & 0x04);
@@ -353,22 +384,23 @@ static void update_snapshot_from_shadow(void)
         mn_snapshot.alarm_depression    = !!(a & 0x40);
         mn_snapshot.alarm_coclea_cmd    = !!(a & 0x80);
     }
-    mn_snapshot.t_ambient       = (float)mn_ram_shadow[MN_RAM_TAMB] / 2.0f;
-    mn_snapshot.t_water         = (float)mn_ram_shadow[MN_RAM_TH20] / 2.0f;
+    mn_snapshot.t_ambient       = (float)SH(m->tamb) / 2.0f;
+    mn_snapshot.t_water         = (float)SH(m->th20) / 2.0f;
     mn_snapshot.t_smoke         = mn_ram_shadow[MN_RAM_FUMES_TEMP];
     mn_snapshot.t_chamber       = mn_ram_shadow[MN_RAM_FLAME_POWER];
     /* Consigne = EEPROM 0x7D uniquement (=même raison que power_level, plus de
      * fallback qui pollue avec des valeurs transitoires du buffer d'affichage). */
-    mn_snapshot.set_temperature = mn_ram_shadow[MN_EEP_TEMP_SET_IVENT];
-    /* Compteurs maintenance : 16-bit reconstruits depuis LSB+MSB EEPROM */
-    #define U16(lsb,msb) ((uint16_t)mn_ram_shadow[lsb] | ((uint16_t)mn_ram_shadow[msb] << 8))
-    mn_snapshot.hours_total  = U16(MN_EEP_CTR_H_TOT_LSB,  MN_EEP_CTR_H_TOT_MSB);
-    mn_snapshot.starts_total = U16(MN_EEP_CTR_STARTS_LSB, MN_EEP_CTR_STARTS_MSB);
-    mn_snapshot.hours_p1     = U16(MN_EEP_CTR_H_P1_LSB,   MN_EEP_CTR_H_P1_MSB);
-    mn_snapshot.hours_p2     = U16(MN_EEP_CTR_H_P2_LSB,   MN_EEP_CTR_H_P2_MSB);
-    mn_snapshot.hours_p3     = U16(MN_EEP_CTR_H_P3_LSB,   MN_EEP_CTR_H_P3_MSB);
-    mn_snapshot.hours_p4     = U16(MN_EEP_CTR_H_P4_LSB,   MN_EEP_CTR_H_P4_MSB);
-    mn_snapshot.hours_p5     = U16(MN_EEP_CTR_H_P5_LSB,   MN_EEP_CTR_H_P5_MSB);
+    mn_snapshot.set_temperature = SH(m->set_amb);
+    /* Compteurs maintenance : 16-bit reconstruits depuis LSB+MSB EEPROM, aux
+     * adresses du type (banque 1 pour I_CANAL_2 & co). */
+    #define U16(lsb,msb) ((uint16_t)SH(lsb) | ((uint16_t)SH(msb) << 8))
+    mn_snapshot.hours_total  = U16(m->tot_lsb,    m->tot_msb);
+    mn_snapshot.starts_total = U16(m->starts_lsb, m->starts_msb);
+    mn_snapshot.hours_p1     = U16(m->h_lsb[0],   m->h_msb[0]);
+    mn_snapshot.hours_p2     = U16(m->h_lsb[1],   m->h_msb[1]);
+    mn_snapshot.hours_p3     = U16(m->h_lsb[2],   m->h_msb[2]);
+    mn_snapshot.hours_p4     = U16(m->h_lsb[3],   m->h_msb[3]);
+    mn_snapshot.hours_p5     = U16(m->h_lsb[4],   m->h_msb[4]);
     #undef U16
 
     /* Calcul kg pellets consommés = Σ heures_pn × conso_n */
@@ -417,6 +449,7 @@ static void update_snapshot_from_shadow(void)
 
     mn_snapshot.last_updated_ms = (uint32_t)(esp_timer_get_time() / 1000);
     xSemaphoreGive(mn_mutex);
+    #undef SH
 }
 
 /* Master role : poll the stove periodically.
@@ -445,78 +478,113 @@ static int poll_list_count = 0;
  * premier. Relevé le 2026-11-27 : avec 133 registres dans la liste froide, la
  * consigne et l'alarme n'étaient relues que toutes les 40 à 77 s, et l'accueil
  * restait plus d'une minute sur une valeur périmée. */
-static const uint16_t HOT_ADDRS[] = {
-    MN_RAM_STOVE_STATE,
-    MN_RAM_TAMB,
-    MN_EEP_POWER_SET_IVENT,   /* 0x17F = consigne persistante puissance */
-    MN_RAM_POWER_REAL,
-    MN_RAM_FUMES_TEMP,
-    MN_EEP_TEMP_SET_IVENT,    /* 0x17D = consigne de température */
-    MN_RAM_ALLARM,            /* 0x033 = code d'alarme */
-};
-static const int HOT_N = sizeof(HOT_ADDRS) / sizeof(HOT_ADDRS[0]);
+/* Construite depuis la carte du type en service (build_poll_lists). */
+#define HOT_MAX 8
+static uint16_t hot_addrs[HOT_MAX];
+static int hot_n = 0;
+/* Type pour lequel les listes sont construites : mn_slave_task les reconstruit
+ * quand le type choisi change. */
+static stove_type_t poll_lists_type = STOVE_TYPE_UNKNOWN;
 
-/* Ajoute une adresse à la liste froide, sauf si elle y est déjà ou si la liste
- * prioritaire la lit : une adresse lue deux fois allonge le tour pour rien. */
 /* Un registre est lu en continu s'il est dans la liste chaude ou dans la froide. */
 static bool mn_is_polled(uint16_t addr)
 {
-    for (int i = 0; i < HOT_N; i++) if (HOT_ADDRS[i] == addr) return true;
+    for (int i = 0; i < hot_n; i++) if (hot_addrs[i] == addr) return true;
     for (int i = 0; i < poll_list_count; i++) if (poll_list[i] == addr) return true;
     return false;
 }
 
+static void hot_add(uint16_t addr)
+{
+    if (addr == SM_NA || hot_n >= HOT_MAX) return;
+    for (int i = 0; i < hot_n; i++) if (hot_addrs[i] == addr) return;
+    hot_addrs[hot_n++] = addr;
+}
+
+/* Ajoute une adresse à la liste froide, sauf si elle y est déjà ou si la liste
+ * prioritaire la lit : une adresse lue deux fois allonge le tour pour rien.
+ * SM_NA (registre absent pour ce type) est ignoré. */
 static void poll_list_add(uint16_t addr)
 {
-    if (poll_list_count >= POLL_LIST_MAX) return;
-    for (int i = 0; i < HOT_N; i++) if (HOT_ADDRS[i] == addr) return;
+    if (addr == SM_NA || poll_list_count >= POLL_LIST_MAX) return;
+    for (int i = 0; i < hot_n; i++) if (hot_addrs[i] == addr) return;
     for (int i = 0; i < poll_list_count; i++) if (poll_list[i] == addr) return;
     poll_list[poll_list_count++] = addr;
 }
 
-static void init_poll_list(void) {
-    /* Adresses I_VENT (=Teodora Evo) validées empiriquement 2026-07-08.
-     * EEPROM SET_POWER=0x7F, SET_AMB=0x7D confirmé via firmware reverse
-     * (Addrs_dyn tables 42-47) et test wire. */
-    uint16_t list[] = {
-        /* RAM confirmés */
-        MN_RAM_STOVE_STATE, MN_RAM_TAMB, MN_RAM_FUMES_TEMP, MN_RAM_POWER_SET,
-        MN_RAM_POWER_REAL, MN_RAM_TEMP_SET, MN_RAM_FLAME_POWER,
-        /* EEPROM I_VENT confirmés */
-        MN_EEP_POWER_SET_IVENT,   /* 0x17F = EEPROM 0x7F */
-        MN_EEP_TEMP_SET_IVENT,    /* 0x17D = EEPROM 0x7D */
-        /* Registres RAM I_VENT dérivés Addrs_dyn 2026-07-09 */
-        MN_RAM_MODULATION,        /* 0x0A5 */
-        MN_RAM_ALLARM,            /* 0x033 */
-        /* Compteurs maintenance (=14 addresses EEPROM) */
-        MN_EEP_CTR_H_TOT_LSB,  MN_EEP_CTR_H_TOT_MSB,
-        MN_EEP_CTR_STARTS_LSB, MN_EEP_CTR_STARTS_MSB,
-        MN_EEP_CTR_H_P1_LSB,   MN_EEP_CTR_H_P1_MSB,
-        MN_EEP_CTR_H_P2_LSB,   MN_EEP_CTR_H_P2_MSB,
-        MN_EEP_CTR_H_P3_LSB,   MN_EEP_CTR_H_P3_MSB,
-        MN_EEP_CTR_H_P4_LSB,   MN_EEP_CTR_H_P4_MSB,
-        MN_EEP_CTR_H_P5_LSB,   MN_EEP_CTR_H_P5_MSB,
-        /* Chrono complet : 4 enables + 4 × 10 addresses par programme = 44 */
-        MN_EEP_CHRONO_EN1, MN_EEP_CHRONO_EN2, MN_EEP_CHRONO_EN3, MN_EEP_CHRONO_EN4,
-    };
-    /* Ajoute les 40 addresses de programmes chrono (=start, stop, 7 days, temp × 4) */
+/* Listes chaude et froide du type t. Uniquement en RAM : AUCUNE écriture NVS
+ * ici (le brick du 2026-07-09 venait d'un save NVS à chaque cycle de lecture).
+ * Appelé sous mn_mutex. Le budget du bus ne change pas : une transaction par
+ * tick, et la liste froide garde la taille d'avant (zone 0x40-0x7F + compteurs
+ * + chrono, ~85 registres). */
+static void build_poll_lists(stove_type_t t)
+{
+    const stove_map_t *m = stove_map_get(t);
+
+    hot_n = 0;
+    hot_add(MN_RAM_STOVE_STATE);
+    hot_add(m->tamb != SM_NA ? m->tamb : m->th20);
+    hot_add(m->set_power);
+    hot_add(MN_RAM_POWER_REAL);
+    hot_add(MN_RAM_FUMES_TEMP);
+    hot_add(m->set_amb);
+    hot_add(MN_RAM_ALLARM);
+
+    poll_list_count = 0;
+    /* RAM communes, puis celles du type. */
+    poll_list_add(m->th20);
+    poll_list_add(m->mod);
+    poll_list_add(m->causa_st7);
+    poll_list_add(m->serbatoio_vuoto);
+    poll_list_add(m->t_camera);
+    poll_list_add(m->t_exchanger);
+    poll_list_add(m->fumes_fan);
+    poll_list_add(m->t_puffer_sup);
+    poll_list_add(m->t_puffer_inf);
+    poll_list_add(m->t_boiler);
+    poll_list_add(m->t_h2o_rit);
+    if (m->pr_table) {
+        /* Registres empiriques de la Teodora Evo (I_VENT), comme avant. */
+        poll_list_add(MN_RAM_POWER_SET);
+        poll_list_add(MN_RAM_TEMP_SET);
+        poll_list_add(MN_RAM_FLAME_POWER);
+    }
+    /* Réglages EEPROM du type. */
+    poll_list_add(m->set_temp);
+    poll_list_add(m->tang_enable);
+    poll_list_add(m->tang_vel);
+    poll_list_add(m->can1_vel);
+    poll_list_add(m->can2_vel);
+    poll_list_add(m->can1_temp);
+    poll_list_add(m->can2_temp);
+    poll_list_add(m->checkpellet);
+    /* Compteurs. */
+    poll_list_add(m->tot_lsb);    poll_list_add(m->tot_msb);
+    poll_list_add(m->starts_lsb); poll_list_add(m->starts_msb);
+    for (int i = 0; i < 5; i++) { poll_list_add(m->h_lsb[i]); poll_list_add(m->h_msb[i]); }
+    /* Horloge du poêle (6 octets BCD, là où elle est vérifiée) : 6 adresses
+     * de plus dans la liste froide, le rythme du bus ne change pas. */
+    if (m->clock != SM_NA) for (int i = 0; i < 6; i++) poll_list_add(m->clock + i);
+    /* Chrono : interrupteurs, puissances, puis les 4 programmes (communs à tous
+     * les types : start, stop, 7 jours, consigne, de 0x4D à 0x74). */
+    poll_list_add(m->chrono_enable);
+    for (int i = 0; i < 4; i++) poll_list_add(m->chrono_en[i]);
+    for (int i = 0; i < 4; i++) poll_list_add(m->chrono_power[i]);
     static const uint16_t chrono_prog_base[4] = {
         MN_EEP_CHRONO1_START, MN_EEP_CHRONO2_START,
         MN_EEP_CHRONO3_START, MN_EEP_CHRONO4_START
     };
-    poll_list_count = 0;
-    for (size_t i = 0; i < sizeof(list)/sizeof(list[0]); i++) poll_list_add(list[i]);
     for (int p = 0; p < 4; p++) {
         for (int off = 0; off < 10; off++) poll_list_add(chrono_prog_base[p] + off);
     }
-    /* Zone params tech Micronova I023 : EEPROM 0x40-0x7F (=64 registres).
-     * Poll seul = lecture live via /api/params/tech et publication MQTT
-     * params_tech. Elle recouvre les programmes chrono et les deux consignes :
-     * poll_list_add écarte ces doublons. Le watcher passif tick (=save NVS à
-     * chaque cycle) est resté désactivé, c'était le vrai coupable du brick
-     * 2026-07-09 (=NVS write flood + saturation). */
+    /* Zone EEPROM 0x40-0x7F, lue telle quelle (/api/params/tech, snapshot
+     * EEPROM) : recouvre le chrono et les consignes, les doublons sont écartés.
+     * Le watcher passif (=save NVS à chaque cycle) reste désactivé : c'était le
+     * vrai coupable du brick 2026-07-09 (=NVS write flood + saturation). */
     for (int i = 0; i < 0x40; i++) poll_list_add(0x140 + i);
-    ESP_LOGI(TAG, "poll list: %d hot, %d cold", HOT_N, poll_list_count);
+
+    poll_lists_type = t;
+    ESP_LOGI(TAG, "poll lists for %s: %d hot, %d cold", m->name, hot_n, poll_list_count);
 }
 static int poll_interval_ms = 150;   /* delay between two polls */
 
@@ -581,18 +649,23 @@ static bool mn_dequeue_write(mn_write_cmd_t *out)
  * ajoutée à la requête). Nous implémentons le read maintenant, le write
  * suit le même pattern.
  */
+/* Réponses de lecture rejetées pour checksum faux (voir mn_do_transaction). */
+static uint32_t mn_bad_cksum_count = 0;
+
 static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_write)
 {
     bool is_write = (cmd & 0x80) != 0;
     uint8_t bank  = (reg_addr >> 8) & 0x1F;
     uint8_t addr  = reg_addr & 0xFF;
-    /* Micronova standard opcodes:
-     *   bank 0 (RAM)    : read=0x00, write=0x80
-     *   bank 1 (EEPROM) : read=0x20, write=0xA0
-     * D'autres banks possibles selon modèles (=à valider). */
+    /* Micronova opcodes (loc = (source << 5) | banque) :
+     *   0x0xx RAM               : read=0x00, write=0x80
+     *   0x1xx EEPROM banque 0   : read=0x20, write=0xA0
+     *   0x2xx EEPROM banque 1   : read=0x21, write=0xA1 (compteurs 0x1EA... de
+     *         plusieurs types, docs/REGISTRES.md ; lu sur Terry Plus 2026-12-12) */
     uint8_t loc = 0x00;
     if (bank == 1) loc = 0x20;
-    else if (bank >= 2) loc = (uint8_t)(bank << 4);  /* fallback banks 2+ */
+    else if (bank == 2) loc = 0x21;
+    else if (bank >= 3) loc = (uint8_t)(bank << 4);  /* non utilisé */
     if (is_write) loc |= 0x80;
 
     /* WRITE = 4 octets [loc addr value checksum_additif]
@@ -671,7 +744,18 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
     if (cksum != expected_cksum) {
         ESP_LOGW(TAG, "bad additive cksum reg=0x%03X: got 0x%02X expected 0x%02X (val=0x%02X)",
                  reg_addr, cksum, expected_cksum, value);
-        /* Not fatal - still record value for debugging */
+        mn_bad_cksum_count++;
+        /* Lecture : réponse corrompue (parasite sur le bus), on ne la garde
+         * PAS. Avant, la valeur entrait dans l'ombre : une consigne 22 lue
+         * 221 (0xDD) le temps d'un cycle, et pire, un faux code d'alarme
+         * (0x33) qui ouvrait une entrée d'historique écrite en NVS. L'ombre
+         * garde la dernière valeur valide ; le registre est relu au tour
+         * suivant de la liste (aucune relance, pas de trafic en plus).
+         * Écriture : inchangé (l'ombre prend la valeur voulue plus bas). */
+        if (!is_write) {
+            mn_debug_push(MN_DIR_TX_REPLY, addr, value);
+            return false;
+        }
     }
 
     /* Après un WRITE, ce qu'on lit c'est le tail de l'écho ([cks][val] du frame TX)
@@ -688,6 +772,7 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
         mn_set_ram((mn_ram_addr_t)reg_addr, is_write ? value_to_write : value);
     }
     if (state_reg && cksum_ok) mn_state_read = true;
+    if (!is_write && reg_addr == MN_RAM_ALLARM) mn_alarm_seen = true;
     mn_debug_push(MN_DIR_TX_REPLY, addr, is_write ? value_to_write : value);
 
     if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
@@ -718,14 +803,25 @@ static void mn_slave_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(50));
         }
 
+        /* Modèle changé dans la config : listes reconstruites pour son type,
+         * en RAM seulement, entre deux transactions (=même tâche, pas de
+         * course avec le tick ci-dessous). */
+        stove_type_t want = mn_detected_stove_type();
+        if (want != poll_lists_type &&
+            xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(100)) == pdTRUE) {
+            build_poll_lists(want);
+            xSemaphoreGive(mn_mutex);
+            poll_idx = 0;
+        }
+
         /* Alternance hot/cold : chaque tick fait UNE transaction seulement.
-         * Les registres de HOT_ADDRS (déclarés plus haut) sont relus à chaque
+         * Les registres de hot_addrs (carte du type) sont relus à chaque
          * tour de la liste prioritaire ; la liste froide porte le reste. */
         static int hot_idx = 0;
         static bool hot_turn = true;
-        if (hot_turn) {
-            mn_do_transaction(0x00, HOT_ADDRS[hot_idx], 0);
-            hot_idx = (hot_idx + 1) % HOT_N;
+        if (hot_turn && hot_n > 0) {
+            mn_do_transaction(0x00, hot_addrs[hot_idx % hot_n], 0);
+            hot_idx = (hot_idx + 1) % hot_n;
         } else if (poll_list_count > 0) {
             uint16_t addr = poll_list[poll_idx % poll_list_count];
             mn_do_transaction(0x00, addr, 0);
@@ -1235,7 +1331,9 @@ static void mn_watchdog_task(void *arg)
 
 esp_err_t micronova_start(void)
 {
-    init_poll_list();
+    /* Listes du type choisi, avant la tâche (mutex pas encore créé : rien d'autre
+     * ne les lit à ce stade). */
+    build_poll_lists(mn_detected_stove_type());
     /* Config série RWMS Micronova (=doc reverse v3 2026-07-07) :
      * UART1 @ 1200 baud, 8 data, 2 stop, no parity, no flow control.
      * PAS 38400 8N1 (=c'est la config initiale SOTA2/OTA, différent canal). */
@@ -1421,6 +1519,103 @@ char *mn_ram_dump_json(void)
 /* Dumper les 4 programmes chrono depuis le shadow.
  * Chaque programme = start(8), stop(8), day1..7(1 chacun), temp(1). Adresses
  * contiguës, on lit à partir de MN_EEP_CHRONO<N>_START. */
+/* Ce que la table du type choisi sait du poêle, en plus du snapshot commun :
+ * identité du type, et seulement les registres qui EXISTENT pour ce type.
+ * Lit l'ombre (aucun trafic bus). Températures RAM : seules ambiance et eau
+ * ont une échelle connue (×2) ; les autres sont rendues brutes. */
+char *mn_stove_extra_json(void)
+{
+    stove_type_t t = mn_detected_stove_type();
+    const stove_map_t *m = stove_map_get(t);
+    uint8_t alarm = 0;
+
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddNumberToObject(o, "type_id", t);
+    cJSON_AddStringToObject(o, "type_name", m->name);
+    cJSON_AddBoolToObject  (o, "type_chosen", mn_cfg_ref && stove_map_type_valid((int)mn_cfg_ref->stove_type));
+    cJSON_AddBoolToObject  (o, "verified", m->verified);
+    cJSON_AddBoolToObject  (o, "pr_table", m->pr_table);
+    cJSON_AddBoolToObject  (o, "fan_modes", m->fan_modes);
+    cJSON_AddNumberToObject(o, "amb_min",  m->amb_min);
+    cJSON_AddNumberToObject(o, "amb_max",  m->amb_max);
+    cJSON_AddNumberToObject(o, "temp_min", m->temp_min);
+    cJSON_AddNumberToObject(o, "temp_max", m->temp_max);
+
+    cJSON *x = cJSON_CreateObject();
+    /* mn_mutex est NULL en safe mode (tâche bus non démarrée). */
+    if (mn_mutex && xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+        alarm = mn_ram_shadow[MN_RAM_ALLARM];
+#define X_RAW(key, addr)  do { if ((addr) != SM_NA) cJSON_AddNumberToObject(x, key, mn_ram_shadow[(addr)]); } while (0)
+#define X_HALF(key, addr) do { if ((addr) != SM_NA) cJSON_AddNumberToObject(x, key, mn_ram_shadow[(addr)] / 2.0); } while (0)
+        X_HALF("t_water",        m->th20);
+        X_RAW ("modulation",     m->mod);
+        X_RAW ("causa_st7",      m->causa_st7);
+        X_RAW ("tank_empty",     m->serbatoio_vuoto);
+        X_RAW ("t_chamber_raw",  m->t_camera);
+        /* chambTemp du module d'origine = octet × 4 (°C). */
+        if (m->t_camera != SM_NA) cJSON_AddNumberToObject(x, "t_chamber_x4", mn_ram_shadow[m->t_camera] * 4);
+        X_RAW ("t_exchanger",    m->t_exchanger);
+        X_RAW ("t_puffer_top_raw", m->t_puffer_sup);
+        X_RAW ("t_puffer_bot_raw", m->t_puffer_inf);
+        X_RAW ("t_boiler_raw",   m->t_boiler);
+        X_RAW ("t_return_raw",   m->t_h2o_rit);
+        X_RAW ("set_water",      m->set_temp);
+        X_RAW ("fan_amb_enable", m->tang_enable);
+        X_RAW ("fan_amb",        m->tang_vel);
+        X_RAW ("fan_can1",       m->can1_vel);
+        X_RAW ("fan_can2",       m->can2_vel);
+        X_RAW ("set_can1",       m->can1_temp);
+        X_RAW ("set_can2",       m->can2_temp);
+        X_RAW ("chrono_master",  m->chrono_enable);
+        X_RAW ("checkpellet",    m->checkpellet);
+        /* tr/min = octet × 10 + offset ; octet 0 = extracteur arrêté (0, pas l'offset). */
+#define X_RPM(key, addr)  do { if ((addr) != SM_NA) { uint8_t b_ = mn_ram_shadow[(addr)]; \
+            cJSON_AddNumberToObject(x, key, b_ ? b_ * 10 + m->fumes_rpm_offset : 0); } } while (0)
+        X_RPM ("fumes_fan",      m->fumes_fan);
+#undef X_RPM
+#undef X_RAW
+#undef X_HALF
+        /* Horloge du poêle : BCD -> nombres. Rendue seulement si chaque octet
+         * est un BCD plausible (sinon pas encore lu, ou registre différent). */
+        if (m->clock != SM_NA) {
+            const uint8_t *c = &mn_ram_shadow[m->clock];
+            int v[6]; bool ok = true;
+            for (int i = 0; i < 6; i++) {
+                if ((c[i] & 0x0F) > 9 || (c[i] >> 4) > 9) ok = false;
+                v[i] = (c[i] >> 4) * 10 + (c[i] & 0x0F);
+            }
+            ok = ok && v[0] >= 1 && v[0] <= 7 && v[1] <= 23 && v[2] <= 59
+                    && v[3] >= 1 && v[3] <= 31 && v[4] >= 1 && v[4] <= 12;
+            if (ok) {
+                cJSON *ck = cJSON_CreateObject();
+                cJSON_AddNumberToObject(ck, "wday",   v[0]);   /* 1 = lundi */
+                cJSON_AddNumberToObject(ck, "hour",   v[1]);
+                cJSON_AddNumberToObject(ck, "minute", v[2]);
+                cJSON_AddNumberToObject(ck, "day",    v[3]);
+                cJSON_AddNumberToObject(ck, "month",  v[4]);
+                cJSON_AddNumberToObject(ck, "year",   2000 + v[5]);
+                cJSON_AddItemToObject(o, "clock", ck);
+            }
+        }
+        xSemaphoreGive(mn_mutex);
+    }
+    cJSON_AddItemToObject(o, "extra", x);
+    const char *ak = stove_map_alarm_key(t, alarm);
+    if (ak) cJSON_AddStringToObject(o, "alarm_key", ak);
+    else    cJSON_AddNullToObject  (o, "alarm_key");
+    /* Table code -> clé du type, pour que la page traduise l'historique. */
+    cJSON *al = cJSON_CreateObject();
+    for (int c = 1; c <= 0xFF; c++) {
+        const char *k = stove_map_alarm_key(t, (uint8_t)c);
+        if (k) { char cs[4]; snprintf(cs, sizeof(cs), "%d", c); cJSON_AddStringToObject(al, cs, k); }
+    }
+    cJSON_AddItemToObject(o, "alarms", al);
+
+    char *s = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    return s;
+}
+
 char *mn_chrono_json(void)
 {
     static const uint16_t prog_start_addr[4] = {
@@ -1428,18 +1623,18 @@ char *mn_chrono_json(void)
         MN_EEP_CHRONO3_START, MN_EEP_CHRONO4_START
     };
     static const char *day_names[7] = {"lun","mar","mer","jeu","ven","sam","dim"};
+    const stove_map_t *m = mn_stove_map();   /* hors mutex */
     cJSON *o = cJSON_CreateObject();
     cJSON *progs = cJSON_CreateArray();
     if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
-        uint16_t en[4] = {
-            mn_ram_shadow[MN_EEP_CHRONO_EN1], mn_ram_shadow[MN_EEP_CHRONO_EN2],
-            mn_ram_shadow[MN_EEP_CHRONO_EN3], mn_ram_shadow[MN_EEP_CHRONO_EN4]
-        };
         for (int i = 0; i < 4; i++) {
             uint16_t base = prog_start_addr[i];
             cJSON *p = cJSON_CreateObject();
             cJSON_AddNumberToObject(p, "id", i + 1);
-            cJSON_AddBoolToObject(p, "enabled", en[i] != 0);
+            cJSON_AddBoolToObject(p, "enabled", mn_ram_shadow[m->chrono_en[i]] != 0);
+            /* Puissance du programme, quand le type en a une (pas I_VENT_5). */
+            if (m->chrono_power[i] != SM_NA)
+                cJSON_AddNumberToObject(p, "power", mn_ram_shadow[m->chrono_power[i]]);
             /* Format : N × 10 minutes since midnight (=validé Teodora Evo) */
             uint8_t sraw = mn_ram_shadow[base + 0];
             uint8_t praw = mn_ram_shadow[base + 1];
@@ -1475,6 +1670,7 @@ char *mn_stats_json(void)
     if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
         cJSON_AddNumberToObject(o, "rx_frames_total", mn_snapshot.rx_frames_count);
         cJSON_AddNumberToObject(o, "tx_frames_total", mn_snapshot.tx_frames_count);
+        cJSON_AddNumberToObject(o, "bad_cksum_rejected", mn_bad_cksum_count);
         cJSON_AddNumberToObject(o, "last_activity_ms", mn_snapshot.last_updated_ms);
         cJSON_AddBoolToObject(o,   "online",          mn_snapshot.online);
         xSemaphoreGive(mn_mutex);
@@ -1490,31 +1686,47 @@ char *mn_stats_json(void)
  * users can iterate on register semantics without reflashing. */
 char *mn_registers_live_json(void)
 {
-    /* Adresses validées 2026-07-07 sur Teodora Evo I_VENT */
-    struct { uint16_t a; const char *name; const char *unit; const char *hint; } LABELS[] = {
-        { MN_RAM_STOVE_STATE,   "MACHINE_STATE","enum",   "0x21 numérotation Micronova du bus : 0=Off 1=Allumage 2=Chargement 3=Ignition 4=En marche 5=Nettoyage brasier 6=Nettoyage final 7=Veille 8=Alarme 9=Alarme d'allumage (mesuré Teodora Evo 26/11 et Terry Plus 13/12 ; la table du cloud TotalControl est une autre numérotation)" },
-        { MN_RAM_TAMB,          "TAMB",         "°C",     "ambient ×2 (÷2 pour °C)" },
-        { MN_RAM_TH20,          "TH20",         "°C",     "eau (N/A sur I_VENT)" },
-        { MN_RAM_FUMES_TEMP,    "FUMES_TEMP",   "°C",     "0x5A fumées (validé display=44)" },
-        { MN_RAM_POWER_SET,     "POWER_SET",    "step",   "0x4F P.set display (fluctue mais matche steady-state)" },
-        { MN_RAM_POWER_REAL,    "POWER_REAL",   "step",   "0x34 P.real POT_REALE (=firmware reverse)" },
-        { MN_RAM_TEMP_SET,      "TEMP_SET",     "raw",    "0x54 consigne (à confirmer scaling)" },
-        { MN_RAM_FLAME_POWER,   "FLAME_POWER",  "%",      "0x42 flamme instantanée empirique" },
-        { MN_RAM_WATER_PRESSURE,"WATER_PRES",   "bar",    "pression eau (N/A I_VENT)" },
-        /* EEPROM (bank 1) candidates */
-        { MN_EEP_POWER_SET_IVENT, "EEP_SET_POWER", "step", "EEPROM 0x7F = EEPROM_SET_POWER_ADDR I_VENT (=P.set persistant)" },
-        { MN_EEP_TEMP_SET_IVENT,  "EEP_SET_AMB",   "°C",   "EEPROM 0x7D = EEPROM_SET_AMB_ADDR I_VENT (=consigne persistante)" },
-    };
-    const int N = (int)(sizeof(LABELS) / sizeof(LABELS[0]));
+    /* Libellés pris dans la table du type de poêle choisi : une adresse
+     * absente pour ce type (SM_NA) n'est pas affichée. Les trois adresses
+     * RAM empiriques 0x4F/0x54/0x42 n'ont été validées que sur Teodora
+     * Evo (I_VENT) : ailleurs ce sont d'autres paramètres. */
+    const stove_map_t *m = mn_stove_map();
+    struct { uint16_t a; const char *name; const char *unit; const char *hint; } LABELS[16];
+    int N = 0;
+#define LBL(addr, n, u, h) do { if ((addr) != SM_NA && N < 16) { \
+        LABELS[N].a = (addr); LABELS[N].name = (n); LABELS[N].unit = (u); \
+        LABELS[N].hint = (h); N++; } } while (0)
+    LBL(MN_RAM_STOVE_STATE, "MACHINE_STATE", "enum", "RAM 0x21 état machine Extraflame");
+    LBL(m->tamb,      "TAMB",       "°C",   "ambiante ×2 (÷2 pour °C)");
+    LBL(m->th20,      "TH20",       "°C",   "eau ×2");
+    LBL(MN_RAM_FUMES_TEMP, "FUMES_TEMP", "°C", "RAM 0x5A fumées");
+    LBL(MN_RAM_POWER_REAL, "POWER_REAL", "step", "RAM 0x34 puissance réelle");
+    LBL(m->mod,       "MODULATION", "raw",  "modulation");
+    LBL(m->causa_st7, "CAUSA_ST7",  "raw",  "cause de l'état 7");
+    if (m->pr_table) {
+        LBL(MN_RAM_POWER_SET,  "POWER_SET",   "step", "RAM 0x4F (empirique, I_VENT)");
+        LBL(MN_RAM_TEMP_SET,   "TEMP_SET",    "raw",  "RAM 0x54 (empirique, I_VENT)");
+        LBL(MN_RAM_FLAME_POWER,"FLAME_POWER", "%",    "RAM 0x42 (empirique, I_VENT)");
+    }
+    LBL(m->set_power, "EEP_SET_POWER", "step", "EEPROM puissance réglée");
+    LBL(m->set_amb,   "EEP_SET_AMB",   "°C",   "EEPROM consigne ambiante");
+    LBL(m->set_temp,  "EEP_SET_TEMP",  "°C",   "EEPROM consigne eau");
+    LBL(m->tang_vel,  "EEP_TANG_VEL",  "step", "EEPROM ventilation ambiante");
+    LBL(m->can1_vel,  "EEP_CAN1_VEL",  "step", "EEPROM ventilation canal 1");
+    LBL(m->can2_vel,  "EEP_CAN2_VEL",  "step", "EEPROM ventilation canal 2");
+#undef LBL
 
     cJSON *arr = cJSON_CreateArray();
     if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
-        /* First: labeled entries */
-        bool emitted[MN_RAM_MAX] = {0};
+        /* First: labeled entries. Bitmap : MN_RAM_MAX octets ne tiennent
+         * pas confortablement dans la pile du serveur HTTP. */
+        uint8_t emitted[MN_RAM_MAX / 8] = {0};
+#define EMITTED(a)     (emitted[(a) >> 3] & (1u << ((a) & 7)))
+#define SET_EMITTED(a) (emitted[(a) >> 3] |= (uint8_t)(1u << ((a) & 7)))
         for (int i = 0; i < N; i++) {
             uint16_t a = LABELS[i].a;
-            if (a >= MN_RAM_MAX) continue;
-            emitted[a] = true;
+            if (a >= MN_RAM_MAX || EMITTED(a)) continue;
+            SET_EMITTED(a);
             cJSON *r = cJSON_CreateObject();
             char hex[8]; snprintf(hex, sizeof(hex), "0x%03X", a);
             cJSON_AddNumberToObject(r, "addr",   a);
@@ -1531,10 +1743,10 @@ char *mn_registers_live_json(void)
             cJSON_AddItemToArray(arr, r);
         }
         /* Ensuite les registres lus sans libellé, chauds puis froids, nommés "RAW_<hex>" */
-        for (int j = 0; j < HOT_N + poll_list_count; j++) {
-            uint16_t a = j < HOT_N ? HOT_ADDRS[j] : poll_list[j - HOT_N];
-            if (a >= MN_RAM_MAX || emitted[a]) continue;
-            emitted[a] = true;
+        for (int j = 0; j < hot_n + poll_list_count; j++) {
+            uint16_t a = j < hot_n ? hot_addrs[j] : poll_list[j - hot_n];
+            if (a >= MN_RAM_MAX || EMITTED(a)) continue;
+            SET_EMITTED(a);
             cJSON *r = cJSON_CreateObject();
             char hex[8]; snprintf(hex, sizeof(hex), "0x%03X", a);
             char name[16]; snprintf(name, sizeof(name), "RAW_%03X", a);
@@ -1551,6 +1763,8 @@ char *mn_registers_live_json(void)
             cJSON_AddBoolToObject(r, "polled", true);
             cJSON_AddItemToArray(arr, r);
         }
+#undef EMITTED
+#undef SET_EMITTED
         xSemaphoreGive(mn_mutex);
     }
     cJSON *out = cJSON_CreateObject();

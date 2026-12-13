@@ -130,7 +130,10 @@ typedef enum {
     MN_RAM_SBLOCCO           = 0x06,               /* RAM_SBLOCCO_ADDR, tous types ; jamais écrit */
     MN_RAM_T_CAMERA          = MN_RAM_FUMES_TEMP,  /* alias approx */
 
-    MN_RAM_MAX               = 0x200,
+    /* 0x000-0x0FF RAM, 0x100-0x1FF EEPROM banque 0 (loc 0x20),
+     * 0x200-0x2FF EEPROM banque 1 (loc 0x21, compteurs de plusieurs types :
+     * voir stove_map.h). */
+    MN_RAM_MAX               = 0x300,
 } mn_ram_addr_t;
 
 /* Etats poele (=STATO_PUL_ORD_* constants d'Extraflame) */
@@ -151,8 +154,14 @@ typedef enum {
  * partagé avec firmware reverse Black Label v1.8). */
 #include "config_nvs.h"
 
+#include "stove_map.h"
+
 const char *mn_stove_type_name(stove_type_t t);
+/* Type en service. TARGET_EXTERNAL : celui choisi dans la config (stove_type),
+ * sinon I_VENT. TARGET_BLACKLABEL : détection secret1 (inchangée). */
 stove_type_t mn_detected_stove_type(void);
+/* Carte des registres du type en service (jamais NULL). */
+const stove_map_t *mn_stove_map(void);
 const char *mn_get_stove_model(void);       /* stove_model brut depuis secret1 (=fabrication) */
 const char *mn_get_stove_matricola(void);   /* matricola brut depuis secret1 */
 const char *mn_get_stove_secure_code(void); /* secure_code (=password cloud MQTT) */
@@ -264,6 +273,10 @@ char *mn_stats_json(void);
  * détaillé avec pour chaque programme: enabled, start_hhmm, stop_hhmm,
  * days[7] (=lundi-dimanche), temp_c. Caller frees. */
 char *mn_chrono_json(void);
+
+/* Type de poêle choisi + registres propres à ce type (lecture de l'ombre,
+ * aucun trafic bus). Chaîne JSON à libérer par free(). */
+char *mn_stove_extra_json(void);
 
 /* Return all polled registers with name/hex/decimal/decoded scaled value.
  * Meant for a live web UI table (no reflash needed). Caller frees. */

@@ -120,15 +120,14 @@ static void handle_command(const char *topic, size_t tlen,
             MN_EEP_CHRONO1_START, MN_EEP_CHRONO2_START,
             MN_EEP_CHRONO3_START, MN_EEP_CHRONO4_START
         };
-        static const uint16_t en_addr[4] = {
-            MN_EEP_CHRONO_EN1, MN_EEP_CHRONO_EN2, MN_EEP_CHRONO_EN3, MN_EEP_CHRONO_EN4
-        };
+        /* Activation : adresse propre au type de poêle choisi. */
+        const uint16_t *en_addr = mn_stove_map()->chrono_en;
         char buf[16] = {0};
         if (dlen >= sizeof(buf)) return;
         memcpy(buf, data, dlen);
         if (strstr(cp, "_enable")) {
             uint8_t v = (strstr(buf, "ON") || buf[0]=='1' || strstr(buf, "true")) ? 1 : 0;
-            mn_write_register(en_addr[idx], v);
+            if (en_addr[idx] != SM_NA) mn_write_register(en_addr[idx], v);
         } else if (strstr(cp, "_start") || strstr(cp, "_stop")) {
             int h = 0, m2 = 0;
             if (sscanf(buf, "%d:%d", &h, &m2) == 2) {
@@ -243,11 +242,9 @@ esp_err_t mqtt_bridge_publish_state(void)
     /* t_water only if stove is a hydro model (=I_CALD/I_IDRO). On the
      * ventilated I_VENT models the register 0x03 is absent and returns 0,
      * so publishing it produces a confusing constant 0 in HA. */
-    /* Use auto-detected type (=Phase 3) - s.stove_type reflects real hardware */
-    stove_type_t st = s.stove_type;
-    if (st == STOVE_TYPE_I_CALD ||
-        st == STOVE_TYPE_I_IDRO ||
-        st == STOVE_TYPE_I_IDRO_2) {
+    /* Table du type de poêle (choisi par l'utilisateur sur external). */
+    const stove_map_t *smap = stove_map_get(s.stove_type);
+    if (smap->th20 != SM_NA) {
         cJSON_AddNumberToObject(o, "t_water", s.t_water);
     }
     cJSON_AddNumberToObject(o, "t_smoke",   s.t_smoke);
@@ -333,8 +330,15 @@ esp_err_t mqtt_bridge_publish_state(void)
     }
 
     /* Params tech UT04 : lecture directe des 32 registres 0x40-0x5F.
-     * On expose que les non-zéro pour rester compact. */
-    {
+     * On expose que les non-zéro pour rester compact.
+     * Table Pr valable seulement pour I_VENT (smap->pr_table) : ailleurs ces
+     * adresses portent d'autres réglages, on publie une liste vide. */
+    if (!smap->pr_table) {
+        static const char empty[] = "{\"params\":[],\"divergent_count\":0,\"pr_table\":false}";
+        char t_topic[160];
+        snprintf(t_topic, sizeof(t_topic), "%s/params_tech", sub_topic_prefix);
+        esp_mqtt_client_publish(client, t_topic, empty, sizeof(empty) - 1, 1, 1);
+    } else {
         struct { uint8_t pr; uint8_t addr; uint16_t factory; } TABLE[] = {
             {1,0x40,15},{2,0x41,6},{3,0x42,60},{4,0x43,19},{5,0x44,20},
             {6,0x45,19},{7,0x46,22},{8,0x47,29},{9,0x48,35},{10,0x49,45},
@@ -372,6 +376,8 @@ esp_err_t mqtt_bridge_publish_state(void)
             off += sprintf(diag+off, "{\"diagnostics\":[");
             int first = 1;
 
+            /* Règles Pr : seulement si la table Pr vaut pour ce type. */
+            if (smap->pr_table) {
             /* Nettoyage brasero fréquent */
             uint8_t pr03 = mn_get_ram(0x100 + 0x42);
             if (pr03 && pr03 < 40) {
@@ -395,6 +401,7 @@ esp_err_t mqtt_bridge_publish_state(void)
                 first = 0;
                 sev_max = 3;
             }
+            } /* smap->pr_table */
             /* T fumees */
             mn_stove_state_snapshot_t sc; mn_get_snapshot(&sc);
             if (sc.t_smoke > 280) {
@@ -625,10 +632,7 @@ esp_err_t mqtt_bridge_publish_discovery(void)
     /* Use auto-detected type (=Phase 3) - reflects real hardware, not user config.
      * Si non-hydro : publish EMPTY retained message pour supprimer la sensor t_water
      * précédemment retained côté HA (=nettoyage discovery). */
-    stove_type_t st_disco = mn_detected_stove_type();
-    if (st_disco == STOVE_TYPE_I_CALD ||
-        st_disco == STOVE_TYPE_I_IDRO ||
-        st_disco == STOVE_TYPE_I_IDRO_2) {
+    if (mn_stove_map()->th20 != SM_NA) {
         publish_disco("sensor", "t_water",
                       sensor("Température eau",  "t_water",   "°C", "temperature"));
     } else {
@@ -792,8 +796,12 @@ esp_err_t mqtt_bridge_publish_discovery(void)
             cJSON_AddStringToObject(p, "name", name);
             cJSON_AddStringToObject(p, "state_topic", chrono_topic);
             cJSON_AddStringToObject(p, "value_template", tpl);
-            cJSON_AddNumberToObject(p, "min", MN_SETPOINT_MIN_C);
-            cJSON_AddNumberToObject(p, "max", MN_SETPOINT_MAX_C);
+            /* Mêmes bornes que mn_set_chrono_setpoint : eau si le type en a, sinon ambiance. */
+            const stove_map_t *sm = mn_stove_map();
+            int lo = sm->temp_max ? sm->temp_min : (sm->amb_max ? sm->amb_min : MN_SETPOINT_MIN_C);
+            int hi = sm->temp_max ? sm->temp_max : (sm->amb_max ? sm->amb_max : MN_SETPOINT_MAX_C);
+            cJSON_AddNumberToObject(p, "min", lo);
+            cJSON_AddNumberToObject(p, "max", hi);
             cJSON_AddNumberToObject(p, "step", 1);
             cJSON_AddStringToObject(p, "unit_of_measurement", "°C");
             cJSON_AddStringToObject(p, "mode", "box");
@@ -1149,8 +1157,9 @@ esp_err_t mqtt_bridge_publish_discovery(void)
         char cmd[160];
         snprintf(cmd, sizeof(cmd), "%s/cmd/setpoint", sub_topic_prefix);
         cJSON_AddStringToObject(p, "command_topic", cmd);
-        cJSON_AddNumberToObject(p, "min", MN_SETPOINT_MIN_C);
-        cJSON_AddNumberToObject(p, "max", MN_SETPOINT_MAX_C);
+        const stove_map_t *sm = mn_stove_map();
+        cJSON_AddNumberToObject(p, "min", sm->amb_max ? sm->amb_min : MN_SETPOINT_MIN_C);
+        cJSON_AddNumberToObject(p, "max", sm->amb_max ? sm->amb_max : MN_SETPOINT_MAX_C);
         cJSON_AddNumberToObject(p, "step", 1);
         cJSON_AddStringToObject(p, "unit_of_measurement", "°C");
         cJSON_AddStringToObject(p, "mode", "slider");

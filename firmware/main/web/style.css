@@ -456,6 +456,8 @@ input:focus, select:focus {
     .brand h1 { font-size: 1.1rem; }
     .metric-value { font-size: 1.7rem; }
     .form-row { flex-direction: column; gap: 0; }
+    /* Header étroit : heure et date, sans l'horloge du poêle */
+    #m-stove-clock { display: none; }
 }
 
 .hint {

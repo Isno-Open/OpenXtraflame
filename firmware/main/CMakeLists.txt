@@ -35,6 +35,7 @@ idf_component_register(
         "cloud_rest.c"
         "micronova.c"
         "stove_command.c"
+        "stove_map.c"
         "web_ui.c"
         "leds.c"
         "ota.c"

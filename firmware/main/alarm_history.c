@@ -38,7 +38,14 @@ void alarm_history_init(void)
     nvs_close(h);
     if (s_head >= ALARM_HISTORY_SIZE) s_head = 0;
     if (s_count > ALARM_HISTORY_SIZE) s_count = ALARM_HISTORY_SIZE;
-    ESP_LOGI(TAG, "restored %u events", (unsigned)s_count);
+    /* Dernière alarme encore ouverte (pas de fin) : c'est le code courant
+     * connu. Sans ça, un redémarrage du module pendant une alarme repartait
+     * de 0 et ouvrait une seconde entrée pour la même alarme. */
+    if (s_count > 0) {
+        uint16_t last_idx = (s_head == 0) ? (ALARM_HISTORY_SIZE - 1) : (s_head - 1);
+        if (s_buf[last_idx].ts_end == 0) s_last_code = s_buf[last_idx].code;
+    }
+    ESP_LOGI(TAG, "restored %u events (open code %u)", (unsigned)s_count, (unsigned)s_last_code);
 }
 
 void alarm_history_on_code_change(uint8_t new_code, uint32_t now_epoch)

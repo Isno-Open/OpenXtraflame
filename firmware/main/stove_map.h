@@ -1,0 +1,81 @@
+/**
+ * openextraflame - carte des registres par type de poêle.
+ *
+ * Les 12 types du module Black Label v1.8 (table Addrs_dyn), recopiés de
+ * docs/REGISTRES.md : adresses, bornes de consigne et codes d'alarme propres.
+ * Le type est CHOISI par l'utilisateur (config stove_type) ; sans choix, I_VENT.
+ *
+ * Adresses internes du firmware (celles du shadow et de mn_do_transaction) :
+ *   0x000-0x0FF  RAM            (loc 0x00)
+ *   0x100-0x1FF  EEPROM banque 0 (loc 0x20)  = adresse Extraflame 0x00-0xFF
+ *   0x200-0x2FF  EEPROM banque 1 (loc 0x21)  = adresse Extraflame 0x100-0x1FF
+ * 0 = le type n'a pas ce registre.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "config_nvs.h"
+
+#define SM_NA 0
+
+typedef struct {
+    const char *name;        /* "I_CANAL_2" */
+    /* Registres contrôlés sur un poêle réel (voir stove_map.c). */
+    bool verified;
+    /* Le tableau Pr01-Pr30 de la page (valeurs « factory » I023 aria) vaut pour
+     * ce type. Seulement I_VENT (Teodora Evo) : partout ailleurs les mêmes
+     * adresses portent d'autres réglages, l'écrire serait dangereux. */
+    bool pr_table;
+    /* TANG_VEL / CAN1_VEL / CAN2_VEL sont des MODES, pas des vitesses :
+     * 0 = OFF, 1 = COMFORT, 2 = AUTO (Terry Plus, comparé à l'écran
+     * 2026-12-13). Faux = niveau numérique, comme avant. */
+    bool fan_modes;
+    uint8_t amb_min, amb_max;     /* bornes SET_AMB ; 0/0 = non réglable */
+    uint8_t temp_min, temp_max;   /* bornes SET_TEMP (eau) ; 0/0 = absent */
+
+    /* EEPROM */
+    uint16_t set_power, set_amb, set_temp;
+    uint16_t tang_enable, tang_vel;
+    uint16_t can1_vel, can2_vel, can1_temp, can2_temp;
+    uint16_t chrono_enable;       /* interrupteur général (I_IDRO_2, I_VENT_5) */
+    uint16_t chrono_en[4];
+    uint16_t chrono_power[4];
+    uint16_t checkpellet;
+    uint16_t h_lsb[5], h_msb[5];  /* heures par niveau de puissance */
+    uint16_t tot_lsb, tot_msb;    /* heures totales */
+    uint16_t starts_lsb, starts_msb;
+    /* Horloge du poêle, 6 octets BCD consécutifs : jour de semaine (1=lun..
+     * 7=dim), heure, minute, jour, mois, année (2 chiffres). Seulement là où
+     * elle a été vérifiée ; SM_NA ailleurs. */
+    uint16_t clock;
+
+    /* RAM */
+    uint16_t tamb, th20, mod, causa_st7, serbatoio_vuoto, t_camera;
+    uint16_t t_puffer_sup, t_puffer_inf, t_boiler, t_h2o_rit;
+    /* Extracteur de fumées, vitesse mesurée : tr/min = octet × 10
+     * + fumes_rpm_offset (0 = arrêté). Hors table Black Label : seulement là
+     * où c'est vérifié sur un poêle (Terry Plus, offset 250). */
+    uint16_t fumes_fan;
+    uint16_t fumes_rpm_offset;
+    /* Sonde de l'échangeur d'air, °C = octet (Terry Plus) ; hors table Black
+     * Label. Les canaux démarrent quand elle dépasse leur seuil. */
+    uint16_t t_exchanger;
+
+    /* Codes d'alarme propres au type (RAM 0x33) ; 0 = sans objet. */
+    uint8_t al_sonda_h20, al_comando_coclea, al_press_min, al_sonda_boiler;
+    uint8_t al_sonda_puffer, al_pwm_interf, al_pwm_caldo, al_pwm_stop;
+    uint8_t al_pwm_stop2, al_pwm_blocco, al_pwm_flusso, al_press_max;
+    uint8_t al_sovratemp_h2o, al_guasto_botola, al_blocco_coclea;
+    uint8_t al_sonda_camera, al_corrente_max;
+} stove_map_t;
+
+/* Carte du type ; jamais NULL (type inconnu = I_VENT). */
+const stove_map_t *stove_map_get(stove_type_t t);
+
+/* Type valide (1..12) ? */
+bool stove_map_type_valid(int t);
+
+/* Clé du code d'alarme pour ce type ("blocco_coclea"...), traduite par la
+ * page ; NULL si le code n'est pas connu pour ce type. 0 = pas d'alarme. */
+const char *stove_map_alarm_key(stove_type_t t, uint8_t code);
