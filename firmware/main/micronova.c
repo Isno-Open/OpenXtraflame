@@ -24,6 +24,7 @@
 #include <time.h>
 #include "micronova.h"
 #include "stove_command.h"
+#include "bus_scan.h"
 #include "config_nvs.h"
 #include "hardware_config.h"
 #include "alarm_history.h"
@@ -581,56 +582,18 @@ static bool mn_dequeue_write(mn_write_cmd_t *out)
  * ajoutée à la requête). Nous implémentons le read maintenant, le write
  * suit le même pattern.
  */
-static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_write)
+/* Émet une trame et lit la réponse [checksum, valeur] dans rx, écho éventuel
+ * sauté. Aucun effet de bord : ni mémoire des registres, ni compteurs, ni état
+ * en ligne. Rend false si rien n'est revenu. tx[0] = loc, tx[1] = adresse. */
+static bool mn_bus_exchange(const uint8_t *tx, size_t tx_len, uint16_t reg_addr, uint8_t rx[2])
 {
-    bool is_write = (cmd & 0x80) != 0;
-    uint8_t bank  = (reg_addr >> 8) & 0x1F;
-    uint8_t addr  = reg_addr & 0xFF;
-    /* Micronova standard opcodes:
-     *   bank 0 (RAM)    : read=0x00, write=0x80
-     *   bank 1 (EEPROM) : read=0x20, write=0xA0
-     * D'autres banks possibles selon modèles (=à valider). */
-    uint8_t loc = 0x00;
-    if (bank == 1) loc = 0x20;
-    else if (bank >= 2) loc = (uint8_t)(bank << 4);  /* fallback banks 2+ */
-    if (is_write) loc |= 0x80;
-
-    /* WRITE = 4 octets [loc addr value checksum_additif]
-     * READ  = 2 octets [loc addr] */
-    uint8_t tx[4];
-    int tx_len;
-    if (is_write) {
-        tx[0] = loc;
-        tx[1] = addr;
-        tx[2] = value_to_write;
-        tx[3] = (uint8_t)((loc + addr + value_to_write) & 0xFF);
-        tx_len = 4;
-    } else {
-        tx[0] = loc;
-        tx[1] = addr;
-        tx_len = 2;
-    }
-
+    const uint8_t loc  = tx[0];
+    const uint8_t addr = tx[1];
     uart_flush(STOVE_UART_NUM);
     mn_uart_send(tx, tx_len, pdMS_TO_TICKS(50));
 
-    if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
-        mn_snapshot.tx_frames_count++;
-        xSemaphoreGive(mn_mutex);
-    }
-    mn_debug_push(is_write ? MN_DIR_RX_WRITE : MN_DIR_RX_READ,
-                  addr, is_write ? value_to_write : 0);
-    if (is_write) {
-        ESP_LOGI(TAG, "TX write [0x%02X 0x%02X 0x%02X 0x%02X] -> reg=0x%03X val=0x%02X cks=0x%02X",
-                 tx[0], tx[1], tx[2], tx[3], reg_addr, value_to_write, tx[3]);
-    } else {
-        ESP_LOGI(TAG, "TX read  [0x%02X 0x%02X] -> reg=0x%03X (bank=%u)",
-                 tx[0], tx[1], reg_addr, bank);
-    }
-
     /* Lecture d'abord des 2 octets. Si les 2 premiers ressemblent à un écho
      * [loc, addr], on lit 2 octets de plus pour obtenir la vraie réponse. */
-    uint8_t rx[4] = {0};
     int got = uart_read_bytes(STOVE_UART_NUM, rx, 2, pdMS_TO_TICKS(MN_TIMEOUT_MS));
     if (got != 2) {
         ESP_LOGW(TAG, "no reply reg=0x%03X (got %d/2)", reg_addr, got);
@@ -651,7 +614,7 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
         int got2 = uart_read_bytes(STOVE_UART_NUM, rx, 2, pdMS_TO_TICKS(MN_TIMEOUT_MS));
         if (got2 != 2) {
             if ((int)STOVE_RX_ENABLE_PIN >= 0 && got2 <= 0
-                && first[0] == (uint8_t)((loc + addr + first[1]) & 0xFF)) {
+                && first[0] == bus_reply_checksum(loc, addr, first[1])) {
                 ESP_LOGI(TAG, "nothing after 'echo' reg=0x%03X: it was the reply", reg_addr);
                 rx[0] = first[0];
                 rx[1] = first[1];
@@ -661,10 +624,59 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
             }
         }
     }
+    return true;
+}
+
+static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_write)
+{
+    bool is_write = (cmd & 0x80) != 0;
+    uint8_t bank  = (reg_addr >> 8) & 0x1F;
+    uint8_t addr  = reg_addr & 0xFF;
+    /* Micronova standard opcodes:
+     *   bank 0 (RAM)    : read=0x00, write=0x80
+     *   bank 1 (EEPROM) : read=0x20, write=0xA0
+     * D'autres banks possibles selon modèles (=à valider). */
+    uint8_t loc = MN_LOC_RAM_READ;
+    if (bank == 1) loc = MN_LOC_EEPROM_READ;
+    else if (bank >= 2) loc = (uint8_t)(bank << 4);  /* fallback banks 2+ */
+    if (is_write) loc |= MN_LOC_WRITE_BIT;
+
+    /* WRITE = 4 octets [loc addr value checksum_additif]
+     * READ  = 2 octets [loc addr] */
+    uint8_t tx[4];
+    int tx_len;
+    if (is_write) {
+        tx[0] = loc;
+        tx[1] = addr;
+        tx[2] = value_to_write;
+        tx[3] = bus_reply_checksum(loc, addr, value_to_write);
+        tx_len = 4;
+    } else {
+        tx[0] = loc;
+        tx[1] = addr;
+        tx_len = 2;
+    }
+
+    if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+        mn_snapshot.tx_frames_count++;
+        xSemaphoreGive(mn_mutex);
+    }
+    mn_debug_push(is_write ? MN_DIR_RX_WRITE : MN_DIR_RX_READ,
+                  addr, is_write ? value_to_write : 0);
+    if (is_write) {
+        ESP_LOGI(TAG, "TX write [0x%02X 0x%02X 0x%02X 0x%02X] -> reg=0x%03X val=0x%02X cks=0x%02X",
+                 tx[0], tx[1], tx[2], tx[3], reg_addr, value_to_write, tx[3]);
+    } else {
+        ESP_LOGI(TAG, "TX read  [0x%02X 0x%02X] -> reg=0x%03X (bank=%u)",
+                 tx[0], tx[1], reg_addr, bank);
+    }
+
+    uint8_t rx[2] = {0};
+    if (!mn_bus_exchange(tx, (size_t)tx_len, reg_addr, rx)) return false;
 
     uint8_t cksum = rx[0];
     uint8_t value = rx[1];
-    uint8_t expected_cksum = (uint8_t)((loc + addr + value) & 0xFF);
+    uint8_t expected_cksum = bus_reply_checksum(loc, addr, value);
     ESP_LOGI(TAG, "RX reply [cks=0x%02X val=0x%02X] reg=0x%03X (expected cks=0x%02X)",
              cksum, value, reg_addr, expected_cksum);
 
@@ -699,6 +711,47 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
     return true;
 }
 
+/* ============ Balayage en lecture seule (bus_scan.h) ============
+ * Le balayage est exécuté PAR la tâche maître, une adresse entre deux
+ * interrogations normales : le bus n'a toujours qu'un seul maître, une trame à
+ * la fois, et la liste normale continue de tourner (deux fois moins vite). */
+static bus_scan_t mn_scan;
+static volatile bool mn_scan_active = false;
+static SemaphoreHandle_t mn_scan_done = NULL;
+
+/* La SEULE primitive du balayage : une trame de lecture de deux octets
+ * [code de lecture, adresse]. Ni mémoire des registres, ni compteurs, ni état
+ * en ligne : le balayage ne change rien de ce que voient l'interface et les
+ * commandes. firmware/test/run.sh vérifie ce corps ligne à ligne. */
+static bus_scan_cell_t mn_scan_read(bus_scan_space_t space, uint8_t addr)
+{
+    const uint8_t loc = bus_scan_read_loc(space);
+    const uint8_t tx[2] = { loc, addr };
+    uint8_t rx[2] = {0};
+    const bool got = mn_bus_exchange(tx, sizeof tx, addr, rx);
+    return bus_scan_decode(loc, addr, rx, got);
+}
+
+char *mn_bus_scan(bus_scan_space_t space)
+{
+    if (mn_scan_done == NULL || mn_scan_active) return NULL;
+    bus_scan_reset(&mn_scan, space);
+    const time_t now = time(NULL);
+    mn_scan.started_unix = now > 1700000000 ? (int64_t)now : 0;   /* heure réglée ou rien */
+    const int64_t t0 = esp_timer_get_time();
+    mn_scan.started_uptime_ms = t0 / 1000;
+    xSemaphoreTake(mn_scan_done, 0);   /* aucun reste d'un balayage précédent */
+    mn_scan_active = true;
+    /* Chaque pas est borné par les délais de l'UART, et le balayage s'arrête
+     * après BUS_SCAN_ABORT_STREAK silences : l'attente finit toujours. */
+    xSemaphoreTake(mn_scan_done, portMAX_DELAY);
+    mn_scan.duration_ms = (esp_timer_get_time() - t0) / 1000;
+    ESP_LOGI(TAG, "scan %s: %u addresses in %lld ms%s", bus_scan_space_name(space),
+             (unsigned)mn_scan.next, (long long)mn_scan.duration_ms,
+             mn_scan.aborted ? " (aborted: stove silent)" : "");
+    return bus_scan_json(&mn_scan);
+}
+
 static void mn_slave_task(void *arg)
 {
     ESP_LOGI(TAG, "Master polling loop started on UART%d", STOVE_UART_NUM);
@@ -716,6 +769,15 @@ static void mn_slave_task(void *arg)
         while (mn_dequeue_write(&w)) {
             mn_do_transaction(0x80 | w.addr, w.addr, w.value);
             vTaskDelay(pdMS_TO_TICKS(50));
+        }
+
+        /* Balayage demandé : une adresse, puis le tour normal. */
+        if (mn_scan_active) {
+            if (bus_scan_step(&mn_scan, mn_scan_read)) {
+                mn_scan_active = false;
+                xSemaphoreGive(mn_scan_done);
+            }
+            vTaskDelay(pdMS_TO_TICKS(poll_interval_ms));
         }
 
         /* Alternance hot/cold : chaque tick fait UNE transaction seulement.
@@ -1322,6 +1384,7 @@ esp_err_t micronova_start(void)
 
     mn_mutex = xSemaphoreCreateMutex();
     mn_cmd_mutex = xSemaphoreCreateMutex();
+    mn_scan_done = xSemaphoreCreateBinary();
     memset(&mn_snapshot, 0, sizeof(mn_snapshot));
     memset(mn_ram_shadow, 0, sizeof(mn_ram_shadow));
 
