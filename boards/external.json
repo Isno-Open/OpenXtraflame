@@ -7,11 +7,15 @@
     "setup UART. Une carte nommee, pas lue.",
     "status experimental : cette voie n'est validee sur aucun poele. La page d'installation par",
     "le navigateur la propose quand meme, pour qui veut faire son propre montage (optocoupleur),",
-    "et l'affiche comme a l'etude. A retirer le jour ou elle est validee."
+    "et l'affiche comme a l'etude. A retirer le jour ou elle est validee.",
+    "ota_legacy_assets : nom de l'image OTA que cherchent les firmwares publies jusqu'a",
+    "v0.1.0-rc6 (avant l'image par carte). La publication en fait une copie, pour que ces",
+    "modules trouvent encore leur prochaine mise a jour."
   ],
   "id": "external",
   "name": "external-esp32",
   "label": "ESP32 (external, TX 23 / RX 19)",
+  "ota_legacy_assets": ["openextraflame-external.bin"],
   "status": "experimental",
   "mcu": "esp32",
   "uart": { "num": 1, "tx": 23, "rx": 19, "baud": 1200, "data_bits": 8, "parity": "none", "stop_bits": 2 },

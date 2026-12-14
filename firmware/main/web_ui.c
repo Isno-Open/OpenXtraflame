@@ -19,6 +19,7 @@
 #include <time.h>
 #include <sys/param.h>   /* for MIN() macro */
 #include "web_ui.h"
+#include "hardware_config.h"   /* TARGET_NAME, OTA_ASSET_NAME (boards/<carte>.json) */
 #include "wifi_bridge.h"
 #include "mqtt_bridge.h"
 #include "cloud_bridge.h"
@@ -213,6 +214,13 @@ static esp_err_t handle_config_get(httpd_req_t *req)
     cJSON_AddBoolToObject(o,   "ha_discovery", g_cfg->ha_discovery_enabled);
     cJSON_AddNumberToObject(o, "publish_interval_ms", g_cfg->publish_interval_ms);
     cJSON_AddBoolToObject(o,   "cloud_enabled", g_cfg->cloud_enabled);
+    /* Le pont cloud suit le PROFIL (carte d'origine seulement), pas l'id de la carte :
+     * la page le reçoit tel quel au lieu de le déduire de "target". */
+#ifdef TARGET_BLACKLABEL
+    cJSON_AddBoolToObject(o,   "cloud_supported", true);
+#else
+    cJSON_AddBoolToObject(o,   "cloud_supported", false);
+#endif
 #ifdef TARGET_BLACKLABEL
     cJSON_AddStringToObject(o, "tc2_username",   g_cfg->tc2_username);
     /* password non renvoyé (=indicateur si présent) */
@@ -252,12 +260,13 @@ static esp_err_t handle_config_get(httpd_req_t *req)
     const esp_app_desc_t *desc = esp_app_get_description();
     cJSON_AddStringToObject(o, "version", desc ? desc->version : "unknown");
     cJSON_AddStringToObject(o, "idf_version", desc ? desc->idf_ver : "unknown");
-    /* Target : détermine ce que l'UI affiche (=cloud only sur blacklabel) */
-#ifdef TARGET_BLACKLABEL
-    cJSON_AddStringToObject(o, "target", "blacklabel");
-#else
-    cJSON_AddStringToObject(o, "target", "external");
-#endif
+    /* La carte déclarée (l'id de boards/<carte>.json), et l'image publiée pour ELLE.
+     * Le navigateur ne déduit pas l'image de la cible : il reçoit son nom. Une carte
+     * d'appoint n'est pas « external » par défaut (external-opto n'a ni le même
+     * brochage ni les mêmes lignes), et une carte sans image dans une version ne s'en
+     * voit proposer aucune. */
+    cJSON_AddStringToObject(o, "target", TARGET_NAME);
+    cJSON_AddStringToObject(o, "ota_asset", OTA_ASSET_NAME);
     char *out = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     httpd_resp_set_type(req, "application/json");

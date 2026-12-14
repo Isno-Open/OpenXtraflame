@@ -306,7 +306,7 @@ window.I18N_DICT = {
 '{} ({}%)': ['{} ({}%)', '{} ({}%)'],
 'Rollback version précédente': ['Torna alla versione precedente', 'Roll back to previous version'],
 'Ou directement depuis GitHub (=one-click)': ['Oppure direttamente da GitHub (un clic)', 'Or straight from GitHub (one click)'],
-'renseignée automatiquement selon la cible (blacklabel / external)': ['compilato automaticamente in base al target (blacklabel / external)', 'filled in automatically for the target (blacklabel / external)'],
+'renseignée par « Vérifier version disponible », image de cette carte seulement': ['compilato da « Verifica versione disponibile », solo immagine di questa scheda', 'filled in by « Check available version », this board\'s image only'],
 'Vérifier version disponible': ['Verifica versione disponibile', 'Check available version'],
 'Le module télécharge et flashe l\'image tout seul. Wi-Fi STA nécessaire (=pas depuis SoftAP). Le repo doit être en accès public pour que cette URL fonctionne sans token.':
     ['Il modulo scarica e installa l\'immagine da solo. Serve il Wi-Fi in modalità STA (non da SoftAP). Il repository deve essere pubblico perché questo URL funzioni senza token.',

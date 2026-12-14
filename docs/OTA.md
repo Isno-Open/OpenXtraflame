@@ -40,9 +40,16 @@ Publier sur MQTT :
 ```bash
 mosquitto_pub -h 192.168.1.10 -u olivier -P xxx \
     -t 'extraflame/poele/ota/pull' \
-    -m 'https://github.com/Isno-Open/OpenXtraflame/releases/latest/download/openextraflame-blacklabel.bin'
-# ou openextraflame-external.bin pour un ESP32 externe : chaque cible a son image, ne pas les mélanger
+    -m 'https://github.com/Isno-Open/OpenXtraflame/releases/latest/download/openxtraflame-blacklabel-ota.bin'
+# une image par carte déclarée : openxtraflame-<carte>-ota.bin, <carte> étant l'id de
+# boards/<carte>.json (external, external-opto...). Ne jamais installer celle d'une autre carte.
 ```
+
+Chaque version publie `openxtraflame-<carte>-ota.bin` pour toutes les cartes de `boards/`
+(`scripts/release.sh`). L'onglet OTA reçoit du module le nom de SON image (`ota_asset` de
+`/config.json`) et ne propose rien si la version ne la contient pas. Les modules publiés
+jusqu'à v0.1.0-rc6 cherchent encore `openextraflame-<cible>.bin` : la publication en garde
+une copie pour blacklabel et external (`ota_legacy_assets` de la carte).
 
 Ou HTTP local :
 
