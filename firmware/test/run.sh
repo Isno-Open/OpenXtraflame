@@ -5,6 +5,8 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
+# La mise à jour ne propose que l'image de la carte déclarée (voir ota_target.sh).
+sh "$here/ota_target.sh"
 ${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
     "$here/test_stove_command.c" "$here/../main/stove_command.c" -o "$out/test_stove_command"
 "$out/test_stove_command"

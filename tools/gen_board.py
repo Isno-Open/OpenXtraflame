@@ -2,6 +2,7 @@
 """Engendre board_pins.h depuis une declaration de carte.
 
     python3 tools/gen_board.py boards/isno-super.json build/board/board_pins.h
+    python3 tools/gen_board.py --asset ota|full|legacy boards/isno-super.json
 
 Meme format de declaration que isno-launcher : le brochage vit par carte dans
 boards/<carte>.json, le firmware LE LIT, il n'en connait aucun. Appele par CMake
@@ -16,7 +17,18 @@ Les jetons GPIO_NUM_x / UART_* viennent de driver/gpio.h et driver/uart.h, que
 hardware_config.h inclut avant cet en-tete.
 """
 import json
+import os
+import re
 import sys
+
+# Les fichiers d'une version se nomment <prefixe>-<carte>-ota.bin (image seule, pour
+# la mise a jour) et <prefixe>-<carte>-full.bin (image complete, a 0x0), <carte> etant
+# l'id de boards/<carte>.json : la meme regle qu'OpenProfalux (openprofalux-<carte>-ota.bin).
+# Ces noms sont dits ICI seulement : l'en-tete les donne au firmware, et
+# scripts/release.sh les demande avec --asset.
+ASSET_PREFIX = "openxtraflame"
+# L'id finit dans un nom de fichier et dans une adresse : rien d'autre que ces caracteres.
+_ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 _DATA = {5: "UART_DATA_5_BITS", 6: "UART_DATA_6_BITS", 7: "UART_DATA_7_BITS", 8: "UART_DATA_8_BITS"}
 _PARITY = {"none": "UART_PARITY_DISABLE", "even": "UART_PARITY_EVEN", "odd": "UART_PARITY_ODD"}
@@ -26,6 +38,37 @@ _STOP = {1: "UART_STOP_BITS_1", 15: "UART_STOP_BITS_1_5", 2: "UART_STOP_BITS_2"}
 def _gpio(pin):
     """GPIO_NUM_x pour une vraie broche, (-1) pour absente."""
     return "GPIO_NUM_%d" % pin if isinstance(pin, int) and pin >= 0 else "(-1)"
+
+
+def ota_asset(d):
+    """L'image OTA de CETTE carte, et d'aucune autre."""
+    return "%s-%s-ota.bin" % (ASSET_PREFIX, d["id"])
+
+
+def full_asset(d):
+    """L'image complete de la carte, a ecrire a 0x0."""
+    return "%s-%s-full.bin" % (ASSET_PREFIX, d["id"])
+
+
+def legacy_ota_assets(d):
+    """Les noms sous lesquels d'anciens firmwares cherchent encore l'image de la carte."""
+    names = d.get("ota_legacy_assets", [])
+    if not isinstance(names, list) or not all(
+            isinstance(n, str) and n.endswith(".bin") and "/" not in n for n in names):
+        raise SystemExit("ota_legacy_assets invalide dans %s : une liste de noms en .bin" % d["id"])
+    return names
+
+
+def load(path):
+    """Lit une carte et verifie que son id est celui du fichier : la publication nomme
+    l'image d'apres le fichier, le firmware d'apres l'id, les deux doivent dire la meme chose."""
+    d = json.load(open(path, encoding="utf-8"))
+    stem = os.path.splitext(os.path.basename(path))[0]
+    if d.get("id") != stem:
+        raise SystemExit("%s declare l'id %r : il doit etre %r, le nom du fichier" % (path, d.get("id"), stem))
+    if not _ID.match(stem):
+        raise SystemExit("id de carte %r : minuscules, chiffres et tirets seulement" % stem)
+    return d
 
 
 def header(d):
@@ -84,15 +127,34 @@ def header(d):
         "#define LED_SERVER_PIN              %s" % _gpio(leds.get("server", -1)),
         "#define LED_ACTIVE_HIGH             %d" % (1 if leds.get("active_high", True) else 0),
         "",
+        "/* Identite de la carte pour la mise a jour : l'id de boards/<carte>.json, et",
+        " * l'image publiee pour ELLE. Rien ne la deduit d'un profil : une carte d'appoint",
+        " * a un autre brochage que sa voisine, l'image de l'une ne parle pas au poele de",
+        " * l'autre. */",
+        '#define TARGET_NAME                 "%s"' % d["id"],
+        '#define OTA_ASSET_NAME              "%s"' % ota_asset(d),
+        "",
         "#endif",
     ]
     return "\n".join(L) + "\n"
 
 
+_ASSETS = {
+    "ota": lambda d: [ota_asset(d)],
+    "full": lambda d: [full_asset(d)],
+    "legacy": legacy_ota_assets,
+}
+
 if __name__ == "__main__":
+    # --asset ota|full|legacy boards/<carte>.json : le ou les noms de fichier de la
+    # carte dans une version, un par ligne (scripts/release.sh).
+    if len(sys.argv) == 4 and sys.argv[1] == "--asset" and sys.argv[2] in _ASSETS:
+        for name in _ASSETS[sys.argv[2]](load(sys.argv[3])):
+            print(name)
+        sys.exit(0)
     if len(sys.argv) != 3:
         raise SystemExit(__doc__)
-    d = json.load(open(sys.argv[1], encoding="utf-8"))
+    d = load(sys.argv[1])
     text = header(d)
     try:
         if open(sys.argv[2], encoding="utf-8").read() == text:
