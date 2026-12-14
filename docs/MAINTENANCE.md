@@ -120,10 +120,37 @@ Exposé MQTT :
 | `/api/params/tech/snapshot` | POST | Baseline t0 pour reverse UT04 live |
 | `/api/params/tech/diff` | GET | Registres qui ont bougé depuis baseline |
 | `/api/eeprom/snapshot` | GET | Dump complet EEPROM 0x00-0xFF |
+| `/api/eeprom/scan` | GET | Relit sur le bus l'EEPROM 0x00-0xFF, en lecture seule (voir plus bas) |
+| `/api/ram/scan` | GET | Relit sur le bus la RAM 0x00-0xFF, en lecture seule (voir plus bas) |
 | `/api/history/alarms` | GET | Ring buffer alarmes JSON |
 | `/api/maint/reset_service` | POST | Zéro le compteur service |
 | `/api/maint/reset_cleaning` | POST | Zéro le compteur nettoyage brasero |
 | `/ota/rollback` | POST | Rollback vers slot OTA précédent |
+
+### Balayage en lecture seule : `/api/eeprom/scan`, `/api/ram/scan`
+
+`/api/eeprom/snapshot` rend la mémoire du module, donc seulement les adresses
+qu'il interroge. Le balayage, lui, interroge le poêle sur chacune des 256
+adresses (0x00 à 0xFF), pour cartographier un espace inconnu. Il n'émet que
+des trames de lecture (`0x00` pour la RAM, `0x20` pour l'EEPROM) : aucune
+écriture, et rien n'entre dans la mémoire du module ni dans la NVS.
+
+- Une adresse est lue entre deux interrogations normales : le module continue
+  de suivre le poêle, deux fois moins vite, pendant environ 90 s.
+- Un seul balayage à la fois, sur les deux espaces : le second rend `409`.
+- Après 16 adresses consécutives sans réponse, le poêle est tenu pour muet et
+  le balayage s'arrête (`aborted: true`, cases suivantes en `not_read`).
+- Les adresses étendues de l'EEPROM (compteurs 0x1D0 et au-delà) n'en font pas partie.
+
+```
+curl -m 400 http://<module>/api/eeprom/scan > eeprom.json
+```
+
+Réponse : `space`, `read_loc`, `started_unix` (0 si l'heure n'est pas réglée),
+`started_uptime_ms`, `duration_ms`, `complete`, `aborted`, les décomptes `ok`,
+`no_reply`, `bad_checksum`, `not_read`, puis `cells` : pour chaque adresse
+`{"addr", "status"}`, avec `value` si une réponse est arrivée et `checksum`
+si sa somme est fausse.
 
 ## MQTT topics
 
