@@ -10,6 +10,9 @@
 > ⚠️ **Sécurité :** le bus Micronova est en **5V open-drain**. Ne reliez **jamais** un GPIO 3,3V
 > (ESP32, M5Stack) en direct : intercalez un convertisseur de niveau (level shifter MOSFET/BSS138,
 > type open-drain). Un branchement direct peut détruire la carte.
+>
+> Un montage External a depuis été validé sur une Terry Plus, avec une interface à optocoupleurs
+> et sa propre déclaration de carte : voir [MONTAGE-ESP32-OPTO.md](MONTAGE-ESP32-OPTO.md).
 
 Utilise un ESP32 supplémentaire connecté au bus série du poêle en parallèle du module Extraflame officiel.
 
