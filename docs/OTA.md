@@ -153,7 +153,7 @@ static const esp_app_desc_t app_desc = {
 ```
 
 Version visible via :
-- Web UI : http://192.168.X.X/
+- Web UI : http://192.168.X.X/ ou http://openxtraflame-xxxx.local/
 - MQTT : `<prefix>/version`
 - Log boot : `I (xxx) MAIN: Version 1.0.0`
 

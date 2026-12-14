@@ -1280,6 +1280,7 @@ esp_err_t web_ui_start(app_config_t *cfg)
     const size_t route_count = sizeof(routes) / sizeof(routes[0]);
 
     httpd_config_t hd = HTTPD_DEFAULT_CONFIG();
+    hd.server_port         = web_ui_port();
     /* Enable wildcard matching pour /api/stove/power et setpoint routes.
      * Sans ça, l'étoile est literal et POST /api/stove/power/3 -> 404.
      * Bug latent : HA passe par MQTT donc marche, mais l'UI web POST 404. */
@@ -1304,6 +1305,14 @@ esp_err_t web_ui_start(app_config_t *cfg)
         }
     }
 
-    ESP_LOGI(TAG, "Web UI listening on :80");
+    ESP_LOGI(TAG, "Web UI listening on :%u", (unsigned)hd.server_port);
     return ESP_OK;
+}
+
+uint16_t web_ui_port(void)
+{
+    /* Le port par defaut d'ESP-IDF (80) : le changer ici le change pour le serveur
+     * ET pour l'annonce mDNS. */
+    const httpd_config_t hd = HTTPD_DEFAULT_CONFIG();
+    return hd.server_port;
 }

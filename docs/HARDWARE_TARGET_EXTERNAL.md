@@ -109,6 +109,17 @@ I (xxx) WEB: Web UI listening on :80
 Connecte-toi au SoftAP "OpenXtraflame_XXXXXX" et va sur http://192.168.4.1/
 pour configurer Wi-Fi + MQTT.
 
+Une fois le Wi-Fi rejoint, le module s'annonce en mDNS :
+
+```
+I (xxx) MDNS: openxtraflame-59e1.local annonce, service _http._tcp port 80
+```
+
+La page répond alors sur `http://openxtraflame-xxxx.local/`, où `xxxx` sont les
+octets 4 et 5 de la MAC du point d'accès en minuscules : le même suffixe que le
+launcher ISNO (`isno-xxxx.local`) et OpenProfalux (`openprofalux-xxxx.local`)
+sur la même carte. L'onglet Wi-Fi affiche cette adresse locale.
+
 ## Photos référence
 
 À ajouter :

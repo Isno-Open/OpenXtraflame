@@ -14,8 +14,11 @@
 #include "esp_mac.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
+#include "freertos/semphr.h"
 #include "cJSON.h"
 #include "mdns.h"
+#include "mdns_name.h"
+#include "web_ui.h"
 
 /* --- mDNS discovery of the MQTT broker on the local network --- */
 /* Multi-strategy lookup. Home Assistant Mosquitto addon does not publish
@@ -49,15 +52,51 @@ static bool try_ptr(const char *type, const char *proto, uint16_t default_port,
     return found;
 }
 
+/* --- Annonce mDNS du module (<produit>-xxxx.local + _http._tcp) --- */
+static const char *MDNS_TAG = "MDNS";
+static char mdns_host[MDNS_NAME_MAX + 1] = "";
+static bool mdns_started = false;
+/* Deux taches peuvent demarrer la pile : la boucle d'evenements (IP obtenue) et le
+ * serveur web (recherche du broker). Le verrou garantit un seul mdns_init. */
+static SemaphoreHandle_t mdns_lock = NULL;
+
+/* Demarre la pile mDNS une seule fois et annonce le module : nom d'hote propre a la
+ * carte (mdns_name.h, meme regle qu'OpenProfalux) et service _http._tcp sur le port de
+ * la page web (web_ui_port). Rend true si la pile tourne. Appele a l'obtention de
+ * l'adresse IP, et par la recherche du broker qui reutilise la meme pile. */
+static bool mdns_ensure_started(void)
+{
+    if (!mdns_lock) return false;   /* Wi-Fi pas encore initialise */
+    xSemaphoreTake(mdns_lock, portMAX_DELAY);
+    if (!mdns_started) {
+        uint8_t mac[6] = {0};
+        esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
+        if (mdns_name_default(PRODUCT_NAME, mac, mdns_host, sizeof(mdns_host)) == 0) {
+            ESP_LOGE(MDNS_TAG, "nom d'hote impossible a former");
+        } else if (mdns_init() != ESP_OK) {
+            ESP_LOGE(MDNS_TAG, "mdns_init a echoue");
+        } else {
+            mdns_started = true;
+            mdns_hostname_set(mdns_host);
+            mdns_instance_name_set(mdns_host);
+            const uint16_t port = web_ui_port();
+            if (mdns_service_add(NULL, "_http", "_tcp", port, NULL, 0) == ESP_OK)
+                ESP_LOGI(MDNS_TAG, "%s.local annonce, service _http._tcp port %u", mdns_host, (unsigned)port);
+            else
+                ESP_LOGW(MDNS_TAG, "%s.local annonce, service _http._tcp NON annonce", mdns_host);
+        }
+    }
+    const bool ok = mdns_started;
+    xSemaphoreGive(mdns_lock);
+    return ok;
+}
+
 void wifi_bridge_mdns_query_mqtt(char *out, size_t out_size)
 {
     out[0] = '\0';
-    static bool mdns_started = false;
-    if (!mdns_started) {
-        if (mdns_init() != ESP_OK) return;
-        mdns_hostname_set("openxtraflame");
-        mdns_started = true;
-    }
+    /* Reutilise la pile demarree a l'obtention de l'adresse IP (pas de seconde
+     * initialisation) ; ne la demarre ici que si elle ne tourne pas encore. */
+    if (!mdns_ensure_started()) return;
     /* 1. Direct MQTT service (=SRV port trusted, this record IS the broker) */
     if (try_ptr("_mqtt", "_tcp", 1883, out, out_size)) return;
 
@@ -118,6 +157,10 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
         snprintf(curr_ip, sizeof(curr_ip), IPSTR, IP2STR(&event->ip_info.ip));
         ESP_LOGI(TAG, "STA got IP %s", curr_ip);
         xEventGroupSetBits(app_event_group, WIFI_STA_CONNECTED_BIT);
+        /* Annonce mDNS des que le reseau est rejoint, independamment de la
+         * recherche du broker MQTT. Sans effet aux reconnexions suivantes : la
+         * pile suit elle-meme les changements d'adresse. */
+        mdns_ensure_started();
     }
 }
 
@@ -126,6 +169,7 @@ static void wifi_init_common(void)
     static bool initialized = false;
     if (initialized) return;
     initialized = true;
+    mdns_lock = xSemaphoreCreateMutex();
 
     /* Crank the Wi-Fi driver's log level to VERBOSE so users can see the
      * full scan -> auth -> assoc transition instead of just the final
@@ -289,6 +333,8 @@ char *wifi_bridge_status_json(void)
     cJSON_AddBoolToObject(o, "connected", (bits & WIFI_STA_CONNECTED_BIT) != 0);
     cJSON_AddStringToObject(o, "ssid", curr_ssid);
     cJSON_AddStringToObject(o, "ip", curr_ip);
+    /* Nom mDNS annonce (vide tant que la pile ne tourne pas) : la page l'affiche. */
+    cJSON_AddStringToObject(o, "hostname", mdns_started ? mdns_host : "");
     char *out = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     return out;

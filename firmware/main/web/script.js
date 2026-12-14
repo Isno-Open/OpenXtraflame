@@ -109,6 +109,8 @@ async function loadStatus() {
 
         $('s-wifi').textContent = wifiOk ? s.wifi.ssid : 'Déconnecté';
         $('s-ip').textContent = s.wifi?.ip || '-';
+        /* Nom mDNS annoncé par le module (openxtraflame-xxxx), vide tant qu'il n'a pas rejoint le réseau */
+        $('s-host').textContent = s.wifi?.hostname ? s.wifi.hostname + '.local' : '-';
         $('s-mqtt').textContent = s.mqtt?.connected ? 'Connecté' : 'Déconnecté';
         $('s-stove').textContent = stoveOk ? 'En ligne' : 'Hors ligne';
 
