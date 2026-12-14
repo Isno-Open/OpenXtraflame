@@ -531,7 +531,10 @@ static esp_err_t handle_mqtt_debug(httpd_req_t *req)
  * empty via UI intent). Returns {ok, message}. */
 static esp_err_t handle_mqtt_test(httpd_req_t *req)
 {
-    char buf[512];
+    /* Hote, utilisateur et mot de passe a leur taille maximale (128 + 128 + 256 octets, config_nvs.h) plus le JSON :
+     * 512 octets coupaient le corps, l'analyse echouait et la page recevait un 500. La meme taille que
+     * handle_config_post. */
+    char buf[1024];
     if (read_body(req, buf, sizeof(buf)) != ESP_OK) {
         return httpd_resp_send_500(req);
     }

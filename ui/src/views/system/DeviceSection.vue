@@ -2,15 +2,16 @@
 // Systeme › Appareil : la langue de la page, le mode de secours au prochain demarrage, le Guardian Mode (carte
 // d'origine), puis la zone dangereuse (redemarrer, reset usine). Les gestes qui redemarrent se confirment dans la
 // page, et la confirmation vient AVANT de griser quoi que ce soit : apres un « non », le focus revient au bouton.
-import { reactive, ref } from 'vue';
+import { ref } from 'vue';
 import api from '../../api/index';
 import { useConfig } from '../../config';
-import { RELOAD_AFTER_MS, failureText, restartScreen, saveAndRestart, toast } from '../../store';
-import { LANGS, i18n, setLang, t, type Message } from '../../i18n/index';
-import { BUTTON, GUARDIAN_ACTION, LANG, TONE, type GuardianAction, type Lang } from '../../domain';
+import { RELOAD_AFTER_MS, failureText, restartScreen, toast } from '../../store';
+import { LANGS, i18n, setLang, t } from '../../i18n/index';
+import { BUTTON, LANG, TONE, type Lang } from '../../domain';
 import { ask } from '#isno-ui/ask';
 import OpCard from '#isno-ui/components/OpCard.vue';
 import OpField from '#isno-ui/components/OpField.vue';
+import OpStatline from '#isno-ui/components/OpStatline.vue';
 import OpButton from '#isno-ui/components/OpButton.vue';
 import OpSwitch from '#isno-ui/components/OpSwitch.vue';
 import OpBadge from '#isno-ui/components/OpBadge.vue';
@@ -25,25 +26,12 @@ function chooseLang(value: string | number): void {
   if (next) setLang(next);
 }
 
-const GUARDIAN_LABEL: Record<GuardianAction, Message> = {
-  [GUARDIAN_ACTION.archive]: 'Archive seulement (=jamais appliquer)',
-  [GUARDIAN_ACTION.notify]: 'Archive + notifier (=manuel apply)',
-  [GUARDIAN_ACTION.autoApply]: 'Archive + auto-appliquer',
-};
-const GUARDIAN_ACTIONS: readonly GuardianAction[] = Object.values(GUARDIAN_ACTION);
-const guardianOptions = (): SelectOption[] => GUARDIAN_ACTIONS.map(a => ({ value: a, label: t(GUARDIAN_LABEL[a]) }));
-const guardian = reactive<{ enabled: boolean; url: string; token: string; action: string | number }>({ enabled: false, url: '', token: '', action: GUARDIAN_ACTION.archive });
-const { config } = useConfig(c => {
-  Object.assign(guardian, { enabled: !!c.guardian_enabled, url: c.guardian_url ?? '', token: '', action: c.guardian_action ?? GUARDIAN_ACTION.archive });
-});
+/* Le Guardian Mode (carte d'origine, EXPERIMENTAL) : le firmware annonce la carte (guardian_supported) mais ne lit
+   pas encore ses reglages (handle_config_post ne connait aucun champ guardian_*). L'ancienne page les envoyait quand
+   meme, puis redemarrait pour rien. La carte reste, sans enregistrement, et le dit ; test/firmware-contract.test.ts
+   echouera le jour ou le firmware lira ces champs, pour la rebrancher. */
+const { config } = useConfig(() => {});
 const GUARDIAN_DOC = 'https://github.com/Isno-Open/OpenXtraflame/blob/main/docs/GUARDIAN_MODE_IDEA.md';
-const savingGuardian = ref(false);
-async function saveGuardian(): Promise<void> {
-  const action = GUARDIAN_ACTIONS.find(a => a === guardian.action);
-  if (action === undefined) return;
-  savingGuardian.value = true;
-  if (!await saveAndRestart({ guardian_enabled: guardian.enabled, guardian_url: guardian.url, guardian_token: guardian.token, guardian_action: action })) savingGuardian.value = false;
-}
 
 /* Le mode de secours : le flag est pose, le module redemarre de lui-meme. */
 async function safeMode(): Promise<void> {
@@ -86,19 +74,8 @@ async function factory(): Promise<void> {
       <div class="form">
         <p class="hint">{{ t('Fonctionnalité avancée. Guardian Mode connecte votre module au cloud Extraflame en écoute uniquement pour capturer les mises à jour officielles vers votre serveur archive personnel. Aucune donnée utilisateur transmise.') }}
           <a :href="GUARDIAN_DOC" target="_blank" rel="noopener">{{ t('En savoir plus') }}</a></p>
-        <OpSwitch v-model="guardian.enabled">{{ t('Activer Guardian Mode') }}</OpSwitch>
-        <div v-if="guardian.enabled" class="grid two">
-          <OpField :label="t('URL serveur archive')" control="guardian-url">
-            <input id="guardian-url" v-model="guardian.url" class="op-input" type="text" placeholder="https://archive.exemple.com/upload">
-          </OpField>
-          <OpField :label="t('Token API (optionnel)')" control="guardian-token">
-            <input id="guardian-token" v-model="guardian.token" class="op-input" type="password" autocomplete="new-password">
-          </OpField>
-          <OpField :label="t('Comportement')" control="guardian-action">
-            <OpSelect id="guardian-action" v-model="guardian.action" :options="guardianOptions()" />
-          </OpField>
-        </div>
-        <div class="row end"><OpButton :variant="BUTTON.primary" :disabled="savingGuardian" @click="saveGuardian">{{ savingGuardian ? t('Sauvegarde...') : t('Sauver & redémarrer') }}</OpButton></div>
+        <OpSwitch :model-value="!!config.guardian_enabled" disabled>{{ t('Activer Guardian Mode') }}</OpSwitch>
+        <OpStatline :tone="TONE.warning">{{ t('Pas encore pris en compte par le firmware : rien ne s\'enregistre ici pour l\'instant.') }}</OpStatline>
       </div>
     </OpCard>
 

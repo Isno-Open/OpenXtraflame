@@ -10,15 +10,18 @@ interface Message { tone: Tone; text: string }
 const progress = ref<{ value: number | null; text: string } | null>(null);
 const latest = ref<Message | null>(null);
 const pullUrl = ref('');
+/* Le champ fichier est recree apres chaque choix : sinon, apres un « Annuler », rechoisir le meme fichier ne
+   declenche plus rien (le navigateur n'emet pas de changement pour la meme valeur). */
+const fileInputKey = ref(0);
 </script>
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import api from '../api/index';
+import api, { CONNECTION_LOST } from '../api/index';
 import { otaAssetUrl } from '../ota';
 import { rollbackFirmware } from '../ota-actions';
 import { RELOAD_AFTER_MS, failureText, restartScreen, state, toast } from '../store';
-import { t, type Message as Text } from '../i18n/index';
+import { firmwareText, t, type Message as Text } from '../i18n/index';
 import { BUTTON, OTA_STATE, TONE, type OtaState } from '../domain';
 import { ask } from '#isno-ui/ask';
 import OpCard from '#isno-ui/components/OpCard.vue';
@@ -48,6 +51,7 @@ const version = computed(() => state.config?.version ?? '');
 
 /* Depuis un fichier : l'image part dans le corps de /ota/upload, avec son avancement. */
 async function upload(file: File | null): Promise<void> {
+  fileInputKey.value++;
   if (!file || busy.value) return;
   if (!await ask(t('Uploader firmware .bin'), t('Envoyer « {0} » au module, puis redémarrer dessus ?', file.name), t('Envoyer'))) return;
   toast(t('Ne coupe surtout PAS l\'alim du module pendant le flash'));
@@ -58,7 +62,7 @@ async function upload(file: File | null): Promise<void> {
     restartScreen('Vérification + application + reboot... NE PAS COUPER L\'ALIM', RELOAD_AFTER_MS.reboot);
   } catch (e) {
     progress.value = null;
-    toast(e === 0 ? t('Connexion perdue pendant l\'upload - retente') : t('Upload rejeté : {0}', failureText(e)));
+    toast(e === CONNECTION_LOST ? t('Connexion perdue pendant l\'upload - retente') : t('Upload rejeté : {0}', failureText(e)));
   }
 }
 
@@ -91,7 +95,6 @@ async function pull(): Promise<void> {
   if (!await ask(t('Pull'), t('Le module va télécharger « {0} », l\'écrire puis redémarrer dessus.', url), t('Installer'))) return;
   toast(t('Ne coupe surtout PAS l\'alim du module pendant le flash'));
   progress.value = { value: PULL_START_FRACTION, text: t('Démarrage...') };
-  void api.otaPull(url);
 
   let done = false, written = 0, silent = 0;
   const started = Date.now();
@@ -100,7 +103,7 @@ async function pull(): Promise<void> {
     if (done) return;
     stop();
     progress.value = null;
-    toast(t('Échec OTA : {0}', reason || t('raison inconnue')));
+    toast(t('Échec OTA : {0}', reason ? firmwareText(reason) : t('raison inconnue')));
   };
   const rebooted = (text: Text, reloadMs: number): void => {
     if (done) return;
@@ -134,6 +137,8 @@ async function pull(): Promise<void> {
       }
     }
   }, POLL_MS);
+  /* Un refus du module (adresse refusee, tache impossible) s'arrete aussitot, sans attendre le delai. */
+  api.otaPull(url).catch((e: unknown) => fail(failureText(e)));
 }
 </script>
 
@@ -141,7 +146,7 @@ async function pull(): Promise<void> {
   <OpCard :title="t('Mise à jour firmware')" :sub="version ? t('Version actuelle : {0}', version) : ''">
     <div class="ota">
       <h3 class="section-title">{{ t('Depuis un fichier') }}</h3>
-      <OpFileInput id="ota-file" accept=".bin" :label="t('Uploader firmware .bin')" @chosen="upload" />
+      <OpFileInput id="ota-file" :key="fileInputKey" accept=".bin" :label="t('Uploader firmware .bin')" @chosen="upload" />
       <div class="row"><OpButton :variant="BUTTON.danger" :disabled="busy" @click="rollbackFirmware">{{ t('Rollback version précédente') }}</OpButton></div>
 
       <h3 class="section-title">{{ t('Ou directement depuis GitHub (=one-click)') }}</h3>

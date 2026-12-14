@@ -9,11 +9,19 @@ import type {
   MqttDiscovery, MqttTestReply, MqttTestRequest, OkReply, OtaStatus, Release, Status, TechParams, TechWriteReply,
 } from './types';
 
+/* Le rejet d'un appel quand la connexion tombe sans reponse (le module redemarre, le Wi-Fi saute) : pas un code
+   HTTP. */
+export const CONNECTION_LOST = 0;
+
 /* Avancement d'un envoi : la part envoyee, entre 0 et 1. */
 export type UploadProgress = (fraction: number) => void;
 
 /* Les routes qui redemarrent le module coupent souvent la connexion avant la reponse : ce n'est pas un echec. */
 const tolerant = (p: Promise<unknown>): Promise<void> => p.then(() => undefined, () => undefined);
+/* Une connexion coupee n'est pas un echec, un refus du module (code HTTP) en est un. */
+const tolerantOfDisconnect = (p: Promise<unknown>): Promise<void> => p.then(() => undefined, (e: unknown) => {
+  if (typeof e === 'number') throw e;
+});
 
 const api = {
   status: (): Promise<Status> => json<Status>('/status.json'),
@@ -41,18 +49,18 @@ const api = {
   resetCleaningCounter: (): Promise<OkReply> => post<OkReply>('/api/maint/reset_cleaning'),
 
   otaStatus: (): Promise<OtaStatus> => json<OtaStatus>('/ota/status'),
-  /* Le module telecharge et ecrit l'image lui-meme ; la reponse peut ne jamais venir (redemarrage) : l'avancement
-     se lit sur /ota/status. */
-  otaPull: (url: string): Promise<void> => tolerant(post('/ota/pull', { url })),
+  /* Le module telecharge et ecrit l'image lui-meme ; l'avancement se lit sur /ota/status. Un refus (400 « url
+     required », 500 « task fail ») rejette avec son code ; une connexion coupee non. */
+  otaPull: (url: string): Promise<void> => tolerantOfDisconnect(post('/ota/pull', { url })),
   otaRollback: (): Promise<void> => tolerant(post('/ota/rollback')),
   /* L'image envoyee telle quelle dans le corps, avec son avancement : fetch ne donne pas celui d'un envoi. Rejette
-     avec le code HTTP d'un refus, ou 0 si la connexion tombe. */
+     avec le code HTTP d'un refus, ou CONNECTION_LOST si la connexion tombe. */
   otaUpload: (file: File, onProgress: UploadProgress): Promise<void> => new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/ota/upload');
     xhr.upload.addEventListener('progress', e => { if (e.lengthComputable) onProgress(e.loaded / e.total); });
     xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(xhr.status));
-    xhr.onerror = () => reject(0);
+    xhr.onerror = () => reject(CONNECTION_LOST);
     xhr.send(file);
   }),
   /* La derniere version publiee, demandee par le navigateur a GitHub (le module n'a pas besoin d'Internet pour ca). */

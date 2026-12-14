@@ -5,7 +5,8 @@ import { computed, ref } from 'vue';
 import api from '../../api/index';
 import type { AccessPoint } from '../../api/types';
 import { useConfig } from '../../config';
-import { saveAndRestart, state } from '../../store';
+import { saveAndRestart, state, toast } from '../../store';
+import { fits, maxChars } from '../../limits';
 import { t } from '../../i18n/index';
 import { BUTTON, TONE } from '../../domain';
 import OpCard from '#isno-ui/components/OpCard.vue';
@@ -15,8 +16,6 @@ import OpStatline from '#isno-ui/components/OpStatline.vue';
 import OpSelect, { type SelectOption } from '#isno-ui/components/OpSelect.vue';
 import FactList, { type Fact } from '../../components/domain/FactList.vue';
 
-/* Longueurs maximales : celles des champs de app_config_t (config_nvs.h), sans le zero final. */
-const SSID_MAX = 63, PASSWORD_MAX = 127;
 /* Mode d'authentification « ouvert » d'un point d'acces (wifi_auth_mode_t WIFI_AUTH_OPEN). */
 const AUTH_OPEN = 0;
 const ssid = ref('');
@@ -43,6 +42,9 @@ const options = computed<SelectOption[]>(() => {
 function pick(value: string | number): void { if (value) ssid.value = String(value); }
 
 async function save(): Promise<void> {
+  const tooLong = [[ssid.value, 'wifi_ssid', 'SSID'], [pass.value, 'wifi_password', 'Mot de passe']] as const;
+  const bad = tooLong.filter(([v, field]) => !fits(v, field)).map(([, , label]) => t(label));
+  if (bad.length) { toast(t('Trop long : {0}', bad.join(', '))); return; }
   saving.value = true;
   if (!await saveAndRestart({ wifi_ssid: ssid.value, wifi_pwd: pass.value })) saving.value = false;
 }
@@ -71,11 +73,11 @@ const facts = computed<Fact[]>(() => [
           </div>
         </OpField>
         <div class="grid two">
-          <OpField :label="t('SSID')" control="wifi-ssid" :hint="t('max {0} caractères', SSID_MAX)">
-            <input id="wifi-ssid" v-model="ssid" class="op-input" type="text" :maxlength="SSID_MAX" :placeholder="t('Nom du réseau')" autocomplete="off">
+          <OpField :label="t('SSID')" control="wifi-ssid" :hint="t('max {0} octets', maxChars('wifi_ssid'))">
+            <input id="wifi-ssid" v-model="ssid" class="op-input" type="text" :maxlength="maxChars('wifi_ssid')" :placeholder="t('Nom du réseau')" autocomplete="off">
           </OpField>
-          <OpField :label="t('Mot de passe')" control="wifi-pwd" :hint="t('max {0} caractères', PASSWORD_MAX)">
-            <input id="wifi-pwd" v-model="pass" class="op-input" type="password" :maxlength="PASSWORD_MAX" autocomplete="new-password"
+          <OpField :label="t('Mot de passe')" control="wifi-pwd" :hint="t('max {0} octets', maxChars('wifi_password'))">
+            <input id="wifi-pwd" v-model="pass" class="op-input" type="password" :maxlength="maxChars('wifi_password')" autocomplete="new-password"
                    :placeholder="config?.wifi_password_set ? t('•••••••• (défini, laisser vide pour ne pas changer)') : t('Mot de passe Wi-Fi')">
           </OpField>
         </div>

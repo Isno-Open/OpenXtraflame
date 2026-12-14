@@ -18,14 +18,16 @@ const stove = computed(() => state.status?.stove ?? null);
 const online = computed(() => !!stove.value?.online);
 const fixed = (n: number | undefined, digits: number): string => (n == null ? '-' : n.toFixed(digits));
 
-/* Les reglages : pre-remplis par le statut, sans ecraser une saisie en cours (le champ garde sa valeur tant que
-   l'utilisateur ne l'a pas envoyee). */
+/* Les reglages : pre-remplis par le statut. La consigne n'est pas ecrasee pendant la saisie (champ actif) ; tapee
+   puis abandonnee, elle reprend la valeur du poele au statut suivant, comme l'ancienne page. La puissance choisie
+   garde son choix tant qu'elle n'est pas envoyee. */
 const setpoint = ref<number | ''>('');
+const setpointInput = ref<HTMLInputElement | null>(null);
 const power = ref<string | number>(0);
-const editing = { setpoint: false, power: false };
+const editing = { power: false };
 watch(stove, s => {
   if (!s) return;
-  if (!editing.setpoint) setpoint.value = s.setpoint;
+  if (document.activeElement !== setpointInput.value) setpoint.value = s.setpoint;
   if (!editing.power) power.value = s.power;
 }, { immediate: true });
 const powerOptions = computed<SelectOption[]>(() => {
@@ -41,12 +43,17 @@ const setpointValid = computed(() => {
 async function send(setting: StoveSetting, value: number): Promise<void> {
   try {
     await api.stoveSetting(setting, value);
-    editing[setting] = false;
+    if (setting === STOVE_SETTING.power) editing.power = false;
     setTimeout(refresh, REFRESH_AFTER_SETTING_MS);
   } catch (e) { toast(t('Commande poêle refusée ({0})', failureText(e))); }
 }
 const sendSetpoint = (): void => { if (setpointValid.value && typeof setpoint.value === 'number') send(STOVE_SETTING.setpoint, setpoint.value); };
-const sendPower = (): void => { if (typeof power.value === 'number') send(STOVE_SETTING.power, power.value); };
+/* Une puissance hors des bornes que le module annonce ne part pas (il la refuserait par un 400). */
+const powerValid = computed(() => {
+  const s = stove.value, v = power.value;
+  return !!s && typeof v === 'number' && v >= s.power_min && v <= s.power_max;
+});
+const sendPower = (): void => { if (powerValid.value && typeof power.value === 'number') send(STOVE_SETTING.power, power.value); };
 
 const COMMAND_LABEL: Record<StoveCommand, Message> = {
   [STOVE_COMMAND.on]: 'Allumer', [STOVE_COMMAND.off]: 'Éteindre', [STOVE_COMMAND.resetAlarm]: 'Reset alarme',
@@ -78,13 +85,13 @@ const stateText = computed(() => (stove.value ? firmwareText(stove.value.state_l
         <MetricTile :label="t('État')" :value="stateText" />
         <MetricTile :label="t('Consigne ambiance')">
           <input v-model.number="setpoint" class="op-input edit" type="number" step="1" :min="stove?.setpoint_min" :max="stove?.setpoint_max"
-                 :aria-label="t('Consigne ambiance')" @input="editing.setpoint = true" @keydown.enter="sendSetpoint">
+                 :aria-label="t('Consigne ambiance')" ref="setpointInput" @keydown.enter="sendSetpoint">
           <OpButton small :variant="BUTTON.primary" :disabled="!setpointValid" :aria-label="t('Envoyer la consigne')" @click="sendSetpoint">✓</OpButton>
           <template #unit>{{ t('°C, actuelle : {0}', stove?.setpoint ?? '-') }}</template>
         </MetricTile>
         <MetricTile :label="t('Puissance demandée')">
           <OpSelect v-model="power" class="edit" :options="powerOptions" @update:model-value="editing.power = true" />
-          <OpButton small :variant="BUTTON.primary" :disabled="!stove" :aria-label="t('Envoyer la puissance')" @click="sendPower">✓</OpButton>
+          <OpButton small :variant="BUTTON.primary" :disabled="!powerValid" :aria-label="t('Envoyer la puissance')" @click="sendPower">✓</OpButton>
           <template #unit>{{ t('P.set, actuelle : {0}', stove?.power ?? '-') }}</template>
         </MetricTile>
         <MetricTile :label="t('Puissance réelle')" :value="stove ? String(stove.power_real) : '-'" :unit="t('P.real sur {0}', stove?.power_max ?? '-')" />

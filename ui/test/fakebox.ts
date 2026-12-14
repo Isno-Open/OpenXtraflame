@@ -64,13 +64,14 @@ export interface FakeBox {
   routes: Route[];
   otaStates: OtaState[];         // les etats successifs que /ota/status rendra pendant un Pull
   stoveRefuses: boolean;         // les commandes du poele rendent 409
+  pullRefused: boolean;          // /ota/pull rend 400 (« url required »)
   hit: (method: string, path: string) => Call[];
   fetch: typeof fetch;
 }
 
 export function fakeBox(): FakeBox {
   const box: FakeBox = {
-    calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false,
+    calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false, pullRefused: false,
     routes: [],
     hit: (method, path) => box.calls.filter(c => c.method === method && c.path === path),
     fetch: async (input, init) => {
@@ -111,7 +112,7 @@ export function fakeBox(): FakeBox {
     { method: 'POST', path: '/api/maint/reset_service', reply: ok },
     { method: 'POST', path: '/api/maint/reset_cleaning', reply: ok },
     { method: 'GET', path: '/ota/status', reply: () => ({ state: box.otaStates.shift() ?? OTA_STATE.rebooting, total: 1000, written: 500, message: '', version: 'v0.1.0' }) satisfies OtaStatus },
-    { method: 'POST', path: '/ota/pull', reply: ok },
+    { method: 'POST', path: '/ota/pull', reply: ok, status: () => (box.pullRefused ? 400 : 200) },
     { method: 'POST', path: '/ota/rollback', reply: ok },
     { method: 'GET', path: '/debug/uart', reply: () => ({ seq: 7, frames: [{ t_ms: 1200, dir: FRAME_DIR.rxRead, addr: 0x21, data: 4 }, { t_ms: 1210, dir: FRAME_DIR.txReply, addr: 0x21, data: 4 }] }) satisfies BusDump },
     { method: 'GET', path: '/debug/logs', reply: () => 'I (12) WEB: pret\nW (13) MN: lent\nE (14) MQTT: refuse\n', text: true },

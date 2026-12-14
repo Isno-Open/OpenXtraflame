@@ -57,7 +57,9 @@ export function deviation(raw: number | undefined, def: TechParamDef): Deviation
     tone: abs < DEVIATION_OK_PCT ? TONE.ok : abs < DEVIATION_WARN_PCT ? TONE.warning : TONE.danger,
   };
 }
-/* Un parametre de la zone danger ne se modifie pas depuis la page, ni un parametre que le poele n'a pas encore lu. */
+/* Un parametre de la zone danger ne se modifie pas depuis la page (le firmware, lui, ne le refuse pas : la garde est
+   ici). Un parametre absent de la reponse non plus. Le firmware rend 0 pour un octet que le bus n'a pas encore lu :
+   ce 0 ne se distingue pas d'une vraie valeur. */
 export const editable = (raw: number | undefined, def: TechParamDef): boolean => raw != null && def.safety !== SAFETY.danger;
 
 /* Les bits du code d'alarme (clefs de stove_map.c). Le libelle est celui du premier bit leve. */

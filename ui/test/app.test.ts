@@ -172,6 +172,16 @@ describe('reseau', () => {
     expect(posted('/config.json').at(-1)?.body).toMatchObject({ mqtt_host: '192.168.1.20', mqtt_port: 1884, publish_interval_ms: 5000, stove_name: 'Salon' });
     state.restarting = null;
   });
+  it('MQTT : un nom trop long en octets ne part pas', async () => {
+    await go('network/wifi');
+    await go('network/mqtt');
+    const before = posted('/config.json').length;
+    await app.find('#stove-name').setValue('é'.repeat(16));
+    await click('Sauver & redémarrer');
+    expect(toastState.text).toContain('Trop long');
+    expect(posted('/config.json')).toHaveLength(before);
+    await go('network/wifi');
+  });
   it('Cloud : proposee sur la carte qui l\'a, et enregistree', async () => {
     await go('network/cloud');
     expect(app.text()).toContain('Cloud Extraflame');
@@ -185,7 +195,7 @@ describe('ota', () => {
   it('verifie la derniere version et ne propose que l\'image de cette carte', async () => {
     await go('ota');
     await click('Vérifier version disponible');
-    expect((app.find('#ota-url').element as HTMLInputElement).value).toBe(`https://example.invalid/${OTA_ASSET}`);
+    expect(app.find<HTMLInputElement>('#ota-url').element.value).toBe(`https://example.invalid/${OTA_ASSET}`);
   });
   it('envoi d\'un fichier refuse : rien ne part (l\'envoi confirme : ota-upload.test.ts)', async () => {
     app.findComponent(OpFileInput).vm.$emit('chosen', new File([new Uint8Array(8)], 'image.bin'));
@@ -193,10 +203,21 @@ describe('ota', () => {
     expect(await answer(false)).toBe('Uploader firmware .bin');
     expect(posted('/ota/upload')).toHaveLength(0);
   });
+  it('Pull refuse par le module : l\'echec se dit aussitot', async () => {
+    box.pullRefused = true;
+    const polls = got('/ota/status').length;
+    await click('Pull');
+    await answer(true);
+    expect(toastState.text).toContain('HTTP 400');
+    await settle(3000);
+    expect(got('/ota/status').length - polls).toBeLessThanOrEqual(1);
+    box.pullRefused = false;
+  });
   it('Pull : confirme, puis suit /ota/status jusqu\'au redemarrage', async () => {
+    const pulls = posted('/ota/pull').length;
     await click('Pull');
     await answer(false);
-    expect(posted('/ota/pull')).toHaveLength(0);
+    expect(posted('/ota/pull')).toHaveLength(pulls);
     box.otaStates = [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting];
     await click('Pull');
     await answer(true);
@@ -222,12 +243,11 @@ describe('systeme', () => {
       state.restarting = null;
     }
   });
-  it('Guardian Mode : enregistre', async () => {
-    await app.findAll('input[role=switch]').at(0)!.setValue(true);
-    await app.find('#guardian-url').setValue('https://archive.exemple.com/upload');
-    await click('Sauver & redémarrer');
-    expect(posted('/config.json').at(-1)?.body).toEqual({ guardian_enabled: true, guardian_url: 'https://archive.exemple.com/upload', guardian_token: '', guardian_action: 0 });
-    state.restarting = null;
+  it('Guardian Mode : montre, sans rien enregistrer (le firmware ne lit pas encore ses reglages)', async () => {
+    const before = posted('/config.json').length;
+    expect(app.text()).toContain('Pas encore pris en compte par le firmware');
+    expect(app.find<HTMLInputElement>('input[role=switch]').element.disabled).toBe(true);
+    expect(posted('/config.json')).toHaveLength(before);
   });
   it('bus Micronova et journal : relus en direct', async () => {
     await go('system/bus');

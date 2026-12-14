@@ -1,7 +1,7 @@
 // L'etat partage de l'interface : le statut du module (relu toutes les 5 s, comme l'ancienne page), sa
 // configuration, et l'ecran d'attente d'un redemarrage. Les ecrans lisent ici et agissent par la couche api.
 import { reactive } from 'vue';
-import api from './api/index';
+import api, { CONNECTION_LOST } from './api/index';
 import type { Config, ConfigUpdate, Status } from './api/types';
 import { toast } from '#isno-ui/toast';
 import { t, type Message } from './i18n/index';
@@ -26,7 +26,7 @@ export const state = reactive<AppState>({ status: null, statusOkAt: null, offlin
 export { toast };
 
 /* La raison d'un echec de la couche HTTP (code HTTP, ou erreur reseau), pour un message. */
-export const failureText = (e: unknown): string => (typeof e === 'number' ? (e ? `HTTP ${e}` : t('Erreur réseau')) : e instanceof Error ? e.message : String(e));
+export const failureText = (e: unknown): string => (typeof e === 'number' ? (e === CONNECTION_LOST ? t('Erreur réseau') : `HTTP ${e}`) : e instanceof Error ? e.message : String(e));
 
 let failures = 0, refreshing = false;
 export async function refresh(): Promise<void> {

@@ -13,5 +13,5 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["vite.config.ts", "src/storage-keys.ts"]
+  "include": ["vite.config.ts", "src/storage-keys.ts", "shared/src/kinds.ts"]
 }

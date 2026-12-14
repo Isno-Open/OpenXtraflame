@@ -9,12 +9,15 @@ import { describe, expect, it } from 'vitest';
 import { FRAME_DIR, OTA_STATE } from '../src/domain';
 import { FIRMWARE_TEXTS } from '../src/i18n/dict';
 import type { ConfigUpdate, PelletConfig } from '../src/api/types';
+import { FIELD_BYTES } from '../src/limits';
+import { POWER_LEVELS } from '../src/pellet';
 import { fakeBox, status } from './fakebox';
 
 const main = new URL('../../firmware/main/', import.meta.url);
 const read = (file: string): string => readFileSync(new URL(file, main), 'utf8');
 const otaH = read('ota.h'), micronovaH = read('micronova.h'), micronovaC = read('micronova.c'), webUi = read('web_ui.c');
-const firmwareC = ['micronova.c', 'mqtt_bridge.c', 'web_ui.c'].map(read).join('\n');
+const configH = read('config_nvs.h');
+const firmwareC = ['micronova.c', 'mqtt_bridge.c', 'web_ui.c', 'ota.c'].map(read).join('\n');
 /* Le nom C d'une cle camelCase : rxRead -> RX_READ. */
 const upper = (key: string): string => key.replace(/[A-Z]/g, c => `_${c}`).toUpperCase();
 const define = (src: string, name: string): number | null => {
@@ -78,22 +81,21 @@ describe('routes et champs', () => {
   const UPDATE_KEYS = {
     wifi_ssid: true, wifi_pwd: true, mqtt_host: true, mqtt_port: true, mqtt_user: true, mqtt_pwd: true, mqtt_prefix: true, mqtt_tls: true,
     stove_name: true, ha_discovery: true, publish_interval_ms: true, cloud_enabled: true, tc2_username: true, tc2_password: true, pellet: true,
-    guardian_enabled: false, guardian_url: false, guardian_token: false, guardian_action: false,
-  } as const satisfies Record<keyof ConfigUpdate, boolean>;
+  } as const satisfies Record<keyof ConfigUpdate, true>;
   const PELLET_KEYS = {
     tank_capacity_kg: true, sack_size_kg: true, price_per_sack: true, winter_days: true,
     stove_nominal_kw: true, stove_min_kw: true, stove_efficiency: true, pellet_calorific: true,
   } as const satisfies Record<keyof NonNullable<ConfigUpdate['pellet']>, true>;
   const post = webUi.slice(webUi.indexOf('static esp_err_t handle_config_post'), webUi.indexOf('static esp_err_t handle_reboot'));
   it('chaque champ envoye est lu par handle_config_post', () => {
-    for (const [key, read] of Object.entries(UPDATE_KEYS)) if (read) expect(post.includes(`"${key}"`), key).toBe(true);
+    for (const key of Object.keys(UPDATE_KEYS)) expect(post.includes(`"${key}"`), key).toBe(true);
     for (const key of Object.keys(PELLET_KEYS)) expect(post.includes(`"${key}"`), key).toBe(true);
   });
-  /* Le Guardian Mode (carte d'origine, EXPERIMENTAL) : l'ancienne page envoyait deja ces champs, et le firmware ne
-     les lit pas. La page garde la meme carte ; cet essai echouera le jour ou le firmware les lira, pour que la liste
-     ci-dessus soit alors corrigee. */
-  it('les champs du Guardian Mode ne sont pas encore lus par le firmware', () => {
-    for (const [key, read] of Object.entries(UPDATE_KEYS)) if (!read) expect(post.includes(`"${key}"`), key).toBe(false);
+  /* Le Guardian Mode (carte d'origine, EXPERIMENTAL) : le firmware ne lit aucun de ses reglages, la page montre donc
+     la carte sans enregistrement (DeviceSection.vue). Cet essai echouera le jour ou le firmware les lira, pour
+     rebrancher l'enregistrement. */
+  it('le firmware ne lit pas encore les reglages du Guardian Mode', () => {
+    expect(post.includes('"guardian_')).toBe(false);
   });
   it('la consommation par niveau n\'est jamais envoyee : le firmware la calcule', () => {
     const computed: (keyof PelletConfig)[] = ['consumption_p1', 'consumption_p2', 'consumption_p3', 'consumption_p4', 'consumption_p5'];
@@ -101,3 +103,18 @@ describe('routes et champs', () => {
   });
 });
 
+
+describe('tailles et niveaux', () => {
+  it('la place de chaque champ texte (limits.ts) est celle de app_config_t (config_nvs.h)', () => {
+    /* Les cles de FIELD_BYTES sont les noms des champs C. */
+    for (const [field, bytes] of Object.entries(FIELD_BYTES)) {
+      const declared = configH.match(new RegExp(`\\bchar\\s+${field}\\[(\\d+)\\]`))?.[1];
+      expect(declared, field).toBeDefined();
+      expect(Number(declared), field).toBe(bytes);
+    }
+  });
+  it('les niveaux de puissance P1-P5 sont MN_POWER_MIN..MN_POWER_MAX', () => {
+    const min = define(micronovaH, 'MN_POWER_MIN'), max = define(micronovaH, 'MN_POWER_MAX');
+    expect([...POWER_LEVELS]).toEqual(Array.from({ length: (max ?? 0) - (min ?? 0) + 1 }, (_, i) => (min ?? 0) + i));
+  });
+});

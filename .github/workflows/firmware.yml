@@ -54,6 +54,18 @@ jobs:
       # avec deux definitions du meme composant.
       - name: Aucune copie d'isno-ui dans ui/src
         run: python3 tools/isno_ui_paths.py --check
+      # Temoins : chaque controle doit refuser ce qu'il interdit. Un controle qui ne sait plus echouer passe au vert
+      # sans rien regarder ; ces etapes echouent alors.
+      - name: Temoin, une boite du navigateur est refusee
+        run: |
+          echo "confirm('temoin');" > ui/src/temoin.ts
+          if python3 tools/check_web_dialogs.py; then echo "::error::check_web_dialogs.py accepte confirm()"; exit 1; fi
+          rm ui/src/temoin.ts
+      - name: Temoin, une copie d'un composant d'isno-ui est refusee
+        run: |
+          cp ui/shared/src/components/OpCard.vue ui/src/OpCard.vue
+          if python3 tools/isno_ui_paths.py --check; then echo "::error::isno_ui_paths.py accepte une copie d'OpCard.vue"; exit 1; fi
+          rm ui/src/OpCard.vue
 
   interface:
     name: Interface web

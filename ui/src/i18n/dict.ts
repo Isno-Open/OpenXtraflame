@@ -37,9 +37,6 @@ export const DICT = {
   'Annuler': ['Annulla', 'Cancel'],
   'Appareil': ['Dispositivo', 'Device'],
   'Application + reboot dans quelques secondes': ['Applicazione + riavvio tra qualche secondo', 'Applying + reboot in a few seconds'],
-  'Archive + auto-appliquer': ['Archivia + applica automaticamente', 'Archive + auto-apply'],
-  'Archive + notifier (=manuel apply)': ['Archivia + notifica (applicazione manuale)', 'Archive + notify (manual apply)'],
-  'Archive seulement (=jamais appliquer)': ['Solo archivio (mai applicare)', 'Archive only (never apply)'],
   'Article complet + guide reverse engineering': ['Articolo completo + guida al reverse engineering', 'Full article + reverse engineering guide'],
   'Aspirateur défectueux': ['Aspiratore guasto', 'Exhaust fan faulty'],
   'Aspiration nettoyage brasero': ['Aspirazione pulizia braciere', 'Exhaust fan speed, brazier cleaning'],
@@ -76,7 +73,6 @@ export const DICT = {
   'Commande refusée : poêle en alarme, extinction en cours ou état inconnu.': ['Comando rifiutato: stufa in allarme, spegnimento in corso o stato sconosciuto.', 'Command refused: stove in alarm, shutting down or unknown state.'],
   'Commande vis sans fin': ['Comando coclea', 'Auger control'],
   'Commande « {0} » envoyée': ['Comando « {0} » inviato', 'Command “{0}” sent'],
-  'Comportement': ['Comportamento', 'Behaviour'],
   'Compteurs maintenance': ['Contatori manutenzione', 'Maintenance counters'],
   'Configuration': ['Configurazione', 'Configuration'],
   'Configuration non lue': ['Configurazione non letta', 'Configuration not read'],
@@ -176,7 +172,6 @@ export const DICT = {
   'Licence & crédits': ['Licenza e crediti', 'License & credits'],
   'Logs firmware (=UART miniterm)': ['Log firmware (UART miniterm)', 'Firmware logs (UART miniterm)'],
   'Maintenance': ['Manutenzione', 'Maintenance'],
-  'max {0} caractères': ['max {0} caratteri', 'max {0} characters'],
   'Mise à jour firmware': ['Aggiornamento firmware', 'Firmware update'],
   'MIT License. Reverse engineering communautaire, non affilié à Extraflame ou La Nordica.': ['Licenza MIT. Reverse engineering della comunità, non affiliato a Extraflame o La Nordica.', 'MIT License. Community reverse engineering, not affiliated with Extraflame or La Nordica.'],
   'Modifier': ['Modifica', 'Edit'],
@@ -287,7 +282,6 @@ export const DICT = {
   'Test...': ['Prova...', 'Testing...'],
   'Tester la connexion': ['Prova la connessione', 'Test connection'],
   'Timeout : pas de progression après 90 s. Vérifie l\'URL et la connectivité.': ['Timeout: nessun avanzamento dopo 90 s. Controlla l\'URL e la connessione.', 'Timeout: no progress after 90 s. Check the URL and connectivity.'],
-  'Token API (optionnel)': ['Token API (facoltativo)', 'API token (optional)'],
   'Topic prefix': ['Prefisso topic', 'Topic prefix'],
   'Total consommé': ['Totale consumato', 'Total burned'],
   'Trames RX (=reçues du poêle) et TX (=notre réponse) en direct. Mise à jour toutes les secondes. Si rien ne défile après 30 s de branchement, vérifie le câblage UART.': ['Frame RX (ricevute dalla stufa) e TX (nostra risposta) in diretta, aggiornate ogni secondo. Se dopo 30 s dal collegamento non scorre nulla, controlla il cablaggio UART.', 'RX frames (received from the stove) and TX frames (our reply), live, updated every second. If nothing scrolls 30 s after plugging in, check the UART wiring.'],
@@ -296,7 +290,6 @@ export const DICT = {
   'Téléchargement du firmware...': ['Download del firmware...', 'Downloading firmware...'],
   'Upload rejeté : {0}': ['Upload rifiutato: {0}', 'Upload rejected: {0}'],
   'Uploader firmware .bin': ['Carica firmware .bin', 'Upload firmware .bin'],
-  'URL serveur archive': ['URL server di archivio', 'Archive server URL'],
   'Utilisateur': ['Utente', 'User'],
   'Utilisateur (=souvent le user HA)': ['Utente (spesso l\'utente HA)', 'User (often the HA user)'],
   'Utilisateur défini (laisser vide pour ne pas changer)': ['Utente impostato (lascia vuoto per non cambiarlo)', 'User set (leave empty to keep it)'],
@@ -348,12 +341,15 @@ export const DICT = {
   'Éteindre': ['Spegni', 'Turn off'],
   '•••••••• (défini, laisser vide pour ne pas changer)': ['•••••••• (impostata, lascia vuoto per non cambiarla)', '•••••••• (set, leave empty to keep it)'],
   '€ estimé au prix actuel': ['€ stimato al prezzo attuale', '€ estimated at current price'],
+  'max {0} octets': ['max {0} byte', 'max {0} bytes'],
+  'Trop long : {0}': ['Troppo lungo: {0}', 'Too long: {0}'],
+  'Pas encore pris en compte par le firmware : rien ne s\'enregistre ici pour l\'instant.': ['Non ancora gestito dal firmware: per ora qui non si salva nulla.', 'Not handled by the firmware yet: nothing is saved here for now.'],
 } as const satisfies Record<string, Translation>;
 
 export type Message = keyof typeof DICT;
 
 /* Les textes que le FIRMWARE compose en francais (micronova.c : libelles d'etat et jours du chrono ; mqtt_bridge.c et
-   web_ui.c : messages du test et de la detection MQTT). La page ne les choisit pas : firmwareText() les traduit s'ils
+   web_ui.c : messages du test et de la detection MQTT ; ota.c : raison d'un echec de mise a jour). La page ne les choisit pas : firmwareText() les traduit s'ils
    sont connus. test/firmware-contract.test.ts verifie que chacun existe encore dans les sources du firmware. */
 export const FIRMWARE_TEXTS: Readonly<Record<string, Translation>> = {
   'Off': ['Spenta', 'Off'],
@@ -383,6 +379,7 @@ export const FIRMWARE_TEXTS: Readonly<Record<string, Translation>> = {
   'Erreur inconnue': ['Errore sconosciuto', 'Unknown error'],
   'Pas de réponse du broker': ['Nessuna risposta dal broker', 'No answer from the broker'],
   'Aucun broker MQTT trouvé sur le LAN (=mDNS timeout)': ['Nessun broker MQTT trovato in rete (timeout mDNS)', 'No MQTT broker found on the LAN (mDNS timeout)'],
+  'téléchargement incomplet': ['download incompleto', 'incomplete download'],
 };
 
 /* Les textes des composants d'isno-ui (accessibilite, champ fichier...), dans les langues traduites. */

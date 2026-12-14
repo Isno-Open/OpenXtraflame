@@ -5,8 +5,8 @@
 #
 #   tools/build_ui.sh
 #
-# Prend npm s'il est installe (Node 22.12 ou plus recent), sinon Docker avec l'image figee ci-dessous : rien a
-# installer sur le poste. Les versions des paquets sont figees par ui/package-lock.json (npm ci).
+# Prend npm s'il est installe (Node 22.22.2 ou plus recent ; la CI prend la meme version que l'image ci-dessous),
+# sinon Docker avec l'image figee ci-dessous : rien a installer sur le poste. Les versions des paquets sont figees par ui/package-lock.json (npm ci).
 set -e
 NODE_IMAGE=node:26.15.0-alpine
 cd "$(dirname "$0")/.."

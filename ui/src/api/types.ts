@@ -97,10 +97,6 @@ export interface ConfigUpdate {
   tc2_username?: string;
   tc2_password?: string;
   pellet?: Partial<Omit<PelletConfig, 'consumption_p1' | 'consumption_p2' | 'consumption_p3' | 'consumption_p4' | 'consumption_p5'>>;
-  guardian_enabled?: boolean;
-  guardian_url?: string;
-  guardian_token?: string;
-  guardian_action?: GuardianAction;
 }
 
 /* GET /ap.json */

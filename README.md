@@ -190,10 +190,13 @@ Voir :
 ## Build
 
 ```bash
-# Les deux cibles, dans le conteneur ESP-IDF du projet (version : Dockerfile.esp-idf)
+# Toutes les cartes de boards/, interface web comprise, dans le conteneur ESP-IDF du projet
+# (version : Dockerfile.esp-idf)
 bash scripts/release.sh
 
-# Ou une seule carte, à la main :
+# Ou une seule carte, à la main : l'interface web (ui/) d'abord, le firmware l'embarque
+git submodule update --init ui/shared
+tools/build_ui.sh
 docker compose build
 docker compose run --rm esp-idf idf.py -B build-blacklabel -DBOARD=blacklabel build
 docker compose run --rm esp-idf idf.py -B build-external -DBOARD=external build

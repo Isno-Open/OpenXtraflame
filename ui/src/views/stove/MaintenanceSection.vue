@@ -24,7 +24,7 @@ import MetricGrid from '../../components/domain/MetricGrid.vue';
 const RELOAD_AFTER_WRITE_MS = 3000;   // l'ecriture passe par la file du bus : relue au cycle suivant
 const stove = ref<StoveStatus | null>(null);
 const params = ref<TechParam[]>([]);
-const alarms = ref<AlarmEvent[]>([]);
+const alarms = ref<AlarmEvent[] | null>(null);   // null : pas encore lu (ou lecture en echec)
 const loadError = ref('');
 const resetResult = ref('');
 const snapshotResult = ref('');
@@ -116,7 +116,7 @@ const alarmColumns = computed<Column[]>(() => [
 ]);
 const SECONDS_PER_MINUTE = 60;
 const when = (ts: number): string => (ts ? new Date(ts * 1000).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '-');
-const alarmRows = computed(() => alarms.value.slice().reverse().map(e => {
+const alarmRows = computed(() => (alarms.value ?? []).slice().reverse().map(e => {
   const label = alarmLabel(e);
   return {
     start: when(e.ts_start), end: when(e.ts_end),
@@ -186,7 +186,8 @@ const alarmRows = computed(() => alarms.value.slice().reverse().map(e => {
     </OpCard>
 
     <OpCard :title="t('Historique alarmes')" :sub="t('20 dernières alarmes avec durée. Persisté en NVS.')">
-      <OpTable :columns="alarmColumns" :rows="alarmRows" :empty="t('Aucune alarme historisée')" />
+      <OpStatline v-if="!alarms" :tone="loadError ? TONE.danger : TONE.neutral">{{ loadError ? t('Erreur chargement : {0}', loadError) : t('Chargement...') }}</OpStatline>
+      <OpTable v-else :columns="alarmColumns" :rows="alarmRows" :empty="t('Aucune alarme historisée')" />
     </OpCard>
 
     <OpCard :title="t('Recovery')" :sub="t('Rollback vers version firmware précédente (=slot OTA inactif). À utiliser si le firmware actuel pose problème.')">
