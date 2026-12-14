@@ -99,9 +99,23 @@ d'autres.
 
 La page d'installation par le navigateur, [www.isno.fr/installer](https://www.isno.fr/installer#openxtraflame),
 **ne propose pas cette carte** : elle sert les images `blacklabel` et `external`. Et l'image
-`external` ne convient pas : elle vise un autre brochage, avec les lignes inversées. Il faut
-donc construire l'image soi-même, dans le conteneur ESP-IDF du projet (voir
-[BUILDING.md](BUILDING.md)) :
+`external` ne convient pas : elle vise un autre brochage, avec les lignes inversées.
+
+Depuis v0.1.0-rc7, chaque [version publiée](https://github.com/Isno-Open/OpenXtraflame/releases)
+contient les images de cette carte :
+
+- `openxtraflame-external-opto-full.bin` : l'image complète (chargeur d'amorçage, table des
+  partitions, application), à écrire à l'adresse `0x0` par le câble USB, pour la première
+  installation ;
+- `openxtraflame-external-opto-ota.bin` : l'application seule, pour l'onglet OTA.
+
+```bash
+pip install esptool
+esptool.py --chip esp32 -p /dev/ttyUSB0 write_flash 0x0 openxtraflame-external-opto-full.bin
+```
+
+Vous pouvez aussi construire l'image vous-même, dans le conteneur ESP-IDF du projet (voir
+[BUILDING.md](BUILDING.md)), depuis la racine du dépôt :
 
 ```bash
 docker compose build
@@ -109,19 +123,24 @@ docker compose run --rm esp-idf idf.py -B build-external-opto -DBOARD=external-o
 docker compose run --rm esp-idf idf.py -B build-external-opto -p /dev/ttyUSB0 flash monitor
 ```
 
-Adaptez `/dev/ttyUSB0` à votre port série (il est aussi déclaré dans `docker-compose.yml`).
-`Ctrl+]` quitte le moniteur.
+Le conteneur travaille dans `firmware/` : l'image construite est
+`firmware/build-external-opto/openextraflame.bin`. Adaptez `/dev/ttyUSB0` à votre port série
+(il est aussi déclaré dans `docker-compose.yml`). `Ctrl+]` quitte le moniteur.
 
 Au premier démarrage, le module ouvre un point d'accès Wi-Fi `OpenXtraflame_...` : la page du
 module est sur `http://192.168.4.1/`, pour régler le Wi-Fi puis MQTT (voir le [README](../README.md)).
 
 > [!CAUTION]
-> **Mises à jour par l'onglet OTA** : cette carte se présente au firmware comme une cible
-> `external`. Le bouton de mise à jour depuis GitHub propose donc l'image
-> `openextraflame-external.bin` des versions publiées, construite pour l'autre brochage. Ne
-> l'installez pas : le module ne parlerait plus au poêle. Construisez la nouvelle version
-> comme ci-dessus et envoyez `build-external-opto/openextraflame.bin` par l'envoi de fichier de
-> l'onglet OTA.
+> **Première mise à jour par l'onglet OTA : par le fichier, pas par GitHub.** Un module qui
+> tourne sur un firmware publié jusqu'à v0.1.0-rc6, ou construit avant la PR #16, se présente
+> encore comme une carte `external`. « Vérifier version disponible » lui propose alors
+> l'image `external`, construite pour l'autre brochage. Ne l'installez pas : le module ne
+> parlerait plus au poêle. Téléchargez `openxtraflame-external-opto-ota.bin` (ou votre image
+> construite) et envoyez-la par « Uploader firmware .bin ».
+>
+> Une fois sur v0.1.0-rc7 ou plus récent, le module s'annonce `external-opto` et l'onglet OTA
+> ne lui propose plus que `openxtraflame-external-opto-ota.bin` : la mise à jour depuis GitHub
+> redevient sûre.
 
 ## Premiers essais
 
