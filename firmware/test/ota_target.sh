@@ -86,7 +86,10 @@ fi
 need "$main/web/script.js" "otaAsset = c.ota_asset || null;" "la page ne prend plus le nom de l'image donné par le firmware"
 need "$main/web/script.js" "const url = otaAssetUrl(j.assets, want);" "la vérification ne passe plus par otaAssetUrl"
 need "$main/web/script.js" "\$('ota-url').value = url || '';" "une image absente laisse une adresse proposée"
-if grep -nE "openextraflame-|openxtraflame-|[Tt]arget[^;]*'\.bin'" "$main/web/script.js"; then
+# Les commentaires ne fabriquent rien : seules les lignes de code comptent (un commentaire
+# qui cite le nom mDNS openxtraflame-xxxx faisait échouer le contrôle).
+if grep -nE "openextraflame-|openxtraflame-|[Tt]arget[^;]*'\.bin'" "$main/web/script.js" \
+     | grep -vE '^[0-9]+:[[:space:]]*(/\*|\*|//)'; then
     ko "script.js fabrique un nom d'image au lieu de recevoir celui de la carte"
 fi
 rel="$root/scripts/release.sh"
