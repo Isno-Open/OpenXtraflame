@@ -24,6 +24,7 @@
 #include "mqtt_bridge.h"
 #include "cloud_bridge.h"
 #include "micronova.h"
+#include "bus_scan.h"
 #include "ota.h"
 #include "log_ring.h"
 #include "alarm_history.h"
@@ -946,6 +947,49 @@ static esp_err_t handle_debug_uart_scan(httpd_req_t *req)
     return ESP_OK;
 }
 
+/* GET /api/eeprom/scan et GET /api/ram/scan : balayage en LECTURE SEULE de
+ * 0x00..0xFF (bus_scan.h). L'espace vient de la table des routes (user_ctx).
+ * La réponse part d'une tâche à part (requête asynchrone d'ESP-IDF) : le
+ * balayage dure de l'ordre de 90 s et le serveur doit rester disponible.
+ * Un seul balayage à la fois : 409 pour le second. */
+static void bus_scan_worker(void *arg)
+{
+    httpd_req_t *req = arg;
+    const bus_scan_space_t space = (bus_scan_space_t)(uintptr_t)req->user_ctx;
+    char *out = mn_bus_scan(space);
+    if (out) {
+        httpd_resp_set_type(req, "application/json");
+        SET_NO_CACHE(req);
+        httpd_resp_send(req, out, strlen(out));
+        free(out);
+    } else {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "scan failed");
+    }
+    httpd_req_async_handler_complete(req);
+    bus_scan_release();
+    vTaskDelete(NULL);
+}
+
+static esp_err_t handle_bus_scan(httpd_req_t *req)
+{
+    if (!bus_scan_claim()) {
+        httpd_resp_set_status(req, "409 Conflict");
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, "{\"error\":\"scan already running\"}");
+    }
+    httpd_req_t *copy = NULL;
+    if (httpd_req_async_handler_begin(req, &copy) != ESP_OK) {
+        bus_scan_release();
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "async");
+    }
+    if (xTaskCreate(bus_scan_worker, "bus_scan", 4096, copy, 3, NULL) != pdPASS) {
+        httpd_resp_send_err(copy, HTTPD_500_INTERNAL_SERVER_ERROR, "task");
+        httpd_req_async_handler_complete(copy);
+        bus_scan_release();
+    }
+    return ESP_OK;
+}
+
 /* POST /debug/uart-sniffer?ms=5000 - pause master task, capture raw UART bytes,
  * emit one probe ping halfway, return hex dump. */
 static esp_err_t handle_debug_uart_sniffer(httpd_req_t *req)
@@ -1248,6 +1292,10 @@ esp_err_t web_ui_start(app_config_t *cfg)
         { .uri = "/api/maint/reset_service",  .method = HTTP_POST, .handler = handle_maint_reset_service, },
         { .uri = "/api/maint/reset_cleaning", .method = HTTP_POST, .handler = handle_maint_reset_cleaning, },
         { .uri = "/api/eeprom/snapshot",  .method = HTTP_GET,  .handler = handle_eeprom_snapshot, },
+        { .uri = "/api/eeprom/scan",      .method = HTTP_GET,  .handler = handle_bus_scan,
+          .user_ctx = (void *)(uintptr_t)BUS_SCAN_EEPROM, },
+        { .uri = "/api/ram/scan",         .method = HTTP_GET,  .handler = handle_bus_scan,
+          .user_ctx = (void *)(uintptr_t)BUS_SCAN_RAM, },
         { .uri = "/api/params/tech",      .method = HTTP_GET,  .handler = handle_params_tech, },
         { .uri = "/api/params/tech/write", .method = HTTP_POST, .handler = handle_params_write, },
         { .uri = "/api/params/tech/snapshot", .method = HTTP_POST, .handler = handle_params_snapshot, },
