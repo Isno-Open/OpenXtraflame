@@ -118,3 +118,31 @@ describe('tailles et niveaux', () => {
     expect([...POWER_LEVELS]).toEqual(Array.from({ length: (max ?? 0) - (min ?? 0) + 1 }, (_, i) => (min ?? 0) + i));
   });
 });
+
+/* La table routes[] de web_ui.c est la seule declaration des routes : max_uri_handlers est sa taille, et ESP-IDF
+   abandonne en silence (un « not registered » au journal) toute route au-dela, ou un doublon uri + methode. Ces
+   essais prouvent, sans carte, qu'aucune route de l'interface ne se perd. */
+describe('table des routes', () => {
+  const start = webUi.indexOf('static const httpd_uri_t routes[] = {');
+  const body = webUi.slice(start, webUi.indexOf('};', start));
+  const entries = [...body.matchAll(/\.uri = "([^"]+)",\s*\.method = HTTP_(GET|POST)/g)].map(m => `${m[2]} ${m[1]}`);
+  it('chaque entree de la table se lit', () => {
+    expect(start).toBeGreaterThan(0);
+    expect((body.match(/\.uri\s*=/g) ?? []).length).toBe(entries.length);
+  });
+  it('aucun doublon uri + methode (le second ne serait pas enregistre)', () => {
+    expect(entries.filter((e, i) => entries.indexOf(e) !== i)).toEqual([]);
+  });
+  it('la capacite du serveur est la taille de la table, et tout passe par elle', () => {
+    expect(webUi).toContain('const size_t route_count = sizeof(routes) / sizeof(routes[0]);');
+    expect(webUi).toMatch(/hd\.max_uri_handlers\s*=\s*route_count;/);
+    expect((webUi.match(/httpd_register_uri_handler\(/g) ?? []).length).toBe(1);
+    expect(webUi).toContain('httpd_register_uri_handler(server, &routes[i]);');
+  });
+  it('chaque fichier embarque de l\'interface a sa route GET dans la table', () => {
+    const cmake = read('CMakeLists.txt');
+    const embedded = [...cmake.matchAll(/\$\{WEB_GZ_DIR\}\/([^"]+)\.gz/g)].map(m => m[1] ?? '');
+    expect(embedded.length).toBeGreaterThanOrEqual(3);
+    for (const file of embedded) expect(entries, file).toContain(`GET /${file === 'index.html' ? '' : file}`);
+  });
+});
