@@ -31,6 +31,7 @@ Firmware pour un ESP32 spare connecté en parallèle au bus série du poêle. Le
 - Câblage : bus série poêle (=connecteur TA côté main board)
 - Approche similaire à philibertc/micronova_controller
 - Cloud non disponible (=nécessite matricola + secure_code du module d'origine)
+- **Montage validé sur un vrai poêle** (ESP32 et interface à optocoupleurs, Terry Plus) : [docs/MONTAGE-ESP32-OPTO.md](docs/MONTAGE-ESP32-OPTO.md)
 
 ### Target B : "Black Label Replacement" (=avancé)
 
@@ -183,6 +184,7 @@ Voir :
 - [docs/POELES.md](docs/POELES.md) - **registres par modèle de poêle** : les registres communs, puis ceux de chaque type avec ses modèles (Teodora, Amika, Giusy, Klaudia...)
 - [docs/MODELES.md](docs/MODELES.md) - les 239 codes de modèle Extraflame et le type de poêle de chacun
 - [docs/STOVE-TYPES.md](docs/STOVE-TYPES.md) - les 12 types de poêle et leur détection
+- [docs/MONTAGE-ESP32-OPTO.md](docs/MONTAGE-ESP32-OPTO.md) : monter OpenXtraflame sur un ESP32 branché au poêle par une interface à optocoupleurs (montage DIY)
 - [analysis/firmware-cartography.md](analysis/firmware-cartography.md) - dump analysis
 
 ## Build
