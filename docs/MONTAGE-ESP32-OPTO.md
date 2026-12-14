@@ -97,9 +97,11 @@ d'autres.
 
 ## Installer le firmware
 
-La page d'installation par le navigateur, [www.isno.fr/installer](https://www.isno.fr/installer#openxtraflame),
-**ne propose pas cette carte** : elle sert les images `blacklabel` et `external`. Et l'image
-`external` ne convient pas : elle vise un autre brochage, avec les lignes inversées.
+Depuis v0.1.0-rc7, la page d'installation par le navigateur,
+[www.isno.fr/installer](https://www.isno.fr/installer#openxtraflame), propose cette carte, marquée
+« à l'étude » : choisissez **ESP32 (external-opto, TX 17 / RX 16)**, et surtout pas `external`, dont
+l'image vise un autre brochage, avec les lignes inversées. La page lit le nom de la carte dans sa
+déclaration, `boards/external-opto.json`.
 
 Depuis v0.1.0-rc7, chaque [version publiée](https://github.com/Isno-Open/OpenXtraflame/releases)
 contient les images de cette carte :
