@@ -1,0 +1,35 @@
+{
+  "_comment": [
+    "M5Stack ATOM Lite (ESP32-PICO-D4, 4 Mo) enfiche sur l'adaptateur poele ISNO Link",
+    "(OpenHardware, boards/micronova-opto-adapter, rev. B, connecteur J4",
+    "« ATOM-TX-RX-5V-GND » : broche 1 TX, 2 RX, 3 5V, 4 GND). Rangee de 4 de l'ATOM Lite",
+    "d'apres le brochage officiel M5Stack (docs.m5stack.com, C008_PinMap_01.jpg) :",
+    "G21, G25, 5V, GND. Donc TX = G21, RX = G25, releve le 2026-12-14.",
+    "Bus Micronova a un fil, 1200 8N2. Lignes NON inversees cote ESP32 : TX bas allume",
+    "l'opto U1 qui tire DATA bas ; DATA basse fait passer RX bas.",
+    "RX est tire a 3,3 V sur la carte (R2 10 kOhm vers VDD1) : le tirage interne que",
+    "micronova.c pose aussi ne change rien.",
+    "Echo : masque PAR LE MATERIEL (interrupteur MASQUE sur ON), RX coupe pendant TX et",
+    "~1,4 ms apres. Aucune broche de blocage a piloter : rx_enable_pin -1. La lecture de",
+    "micronova.c n'attend pas d'echo, elle ne retire que deux octets qui en ont la forme :",
+    "elle marche MASQUE sur ON comme sur OFF.",
+    "bus_enable_pin -1 : la broche 22 de la carte d'origine n'a pas de sens ici.",
+    "LED d'etat : l'ATOM Lite n'a qu'une SK6812 (G27), que le firmware ne sait pas piloter",
+    "(une LED simple seulement) : -1, sinon G27 recevrait des niveaux qui la deregleraient.",
+    "Bouton : G39 (le seul de l'ATOM Lite), declare pour memoire, le firmware ne lit pas",
+    "de bouton. Ne pas confondre avec l'AtomS3 Lite, ou G39 est TX.",
+    "status experimental : l'ISNO Link n'est encore valide sur aucun poele."
+  ],
+  "id": "isno-link-atom-lite",
+  "name": "isno-link-atom-lite",
+  "label": "ISNO Link + M5Stack ATOM Lite (TX 21 / RX 25)",
+  "status": "experimental",
+  "mcu": "esp32",
+  "uart": {
+    "num": 1, "tx": 21, "rx": 25, "baud": 1200, "data_bits": 8, "parity": "none", "stop_bits": 2,
+    "invert": false,
+    "rx_enable_pin": -1,
+    "bus_enable_pin": -1
+  },
+  "ui": { "button": 39, "button_active_low": true, "led": -1 }
+}
