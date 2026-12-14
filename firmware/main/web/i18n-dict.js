@@ -66,6 +66,7 @@ window.I18N_DICT = {
 /* Wi-Fi */
 'Statut Wi-Fi': ['Stato Wi-Fi', 'Wi-Fi status'],
 'Adresse IP': ['Indirizzo IP', 'IP address'],
+'Adresse locale': ['Indirizzo locale', 'Local address'],
 'Configuration Wi-Fi': ['Configurazione Wi-Fi', 'Wi-Fi configuration'],
 'Réseau détecté': ['Rete rilevata', 'Detected network'],
 '(=max 63 caractères)': ['(max 63 caratteri)', '(max 63 characters)'],

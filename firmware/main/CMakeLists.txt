@@ -23,6 +23,7 @@ idf_component_register(
         "main.c"
         "config_nvs.c"
         "wifi_bridge.c"
+        "mdns_name.c"
         "mqtt_bridge.c"
         "cloud_bridge.c"
         "cloud_rest.c"

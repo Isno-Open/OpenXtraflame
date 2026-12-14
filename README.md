@@ -100,6 +100,7 @@ Voir [docs/MAINTENANCE.md](docs/MAINTENANCE.md) pour la documentation détaillé
 
 **Local (=les 2 targets)** :
 - ✅ Wi-Fi provisioning via SoftAP + web UI Vue-like
+- ✅ mDNS : une fois le Wi-Fi rejoint, la page répond sur `http://openxtraflame-xxxx.local/` (xxxx = 2 derniers octets de la MAC du point d'accès, le même suffixe que le launcher ISNO `isno-xxxx` et OpenProfalux `openprofalux-xxxx`), service `_http._tcp` annoncé
 - ✅ MQTT bridge vers HA (=state + commandes)
 - ✅ HA Discovery : température, puissance, consigne, chrono, alarmes, compteurs
 - ✅ Compteurs pellets (=kg total, coût lifetime, autonomie)
@@ -211,7 +212,8 @@ OpenXtraflame/
 │   └── main/
 │       ├── main.c               # orchestration tasks + safe boot detector
 │       ├── config_nvs.c/h       # config NVS + safe_mode flag
-│       ├── wifi_bridge.c/h      # STA + SoftAP + scan JSON
+│       ├── wifi_bridge.c/h      # STA + SoftAP + scan JSON + annonce mDNS
+│       ├── mdns_name.c/h        # nom mDNS openxtraflame-xxxx (pur, essayé sur PC)
 │       ├── mqtt_bridge.c/h      # publish state + discovery HA + cmd handler
 │       ├── cloud_bridge.c/h     # MQTT cloud Extraflame (=blacklabel only)
 │       ├── cloud_rest.c/h       # REST API appapi.extraflame.it (=fetch stove info)
