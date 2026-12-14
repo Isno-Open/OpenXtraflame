@@ -1418,6 +1418,25 @@ esp_err_t web_ui_start(app_config_t *cfg)
      * On Black Label hardware those combinations produced a silent LwIP RST
      * on the first browser GET with zero httpd_* log line, so we still keep
      * them at the default. Only the stack_size bump was necessary. */
+#ifndef TARGET_BLACKLABEL
+    /* Cartes externes : connexions mortes. Le serveur garde 7 sockets. Un
+     * navigateur en ouvre jusqu'à 6, et quand le téléphone passe d'un Wi-Fi
+     * à l'autre page ouverte, ses sockets restent ouverts côté module sans
+     * plus rien recevoir : toute nouvelle connexion attend alors plusieurs
+     * minutes (ping OK, page muette), puis tout repart seul. Relevé sur
+     * external-opto le 2026-12-14 : status.json muet 5 minutes pendant
+     * qu'une connexion déjà ouverte restait servie.
+     * - lru_purge_enable : socket plein, le moins récemment utilisé est
+     *   fermé pour accepter le nouveau ;
+     * - keep-alive TCP : un client disparu est détecté et fermé en ~25 s
+     *   (10 s sans trafic, puis 3 sondes à 5 s).
+     * Black Label inchangée (voir ci-dessus), faute d'essai sur ce module. */
+    hd.lru_purge_enable    = true;
+    hd.keep_alive_enable   = true;
+    hd.keep_alive_idle     = 10;
+    hd.keep_alive_interval = 5;
+    hd.keep_alive_count    = 3;
+#endif
     httpd_handle_t server = NULL;
     ESP_ERROR_CHECK(httpd_start(&server, &hd));
 
