@@ -57,6 +57,23 @@ describe('tableau de bord', () => {
   });
 });
 
+describe('tableau de bord, bornes', () => {
+  it('une puissance hors des bornes annoncees ne part pas', async () => {
+    box.stovePower = 0;
+    await go('about');
+    await go('dashboard');
+    await settle(5000);
+    const sends = app.findAll('button').filter(b => b.text().trim() === '✓');
+    expect(sends[1]?.attributes('disabled')).toBeDefined();
+    const before = box.calls.filter(c => c.path.startsWith('/api/stove/power/')).length;
+    await sends[1]!.trigger('click');
+    await settle();
+    expect(box.calls.filter(c => c.path.startsWith('/api/stove/power/'))).toHaveLength(before);
+    box.stovePower = null;
+    await settle(5000);
+  });
+});
+
 describe('poele', () => {
   it('consommation : la repartition par niveau vient de la configuration', async () => {
     await go('stove/conso');

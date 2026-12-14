@@ -65,13 +65,14 @@ export interface FakeBox {
   otaStates: OtaState[];         // les etats successifs que /ota/status rendra pendant un Pull
   stoveRefuses: boolean;         // les commandes du poele rendent 409
   pullRefused: boolean;          // /ota/pull rend 400 (« url required »)
+  stovePower: number | null;     // la puissance que /status.json rapporte, si l'essai l'impose
   hit: (method: string, path: string) => Call[];
   fetch: typeof fetch;
 }
 
 export function fakeBox(): FakeBox {
   const box: FakeBox = {
-    calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false, pullRefused: false,
+    calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false, pullRefused: false, stovePower: null,
     routes: [],
     hit: (method, path) => box.calls.filter(c => c.method === method && c.path === path),
     fetch: async (input, init) => {
@@ -92,7 +93,11 @@ export function fakeBox(): FakeBox {
   const ok = (): OkReply => ({ ok: true });
   const stove = (): number => (box.stoveRefuses ? 409 : 200);
   box.routes = [
-    { method: 'GET', path: '/status.json', reply: status },
+    { method: 'GET', path: '/status.json', reply: () => {
+      const s = status();
+      if (box.stovePower !== null) s.stove.power = box.stovePower;
+      return s;
+    } },
     { method: 'GET', path: '/config.json', reply: config },
     { method: 'POST', path: '/config.json', reply: ok },
     { method: 'POST', path: '/reboot', reply: ok },
