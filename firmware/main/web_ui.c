@@ -4,7 +4,7 @@
  * Endpoints:
  *  GET  /            -> index.html
  *  GET  /style.css   -> style.css
- *  GET  /script.js   -> script.js
+ *  GET  /app.js      -> app.js (interface Vue, ui/)
  *  GET  /ap.json     -> Wi-Fi scan results
  *  GET  /status.json -> Wi-Fi + MQTT + stove status
  *  GET  /config.json -> current config
@@ -14,6 +14,7 @@
  *  POST /factory     -> factory reset NVS
  */
 
+#include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #include <time.h>
@@ -38,64 +39,55 @@
 #include "esp_wifi.h"
 #include "cJSON.h"
 
-extern const char index_html_start[]  asm("_binary_index_html_start");
-extern const char index_html_end[]    asm("_binary_index_html_end");
-extern const char style_css_start[]   asm("_binary_style_css_start");
-extern const char style_css_end[]     asm("_binary_style_css_end");
-extern const char script_js_start[]   asm("_binary_script_js_start");
-extern const char script_js_end[]     asm("_binary_script_js_end");
-extern const char i18n_dict_js_start[] asm("_binary_i18n_dict_js_start");
-extern const char i18n_dict_js_end[]   asm("_binary_i18n_dict_js_end");
-extern const char i18n_js_start[]     asm("_binary_i18n_js_start");
-extern const char i18n_js_end[]       asm("_binary_i18n_js_end");
+/* Interface embarquee COMPRESSEE (gzip) : construite depuis ui/ (Vue + Vite, tools/build_ui.sh), compressee a la
+ * configuration par tools/gzip_web.py (EMBED_FILES du CMakeLists). Envoyee telle quelle, le navigateur decompresse. */
+extern const uint8_t index_html_start[] asm("_binary_index_html_gz_start");
+extern const uint8_t index_html_end[]   asm("_binary_index_html_gz_end");
+extern const uint8_t style_css_start[]  asm("_binary_style_css_gz_start");
+extern const uint8_t style_css_end[]    asm("_binary_style_css_gz_end");
+extern const uint8_t app_js_start[]     asm("_binary_app_js_gz_start");
+extern const uint8_t app_js_end[]       asm("_binary_app_js_gz_end");
 
 static const char *TAG = "WEB";
 static app_config_t *g_cfg = NULL;
 
-/* Force browsers to re-fetch on every load so an OTA that touches
- * index.html / style.css / script.js is picked up on next open. */
+/* Les reponses dynamiques (statut, debug...) ne se gardent jamais en cache. */
 #define SET_NO_CACHE(req) httpd_resp_set_hdr(req, "Cache-Control", "no-store, must-revalidate")
 
-/* EMBED_TXTFILES appends a NUL terminator to the blob (=documented behavior).
- * `end - start` therefore includes the NUL. Strip it before sending or strict
- * parsers (=some mobile browsers, some JS engines) reject the trailing U+0000
- * with a SyntaxError and refuse to execute the whole script. Beta3 was
- * shipping the NUL, which is what showed up as a stray 'NUL' at the end of
- * script.js in the user's browser console. */
+/* Un fichier de l'interface, en gzip. ETag = empreinte du firmware (app_elf_sha256) : tant qu'il ne change pas, la
+ * revalidation (no-cache) recoit un 304 sans corps au lieu de toute l'interface ; apres une OTA, l'empreinte change
+ * et la nouvelle interface arrive. EMBED_FILES n'ajoute pas de zero final : la taille est end - start. */
+static esp_err_t send_asset(httpd_req_t *req, const char *type, const uint8_t *start, const uint8_t *end)
+{
+    char etag[19], inm[24];
+    const uint8_t *h = esp_app_get_description()->app_elf_sha256;
+    etag[0] = '"';
+    for (int i = 0; i < 8; i++) snprintf(etag + 1 + 2 * i, 3, "%02x", h[i]);
+    etag[17] = '"'; etag[18] = 0;
+    httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+    httpd_resp_set_hdr(req, "ETag", etag);
+    if (httpd_req_get_hdr_value_str(req, "If-None-Match", inm, sizeof(inm)) == ESP_OK && !strcmp(inm, etag)) {
+        httpd_resp_set_status(req, "304 Not Modified");
+        return httpd_resp_send(req, NULL, 0);
+    }
+    httpd_resp_set_type(req, type);
+    httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+    return httpd_resp_send(req, (const char *)start, end - start);
+}
+
 static esp_err_t handle_index(httpd_req_t *req)
 {
-    httpd_resp_set_type(req, "text/html");
-    SET_NO_CACHE(req);
-    return httpd_resp_send(req, index_html_start, index_html_end - index_html_start - 1);
+    return send_asset(req, "text/html; charset=utf-8", index_html_start, index_html_end);
 }
 
 static esp_err_t handle_css(httpd_req_t *req)
 {
-    httpd_resp_set_type(req, "text/css");
-    SET_NO_CACHE(req);
-    return httpd_resp_send(req, style_css_start, style_css_end - style_css_start - 1);
+    return send_asset(req, "text/css", style_css_start, style_css_end);
 }
 
 static esp_err_t handle_js(httpd_req_t *req)
 {
-    httpd_resp_set_type(req, "application/javascript");
-    SET_NO_CACHE(req);
-    return httpd_resp_send(req, script_js_start, script_js_end - script_js_start - 1);
-}
-
-/* Langue de la page : dictionnaire (i18n-dict.js) puis moteur (i18n.js). */
-static esp_err_t handle_i18n_dict_js(httpd_req_t *req)
-{
-    httpd_resp_set_type(req, "application/javascript");
-    SET_NO_CACHE(req);
-    return httpd_resp_send(req, i18n_dict_js_start, i18n_dict_js_end - i18n_dict_js_start - 1);
-}
-
-static esp_err_t handle_i18n_js(httpd_req_t *req)
-{
-    httpd_resp_set_type(req, "application/javascript");
-    SET_NO_CACHE(req);
-    return httpd_resp_send(req, i18n_js_start, i18n_js_end - i18n_js_start - 1);
+    return send_asset(req, "application/javascript", app_js_start, app_js_end);
 }
 
 static esp_err_t handle_ap_json(httpd_req_t *req)
@@ -156,6 +148,9 @@ static esp_err_t handle_status_json(httpd_req_t *req)
     cJSON_AddNumberToObject(stove, "state", s.state);
     cJSON_AddStringToObject(stove, "state_label", mn_state_label(s.state));
     cJSON_AddNumberToObject(stove, "power", s.power_level);
+    /* Bornes de la puissance demandee : la page construit son choix sur elles. */
+    cJSON_AddNumberToObject(stove, "power_min", MN_POWER_MIN);
+    cJSON_AddNumberToObject(stove, "power_max", MN_POWER_MAX);
     cJSON_AddNumberToObject(stove, "setpoint", s.set_temperature);
     /* Bornes de la consigne : la page les lit ici, elle ne les recopie pas. */
     cJSON_AddNumberToObject(stove, "setpoint_min", MN_SETPOINT_MIN_C);
@@ -1277,9 +1272,7 @@ esp_err_t web_ui_start(app_config_t *cfg)
     static const httpd_uri_t routes[] = {
         { .uri = "/",                     .method = HTTP_GET,  .handler = handle_index,        },
         { .uri = "/style.css",            .method = HTTP_GET,  .handler = handle_css,          },
-        { .uri = "/script.js",            .method = HTTP_GET,  .handler = handle_js,           },
-        { .uri = "/i18n-dict.js",         .method = HTTP_GET,  .handler = handle_i18n_dict_js, },
-        { .uri = "/i18n.js",              .method = HTTP_GET,  .handler = handle_i18n_js,      },
+        { .uri = "/app.js",               .method = HTTP_GET,  .handler = handle_js,           },
         { .uri = "/ap.json",              .method = HTTP_GET,  .handler = handle_ap_json,      },
         { .uri = "/status.json",          .method = HTTP_GET,  .handler = handle_status_json,  },
         { .uri = "/config.json",          .method = HTTP_GET,  .handler = handle_config_get,   },

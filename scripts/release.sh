@@ -22,6 +22,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # La version d'ESP-IDF est declaree dans Dockerfile.esp-idf, seule source.
 IMAGE="${IDF_IMAGE:-$(sed -n 's/^FROM //p' "$ROOT/Dockerfile.esp-idf")}"
 [ -n "$IMAGE" ] || { echo "image ESP-IDF introuvable dans Dockerfile.esp-idf"; exit 1; }
+# L'interface web (ui/) est construite d'abord : le firmware embarque ui/dist (firmware/main/CMakeLists.txt).
+"$ROOT/tools/build_ui.sh"
 cd "$ROOT/firmware"
 VER=$(sed -n 's/^set(PROJECT_VER "\(.*\)")/\1/p' CMakeLists.txt)
 [ -n "$VER" ] || { echo "PROJECT_VER introuvable"; exit 1; }

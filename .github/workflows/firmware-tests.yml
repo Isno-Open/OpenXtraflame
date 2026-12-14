@@ -13,5 +13,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # ota_target.sh essaie otaAssetUrl de ui/src/ota.ts sous node (types effacés par node lui-même).
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26.15.0
       - name: essais hôte
         run: sh firmware/test/run.sh

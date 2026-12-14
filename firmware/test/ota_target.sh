@@ -59,10 +59,12 @@ if python3 "$gen" --asset ota "$out/external-opto.json" >/dev/null 2>&1; then
 fi
 
 # ── La page : l'image exacte, ou rien ──
-# otaAssetUrl est extraite de script.js telle quelle et essayée sous node.
-awk '/^function otaAssetUrl\(/{p=1} p{print} p&&/^}/{exit}' "$main/web/script.js" > "$out/pick.js"
-[ -s "$out/pick.js" ] || ko "script.js n'a plus de fonction otaAssetUrl"
-cat >> "$out/pick.js" <<'JS'
+# otaAssetUrl est importée de ui/src/ota.ts telle quelle (module sans dépendance, types effacés par node) et
+# essayée sous node.
+ui="$root/ui/src"
+[ -f "$ui/ota.ts" ] || ko "ui/src/ota.ts n'existe plus"
+cat > "$out/pick.mjs" <<JS
+import { otaAssetUrl } from '$ui/ota.ts';
 const a = n => ({ name: n, browser_download_url: 'https://x/' + n });
 const rel = [a('openxtraflame-external-ota.bin'), a('openextraflame-external.bin'), a('openxtraflame-blacklabel-ota.bin')];
 const eq = (got, want, msg) => { if (got !== want) { console.log('ÉCHEC : ' + msg + ' (' + got + ')'); process.exitCode = 1; } };
@@ -72,7 +74,7 @@ eq(otaAssetUrl([a('xopenxtraflame-external-ota.bin')], 'openxtraflame-external-o
 eq(otaAssetUrl(rel, null), null, 'une carte inconnue se voit proposer une image');
 eq(otaAssetUrl(undefined, 'openxtraflame-external-ota.bin'), null, 'une version sans fichiers propose une image');
 JS
-node "$out/pick.js" || fail=1
+node --disable-warning=ExperimentalWarning "$out/pick.mjs" || fail=1
 
 # ── L'APPEL : le firmware, la page et la publication passent par la règle ──
 need() { grep -Fq -- "$2" "$1" || ko "$3"; }
@@ -83,14 +85,16 @@ need "$main/web_ui.c" '#include "hardware_config.h"' "web_ui.c n'inclut plus la 
 if grep -rnE '"target" *, *"' "$main" --include=*.c; then
     ko "une cible écrite à la main dans le firmware (déduction au lieu de la carte déclarée)"
 fi
-need "$main/web/script.js" "otaAsset = c.ota_asset || null;" "la page ne prend plus le nom de l'image donné par le firmware"
-need "$main/web/script.js" "const url = otaAssetUrl(j.assets, want);" "la vérification ne passe plus par otaAssetUrl"
-need "$main/web/script.js" "\$('ota-url').value = url || '';" "une image absente laisse une adresse proposée"
+ota_view="$ui/views/OtaView.vue"
+need "$ota_view" "const want = state.config?.ota_asset || null;" "la page ne prend plus le nom de l'image donné par le firmware"
+need "$ota_view" "const url = otaAssetUrl(release.assets, want);" "la vérification ne passe plus par otaAssetUrl"
+need "$ota_view" "pullUrl.value = url || '';" "une image absente laisse une adresse proposée"
 # Les commentaires ne fabriquent rien : seules les lignes de code comptent (un commentaire
-# qui cite le nom mDNS openxtraflame-xxxx faisait échouer le contrôle).
-if grep -nE "openextraflame-|openxtraflame-|[Tt]arget[^;]*'\.bin'" "$main/web/script.js" \
-     | grep -vE '^[0-9]+:[[:space:]]*(/\*|\*|//)'; then
-    ko "script.js fabrique un nom d'image au lieu de recevoir celui de la carte"
+# qui cite le nom mDNS openxtraflame-xxxx faisait échouer le contrôle). Les commentaires de
+# ui/src s'ouvrent par /* ou // en début de ligne, et leur suite est indentée sans code.
+if grep -rnE "openextraflame-|openxtraflame-|[Tt]arget[^;]*'\.bin'" "$ui" \
+     | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(/\*|\*|//|<!--)'; then
+    ko "ui/src fabrique un nom d'image au lieu de recevoir celui de la carte"
 fi
 rel="$root/scripts/release.sh"
 need "$rel" 'for f in "$ROOT"/boards/*.json; do' "release.sh ne construit plus toutes les cartes de boards/"

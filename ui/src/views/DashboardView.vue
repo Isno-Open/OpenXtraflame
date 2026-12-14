@@ -1,0 +1,103 @@
+<script setup lang="ts">
+// Tableau de bord : l'etat du poele, ses mesures, la consigne et la puissance demandee (envoyees aussitot au
+// module), et les commandes Allumer, Eteindre, Reset alarme.
+import { computed, ref, watch } from 'vue';
+import api from '../api/index';
+import { refresh, state, toast, failureText } from '../store';
+import { firmwareText, t, type Message } from '../i18n/index';
+import { BUTTON, HTTP_CONFLICT, STOVE_COMMAND, STOVE_SETTING, TONE, type StoveCommand, type StoveSetting } from '../domain';
+import OpCard from '#isno-ui/components/OpCard.vue';
+import OpButton from '#isno-ui/components/OpButton.vue';
+import OpStatline from '#isno-ui/components/OpStatline.vue';
+import OpSelect, { type SelectOption } from '#isno-ui/components/OpSelect.vue';
+import MetricTile from '../components/domain/MetricTile.vue';
+import MetricGrid from '../components/domain/MetricGrid.vue';
+
+const REFRESH_AFTER_SETTING_MS = 500;   // le module relit le poele avant de repondre au statut suivant
+const stove = computed(() => state.status?.stove ?? null);
+const online = computed(() => !!stove.value?.online);
+const fixed = (n: number | undefined, digits: number): string => (n == null ? '-' : n.toFixed(digits));
+
+/* Les reglages : pre-remplis par le statut, sans ecraser une saisie en cours (le champ garde sa valeur tant que
+   l'utilisateur ne l'a pas envoyee). */
+const setpoint = ref<number | ''>('');
+const power = ref<string | number>(0);
+const editing = { setpoint: false, power: false };
+watch(stove, s => {
+  if (!s) return;
+  if (!editing.setpoint) setpoint.value = s.setpoint;
+  if (!editing.power) power.value = s.power;
+}, { immediate: true });
+const powerOptions = computed<SelectOption[]>(() => {
+  const s = stove.value;
+  if (!s) return [];
+  return Array.from({ length: s.power_max - s.power_min + 1 }, (_, i) => ({ value: s.power_min + i, label: String(s.power_min + i) }));
+});
+const setpointValid = computed(() => {
+  const s = stove.value, v = setpoint.value;
+  return !!s && typeof v === 'number' && Number.isInteger(v) && v >= s.setpoint_min && v <= s.setpoint_max;
+});
+
+async function send(setting: StoveSetting, value: number): Promise<void> {
+  try {
+    await api.stoveSetting(setting, value);
+    editing[setting] = false;
+    setTimeout(refresh, REFRESH_AFTER_SETTING_MS);
+  } catch (e) { toast(t('Commande poêle refusée ({0})', failureText(e))); }
+}
+const sendSetpoint = (): void => { if (setpointValid.value && typeof setpoint.value === 'number') send(STOVE_SETTING.setpoint, setpoint.value); };
+const sendPower = (): void => { if (typeof power.value === 'number') send(STOVE_SETTING.power, power.value); };
+
+const COMMAND_LABEL: Record<StoveCommand, Message> = {
+  [STOVE_COMMAND.on]: 'Allumer', [STOVE_COMMAND.off]: 'Éteindre', [STOVE_COMMAND.resetAlarm]: 'Reset alarme',
+};
+async function command(cmd: StoveCommand): Promise<void> {
+  try {
+    await api.stoveCommand(cmd);
+    toast(t('Commande « {0} » envoyée', t(COMMAND_LABEL[cmd])));
+  } catch (e) {
+    /* 409 : refus du module selon l'etat du poele, jamais d'allumage en alarme. */
+    toast(e === HTTP_CONFLICT ? t('Commande refusée : poêle en alarme, extinction en cours ou état inconnu.') : t('Commande poêle refusée ({0})', failureText(e)));
+  }
+}
+const stateText = computed(() => (stove.value ? firmwareText(stove.value.state_label) || t('état {0}', stove.value.state) : '-'));
+</script>
+
+<template>
+  <OpCard :title="t('Poêle')">
+    <template #actions>
+      <div class="row">
+        <OpButton :variant="BUTTON.primary" @click="command(STOVE_COMMAND.on)">{{ t('Allumer') }}</OpButton>
+        <OpButton @click="command(STOVE_COMMAND.off)">{{ t('Éteindre') }}</OpButton>
+        <OpButton :variant="BUTTON.ghost" @click="command(STOVE_COMMAND.resetAlarm)">{{ t('Reset alarme') }}</OpButton>
+      </div>
+    </template>
+    <div class="dash">
+      <OpStatline :tone="online ? TONE.ok : TONE.danger"><b>{{ online ? t('En ligne') : t('Hors ligne') }}</b> · {{ stateText }}</OpStatline>
+      <MetricGrid>
+        <MetricTile :label="t('État')" :value="stateText" />
+        <MetricTile :label="t('Consigne ambiance')">
+          <input v-model.number="setpoint" class="op-input edit" type="number" step="1" :min="stove?.setpoint_min" :max="stove?.setpoint_max"
+                 :aria-label="t('Consigne ambiance')" @input="editing.setpoint = true" @keydown.enter="sendSetpoint">
+          <OpButton small :variant="BUTTON.primary" :disabled="!setpointValid" :aria-label="t('Envoyer la consigne')" @click="sendSetpoint">✓</OpButton>
+          <template #unit>{{ t('°C, actuelle : {0}', stove?.setpoint ?? '-') }}</template>
+        </MetricTile>
+        <MetricTile :label="t('Puissance demandée')">
+          <OpSelect v-model="power" class="edit" :options="powerOptions" @update:model-value="editing.power = true" />
+          <OpButton small :variant="BUTTON.primary" :disabled="!stove" :aria-label="t('Envoyer la puissance')" @click="sendPower">✓</OpButton>
+          <template #unit>{{ t('P.set, actuelle : {0}', stove?.power ?? '-') }}</template>
+        </MetricTile>
+        <MetricTile :label="t('Puissance réelle')" :value="stove ? String(stove.power_real) : '-'" :unit="t('P.real sur {0}', stove?.power_max ?? '-')" />
+        <MetricTile :label="t('Température ambiante')" :value="fixed(stove?.t_ambient, 1)" unit="°C" />
+        <MetricTile :label="t('Température fumées')" :value="fixed(stove?.t_smoke, 0)" unit="°C" />
+        <MetricTile :label="t('Pellets consommés')" :value="fixed(stove?.pellets_total_kg, 0)" :unit="t('kg depuis la mise en service')" />
+        <MetricTile :label="t('Heures totales')" :value="stove ? String(stove.hours_total) : '-'" :unit="t('h de fonctionnement')" />
+      </MetricGrid>
+    </div>
+  </OpCard>
+</template>
+
+<style scoped>
+.dash{display:grid;gap:14px}
+.edit{width:5.5rem;font-size:1.15rem;text-align:center}
+</style>

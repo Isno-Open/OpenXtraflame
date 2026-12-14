@@ -1,0 +1,143 @@
+// Un faux module OpenXtraflame pour les essais : les routes du firmware (web_ui.c), avec des reponses typees par
+// src/api/types.ts (satisfies : une reponse qui ne suit plus le contrat ne compile pas). Chaque appel est note ;
+// une route inconnue repond 404 ET est notee a part, pour que l'essai qui l'a provoquee echoue.
+import { FRAME_DIR, GUARDIAN_ACTION, OTA_STATE, type OtaState } from '../src/domain';
+import { OTA_RELEASES_URL } from '../src/ota';
+import type {
+  AccessPoint, AlarmEvent, BusDump, Chrono, Config, EepromSnapshot, MqttDiscovery, MqttTestReply, OkReply, OtaStatus,
+  Release, Status, TechParams, TechWriteReply,
+} from '../src/api/types';
+
+export interface Call { method: string; path: string; body: unknown }
+interface Route { method: string; path: string | RegExp; reply: (call: Call) => unknown; status?: (call: Call) => number; text?: boolean }
+
+export const OTA_ASSET = 'openxtraflame-isno-super-ota.bin';
+
+export const status = (): Status => ({
+  wifi: { connected: true, ssid: 'maison', ip: '192.168.1.42', hostname: 'openxtraflame-ab12' },
+  mqtt: { connected: true },
+  stove: {
+    online: true, state: 4, state_label: 'En marche', power: 3, power_min: 1, power_max: 5, setpoint: 21, setpoint_min: 6, setpoint_max: 38,
+    hours_total: 1200, starts_total: 310, hours_p1: 100, hours_p2: 200, hours_p3: 300, hours_p4: 400, hours_p5: 200,
+    pellets_total_kg: 2400, pellets_since_refill_kg: 8, pellets_remaining_kg: 12, pellets_cost_lifetime_eur: 912.5, power_real: 3,
+    stove_type: 'I023', stove_model: 'Teodora Evo', matricola: 'X123', t_ambient: 20.5, t_smoke: 150,
+    hours_since_service: 40, hours_before_service: 960, starts_since_cleaning: 12, starts_before_cleaning: 18, alarm_code: 0, modulation: 0,
+  },
+} satisfies Status);
+
+export const config = (): Config => ({
+  provisioned: true, wifi_ssid: 'maison', wifi_password_set: true, mqtt_password_set: true, mqtt_user_set: true,
+  mqtt_host: '192.168.1.10', mqtt_port: 1883, mqtt_user: 'ha', mqtt_prefix: 'openxtraflame', mqtt_tls: false,
+  stove_type: 1, stove_name: 'Salon', ha_discovery: true, publish_interval_ms: 5000,
+  cloud_enabled: false, cloud_supported: true, tc2_username: 'moi@exemple.com', tc2_password_set: true, tc2_stove_id: '42', tc2_stove_model: 'Teodora',
+  pellet: {
+    tank_capacity_kg: 15, consumption_p1: 0.6, consumption_p2: 0.9, consumption_p3: 1.2, consumption_p4: 1.5, consumption_p5: 1.8,
+    sack_size_kg: 15, price_per_sack: 5.7, winter_days: 180, stove_nominal_kw: 8, stove_min_kw: 2.5, stove_efficiency: 90, pellet_calorific: 4.9,
+  },
+  guardian_supported: true, guardian_enabled: false, guardian_url: '', guardian_action: GUARDIAN_ACTION.archive,
+  version: 'v0.1.0', idf_version: 'v6.1', target: 'isno-super', ota_asset: OTA_ASSET,
+} satisfies Config);
+
+const chrono = (): Chrono => ({
+  programs: [1, 2, 3, 4].map(id => ({
+    id, enabled: id === 1, start: '06:30', stop: '08:00', start_raw: 39, stop_raw: 48, temp_c: 21,
+    days: ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'].map((name, i) => ({ name, enabled: i < 5 })),
+  })),
+} satisfies Chrono);
+
+/* Pr01 (0x40) a 15, Pr04-Pr08 tres bas (diagnostic « coclea »), le reste a sa valeur factory. */
+const techParams = (): TechParams => ({
+  params: Array.from({ length: 30 }, (_, i) => ({ eep_addr: 0x40 + i, value: [0x43, 0x44, 0x47].includes(0x40 + i) ? 5 : 15 })),
+  base_addr: 0x40, count: 30,
+} satisfies TechParams);
+
+/* Un champ numerique d'un corps JSON, lu sans assertion de type. */
+function field(body: unknown, key: string): number {
+  const v: unknown = body && typeof body === 'object' ? Reflect.get(body, key) : undefined;
+  if (typeof v !== 'number') throw new Error(`corps sans ${key} numerique : ${JSON.stringify(body)}`);
+  return v;
+}
+
+export interface FakeBox {
+  calls: Call[];
+  unknown: Call[];
+  routes: Route[];
+  otaStates: OtaState[];         // les etats successifs que /ota/status rendra pendant un Pull
+  stoveRefuses: boolean;         // les commandes du poele rendent 409
+  hit: (method: string, path: string) => Call[];
+  fetch: typeof fetch;
+}
+
+export function fakeBox(): FakeBox {
+  const box: FakeBox = {
+    calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false,
+    routes: [],
+    hit: (method, path) => box.calls.filter(c => c.method === method && c.path === path),
+    fetch: async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const path = url.startsWith('http') && !url.startsWith(location.origin) ? url : new URL(url, location.origin).pathname;
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const raw = init?.body;
+      const body = typeof raw === 'string' ? JSON.parse(raw) : raw ?? null;
+      const call: Call = { method, path, body };
+      const route = box.routes.find(r => r.method === method && (typeof r.path === 'string' ? r.path === path : r.path.test(path)));
+      if (!route) { box.unknown.push(call); return new Response('not found', { status: 404 }); }
+      box.calls.push(call);
+      const code = route.status?.(call) ?? 200;
+      const reply = route.reply(call);
+      return new Response(route.text ? String(reply) : JSON.stringify(reply), { status: code });
+    },
+  };
+  const ok = (): OkReply => ({ ok: true });
+  const stove = (): number => (box.stoveRefuses ? 409 : 200);
+  box.routes = [
+    { method: 'GET', path: '/status.json', reply: status },
+    { method: 'GET', path: '/config.json', reply: config },
+    { method: 'POST', path: '/config.json', reply: ok },
+    { method: 'POST', path: '/reboot', reply: ok },
+    { method: 'POST', path: '/factory', reply: ok },
+    { method: 'POST', path: '/api/safe_mode', reply: ok },
+    { method: 'GET', path: '/ap.json', reply: () => [{ ssid: 'faible', chan: 6, rssi: -80, auth: 3 }, { ssid: 'maison', chan: 1, rssi: -50, auth: 3 }] satisfies AccessPoint[] },
+    { method: 'POST', path: /^\/api\/stove\/(on|off|reset_alarm)$/, reply: ok, status: stove },
+    { method: 'POST', path: /^\/api\/stove\/(setpoint|power)\/\d+$/, reply: ok, status: stove },
+    { method: 'POST', path: '/mqtt/test', reply: () => ({ ok: false, message: 'Broker : refuse (CONNACK=5)' }) satisfies MqttTestReply },
+    { method: 'GET', path: '/mqtt/discover', reply: () => ({ host: '192.168.1.20', port: 1884 }) satisfies MqttDiscovery },
+    { method: 'GET', path: '/api/chrono', reply: chrono },
+    { method: 'POST', path: '/api/chrono', reply: () => ({ ok: true, writes: 3 }) },
+    { method: 'GET', path: '/api/params/tech', reply: techParams },
+    { method: 'POST', path: '/api/params/tech/write', reply: c => ({ ok: true, addr: field(c.body, 'addr'), value: field(c.body, 'value') }) satisfies TechWriteReply },
+    { method: 'GET', path: '/api/eeprom/snapshot', reply: () => ({ count: 256, ts: 1, eeprom: new Array<number>(256).fill(0) }) satisfies EepromSnapshot },
+    { method: 'GET', path: '/api/history/alarms', reply: () => [{ code: 16, ts_start: 1700000000, ts_end: 1700000600 }] satisfies AlarmEvent[] },
+    { method: 'POST', path: '/api/maint/reset_service', reply: ok },
+    { method: 'POST', path: '/api/maint/reset_cleaning', reply: ok },
+    { method: 'GET', path: '/ota/status', reply: () => ({ state: box.otaStates.shift() ?? OTA_STATE.rebooting, total: 1000, written: 500, message: '', version: 'v0.1.0' }) satisfies OtaStatus },
+    { method: 'POST', path: '/ota/pull', reply: ok },
+    { method: 'POST', path: '/ota/rollback', reply: ok },
+    { method: 'GET', path: '/debug/uart', reply: () => ({ seq: 7, frames: [{ t_ms: 1200, dir: FRAME_DIR.rxRead, addr: 0x21, data: 4 }, { t_ms: 1210, dir: FRAME_DIR.txReply, addr: 0x21, data: 4 }] }) satisfies BusDump },
+    { method: 'GET', path: '/debug/logs', reply: () => 'I (12) WEB: pret\nW (13) MN: lent\nE (14) MQTT: refuse\n', text: true },
+    {
+      method: 'GET', path: OTA_RELEASES_URL,
+      reply: () => ({ tag_name: 'v0.2.0', assets: [{ name: OTA_ASSET, browser_download_url: `https://example.invalid/${OTA_ASSET}` }, { name: 'openxtraflame-external-ota.bin', browser_download_url: 'https://example.invalid/autre' }] }) satisfies Release,
+    },
+  ];
+  return box;
+}
+
+/* L'envoi d'une image passe par XMLHttpRequest (avancement) : un faux qui note l'envoi comme un appel. */
+export function fakeXhr(box: FakeBox) {
+  class FakeXhr {
+    status = 0;
+    upload = { listeners: [] as ((e: { lengthComputable: boolean; loaded: number; total: number }) => void)[], addEventListener(_: string, f: (e: { lengthComputable: boolean; loaded: number; total: number }) => void) { this.listeners.push(f); } };
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    private method = ''; private path = '';
+    open(method: string, path: string): void { this.method = method; this.path = path; }
+    send(body: unknown): void {
+      box.calls.push({ method: this.method, path: this.path, body });
+      for (const f of this.upload.listeners) f({ lengthComputable: true, loaded: 1, total: 2 });
+      this.status = 200;
+      queueMicrotask(() => this.onload?.());
+    }
+  }
+  return FakeXhr;
+}

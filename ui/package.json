@@ -1,0 +1,32 @@
+{
+  "name": "openxtraflame-ui",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Interface web du module OpenXtraflame, en Vue 3 sur isno-ui (ui/shared). Construite par tools/build_ui.sh, embarquée par le firmware.",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p tsconfig.node.json",
+    "test": "vitest run",
+    "build": "npm run typecheck && vite build"
+  },
+  "dependencies": {
+    "vue": "3.5.47"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@vitejs/plugin-vue": "6.1.1",
+    "@vue/test-utils": "2.6.0",
+    "happy-dom": "21.0.4",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vite": "8.4.3",
+    "vitest": "5.1.2",
+    "vue-tsc": "3.4.1"
+  },
+  "imports": {
+    "#isno-ui/components/*": "./shared/src/components/*",
+    "#isno-ui/styles/*": "./shared/src/styles/*",
+    "#isno-ui/lib/*": "./shared/src/lib/*.ts",
+    "#isno-ui/*": "./shared/src/*.ts"
+  }
+}
