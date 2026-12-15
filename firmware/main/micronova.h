@@ -68,40 +68,9 @@ typedef enum {
     MN_RAM_POWER_SET         = 0x4F,   // P.set puissance affichée (=fluctue, mirror du EEPROM)
     MN_RAM_POWER_REAL        = 0x34,   // POT_REALE = P.real (=firmware reverse table RAM @ 0x64f74)
     MN_RAM_TEMP_SET          = 0x54,   // consigne ambient RAM (=×2)
-    /* EEPROM SET_* pour I_VENT (=Teodora Evo). Bank 1 → prefix 0x100.
-     * Adresses extraites de la Addrs_dyn table 42-47 (=I_VENT family).
-     * Validé 2026-07-08: EEPROM 0x7F=P.set (=4 quand écran affiche 4),
-     * EEPROM 0x7D=consigne (=27 quand écran affiche 27). */
-    MN_EEP_POWER_SET_IVENT   = 0x17F,  // EEPROM_SET_POWER_ADDR pour I_VENT
-    MN_EEP_TEMP_SET_IVENT    = 0x17D,  // EEPROM_SET_AMB_ADDR pour I_VENT
-    /* RAM_MOD_ADDR de la carte Addrs_dyn pour I_VENT. Les anciennes adresses 0xDF, 0xE0 et
-     * 0xE2 étaient celles des sondes ballon et tampon des poêles HYDRO : sur un ventilé elles
-     * rendent toutes 0x20 (lu sur Teodora Evo le 2026-11-26, d'où une « trémie vide » en
-     * permanence). La carte d'origine ne donne AUCUNE adresse de trémie vide, pour aucun
-     * type, ni de cause d'arrêt pour un ventilé : ces deux grandeurs ne sont plus lues. */
-    MN_RAM_MODULATION        = 0x0A5,  // Modulation actuelle
-    /* Compteurs maintenance (=firmware reverse, table I_VENT, 16-bit LSB+MSB).
-     * Heures par niveau P1..P5 + total + nombre de démarrages. */
-    MN_EEP_CTR_H_P1_LSB      = 0x1D0,  // COUNTERS_H_1_LSB
-    MN_EEP_CTR_H_P1_MSB      = 0x1D1,
-    MN_EEP_CTR_H_P2_LSB      = 0x1D2,
-    MN_EEP_CTR_H_P2_MSB      = 0x1D3,
-    MN_EEP_CTR_H_P3_LSB      = 0x1D4,
-    MN_EEP_CTR_H_P3_MSB      = 0x1D5,
-    MN_EEP_CTR_H_P4_LSB      = 0x1D6,
-    MN_EEP_CTR_H_P4_MSB      = 0x1D7,
-    MN_EEP_CTR_H_P5_LSB      = 0x1D8,
-    MN_EEP_CTR_H_P5_MSB      = 0x1D9,
-    MN_EEP_CTR_H_TOT_LSB     = 0x1EA,  // COUNTERS_H_TOT (=heures totales)
-    MN_EEP_CTR_H_TOT_MSB     = 0x1EB,
-    MN_EEP_CTR_STARTS_LSB    = 0x1EE,  // COUNTERS_STARTS (=nombre démarrages)
-    MN_EEP_CTR_STARTS_MSB    = 0x1EF,
-    /* Chrono I_VENT : 4 programmes hebdo, SANS interrupteur général. 0xAE n'en est un que
-     * pour I_VENT_5 ; sur le Teodora Evo la case accepte l'écriture mais le poêle l'ignore. */
-    MN_EEP_CHRONO_EN1        = 0x1AF,
-    MN_EEP_CHRONO_EN2        = 0x1B0,
-    MN_EEP_CHRONO_EN3        = 0x1B1,
-    MN_EEP_CHRONO_EN4        = 0x1B2,
+    /* Puissance, consigne, modulation, compteurs et activation des programmes :
+     * adresses propres à chaque type, déclarées UNE fois dans stove_map.c
+     * (mn_stove_map()). Les programmes horaires ci-dessous restent communs. */
     /* CHRONO1 : START, STOP, DAY1..7, TEMP */
     MN_EEP_CHRONO1_START     = 0x14D,
     MN_EEP_CHRONO1_STOP      = 0x14E,
@@ -130,7 +99,10 @@ typedef enum {
     MN_RAM_SBLOCCO           = 0x06,               /* RAM_SBLOCCO_ADDR, tous types ; jamais écrit */
     MN_RAM_T_CAMERA          = MN_RAM_FUMES_TEMP,  /* alias approx */
 
-    MN_RAM_MAX               = 0x200,
+    /* 0x000-0x0FF RAM, 0x100-0x1FF EEPROM banque 0 (loc 0x20),
+     * 0x200-0x2FF EEPROM banque 1 (loc 0x21, compteurs de plusieurs types :
+     * voir stove_map.h). */
+    MN_RAM_MAX               = 0x300,
 } mn_ram_addr_t;
 
 /* Etats poele (=STATO_PUL_ORD_* constants d'Extraflame) */
@@ -151,8 +123,14 @@ typedef enum {
  * partagé avec firmware reverse Black Label v1.8). */
 #include "config_nvs.h"
 
+#include "stove_map.h"
+
 const char *mn_stove_type_name(stove_type_t t);
+/* Type en service. TARGET_EXTERNAL : celui choisi dans la config (stove_type),
+ * sinon I_VENT. TARGET_BLACKLABEL : détection secret1 (inchangée). */
 stove_type_t mn_detected_stove_type(void);
+/* Carte des registres du type en service (jamais NULL). */
+const stove_map_t *mn_stove_map(void);
 const char *mn_get_stove_model(void);       /* stove_model brut depuis secret1 (=fabrication) */
 const char *mn_get_stove_matricola(void);   /* matricola brut depuis secret1 */
 const char *mn_get_stove_secure_code(void); /* secure_code (=password cloud MQTT) */
@@ -237,8 +215,8 @@ esp_err_t mn_write_register(mn_ram_addr_t addr, uint8_t value);
  * ESP_ERR_INVALID_ARG, et rien n'est écrit. */
 #define MN_POWER_MIN       1
 #define MN_POWER_MAX       5
-#define MN_SETPOINT_MIN_C  6
-#define MN_SETPOINT_MAX_C  38
+/* Bornes de la consigne et des programmes : celles du type (stove_map_t
+ * amb_min/amb_max, chrono_min/chrono_max). */
 /* Allumer, éteindre, acquitter, toujours par 0xE8 comme le module d'origine
  * (stove_command.h). ESP_ERR_INVALID_STATE : refusé (bus hors ligne, poêle en
  * alarme pour l'allumage), rien n'est écrit. */
@@ -252,6 +230,9 @@ esp_err_t mn_set_chrono_setpoint(mn_ram_addr_t addr, int celsius);
 
 /* Get current RAM shadow value */
 uint8_t mn_get_ram(mn_ram_addr_t addr);
+/* Vrai si la mémoire de addr vient d'une vraie lecture du poêle (pas le zéro
+ * du démarrage, ni une valeur écrite pas encore relue). */
+bool mn_ram_known(mn_ram_addr_t addr);
 
 /* Return the whole RAM shadow as heap-allocated JSON (=caller frees).
  * Shape: {"registers": [{"addr":48,"hex":"0x30","value":21}, ...]} */
@@ -264,6 +245,10 @@ char *mn_stats_json(void);
  * détaillé avec pour chaque programme: enabled, start_hhmm, stop_hhmm,
  * days[7] (=lundi-dimanche), temp_c. Caller frees. */
 char *mn_chrono_json(void);
+
+/* Type de poêle choisi + registres propres à ce type (lecture de l'ombre,
+ * aucun trafic bus). Chaîne JSON à libérer par free(). */
+char *mn_stove_extra_json(void);
 
 /* Return all polled registers with name/hex/decimal/decoded scaled value.
  * Meant for a live web UI table (no reflash needed). Caller frees. */

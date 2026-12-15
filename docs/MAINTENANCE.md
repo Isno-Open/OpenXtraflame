@@ -59,6 +59,8 @@ Table live des 32 premiers registres EEPROM `0x40-0x5F` du menu UT04 Micronova.
 | `DANGER` | 🔴 rouge | Sécurité (=seuils surchauffe, timing) | NON modifiable via UI |
 
 **Écriture** :
+> **Écriture désactivée** (PR #13) : les adresses Pr01-Pr30 ne sont pas vérifiées. Sur I_VENT, EEPROM 0x40-0x5F porte aussi les programmes horaires ; `/api/params/tech/write` répond 403 pour tous les types et la page n'affiche plus de bouton. Ce qui suit décrit l'ancien fonctionnement.
+
 - Bouton ✏️ sur chaque ligne non-danger
 - Prompt affiche valeur actuelle + factory + zone
 - Warning conditionnel selon zone
@@ -116,7 +118,7 @@ Exposé MQTT :
 | Endpoint | Méthode | Description |
 |---|---|---|
 | `/api/params/tech` | GET | Dump 32 registres EEPROM 0x40-0x5F |
-| `/api/params/tech/write` | POST | Écrit un registre (=body JSON `{addr, value}`) |
+| `/api/params/tech/write` | POST | Désactivé : 403 pour tous les types (adresses Pr non vérifiées) |
 | `/api/params/tech/snapshot` | POST | Baseline t0 pour reverse UT04 live |
 | `/api/params/tech/diff` | GET | Registres qui ont bougé depuis baseline |
 | `/api/eeprom/snapshot` | GET | Dump complet EEPROM 0x00-0xFF |

@@ -143,6 +143,13 @@ static esp_err_t handle_status_json(httpd_req_t *req)
     cJSON_AddBoolToObject(mqtt, "connected", (bits & MQTT_CONNECTED_BIT) != 0);
     cJSON_AddItemToObject(o, "mqtt", mqtt);
 
+    /* Heure du module (UTC, SNTP) ; 0 tant qu'elle n'est pas synchronisée. */
+    {
+        time_t now = 0;
+        time(&now);
+        cJSON_AddNumberToObject(o, "time_epoch", now > 1700000000 ? (double)now : 0);
+    }
+
     cJSON *stove = cJSON_CreateObject();
     cJSON_AddBoolToObject(stove, "online", s.online);
     cJSON_AddNumberToObject(stove, "state", s.state);
@@ -152,9 +159,14 @@ static esp_err_t handle_status_json(httpd_req_t *req)
     cJSON_AddNumberToObject(stove, "power_min", MN_POWER_MIN);
     cJSON_AddNumberToObject(stove, "power_max", MN_POWER_MAX);
     cJSON_AddNumberToObject(stove, "setpoint", s.set_temperature);
-    /* Bornes de la consigne : la page les lit ici, elle ne les recopie pas. */
-    cJSON_AddNumberToObject(stove, "setpoint_min", MN_SETPOINT_MIN_C);
-    cJSON_AddNumberToObject(stove, "setpoint_max", MN_SETPOINT_MAX_C);
+    /* Bornes de la consigne : celles du type de poêle choisi ; la page les
+     * lit ici, elle ne les recopie pas. 0/0 = consigne non réglable. */
+    const stove_map_t *map = mn_stove_map();
+    cJSON_AddNumberToObject(stove, "setpoint_min", map->amb_min);
+    cJSON_AddNumberToObject(stove, "setpoint_max", map->amb_max);
+    /* Bornes de la consigne d'un programme horaire (eau sur chaudière et hydros). */
+    cJSON_AddNumberToObject(stove, "chrono_temp_min", map->chrono_min);
+    cJSON_AddNumberToObject(stove, "chrono_temp_max", map->chrono_max);
     cJSON_AddNumberToObject(stove, "hours_total",  s.hours_total);
     cJSON_AddNumberToObject(stove, "starts_total", s.starts_total);
     cJSON_AddNumberToObject(stove, "hours_p1", s.hours_p1);
@@ -179,6 +191,13 @@ static esp_err_t handle_status_json(httpd_req_t *req)
     cJSON_AddNumberToObject(stove, "starts_before_cleaning", s.starts_before_cleaning);
     cJSON_AddNumberToObject(stove, "alarm_code",           s.alarm_code);
     cJSON_AddNumberToObject(stove, "modulation",           s.modulation);
+    /* Type choisi, sa table, et les registres propres à ce type. */
+    char *model_json = mn_stove_extra_json();
+    if (model_json) {
+        cJSON *model = cJSON_Parse(model_json);
+        if (model) cJSON_AddItemToObject(stove, "model", model);
+        free(model_json);
+    }
     cJSON_AddItemToObject(o, "stove", stove);
 
     char *out = cJSON_PrintUnformatted(o);
@@ -335,7 +354,14 @@ static esp_err_t handle_config_post(httpd_req_t *req)
     GET_STR_KEEP_EMPTY("mqtt_pwd",     g_cfg->mqtt_password);
     GET_STR_KEEP_EMPTY("mqtt_prefix",  g_cfg->mqtt_topic_prefix);
     GET_BOOL("mqtt_tls",               g_cfg->mqtt_use_tls);
-    GET_NUM("stove_type",              g_cfg->stove_type, stove_type_t);
+    /* Type de poêle choisi : 0 (aucun choix) ou un type connu, sinon ignoré.
+     * Le changement est pris par la tâche bus au tour suivant (listes de
+     * lecture reconstruites), sans redémarrage. */
+    {
+        cJSON *v = cJSON_GetObjectItem(o, "stove_type");
+        if (cJSON_IsNumber(v) && (v->valueint == 0 || stove_map_type_valid(v->valueint)))
+            g_cfg->stove_type = (stove_type_t)v->valueint;
+    }
     GET_STR_KEEP_EMPTY("stove_name",   g_cfg->stove_name);
     GET_BOOL("ha_discovery", g_cfg->ha_discovery_enabled);
     GET_NUM("publish_interval_ms", g_cfg->publish_interval_ms, uint16_t);
@@ -684,9 +710,8 @@ static esp_err_t handle_chrono(httpd_req_t *req)
         MN_EEP_CHRONO1_START, MN_EEP_CHRONO2_START,
         MN_EEP_CHRONO3_START, MN_EEP_CHRONO4_START
     };
-    static const uint16_t prog_en_addr[4] = {
-        MN_EEP_CHRONO_EN1, MN_EEP_CHRONO_EN2, MN_EEP_CHRONO_EN3, MN_EEP_CHRONO_EN4
-    };
+    /* Activation des programmes : adresse propre au type de poêle choisi. */
+    const uint16_t *prog_en_addr = mn_stove_map()->chrono_en;
     int writes = 0;
     cJSON *progs = cJSON_GetObjectItem(root, "programs");
     if (cJSON_IsArray(progs)) {
@@ -698,7 +723,7 @@ static esp_err_t handle_chrono(httpd_req_t *req)
             if (idx < 0 || idx > 3) continue;
             uint16_t base = prog_start_addr[idx];
             cJSON *en = cJSON_GetObjectItem(pr, "enabled");
-            if (cJSON_IsBool(en)) {
+            if (cJSON_IsBool(en) && prog_en_addr[idx] != SM_NA) {
                 mn_write_register(prog_en_addr[idx], cJSON_IsTrue(en) ? 1 : 0);
                 writes++;
             }
@@ -1123,6 +1148,11 @@ static esp_err_t handle_params_tech(httpd_req_t *req)
     cJSON_AddItemToObject(o, "params", params);
     cJSON_AddNumberToObject(o, "base_addr", 0x40);
     cJSON_AddNumberToObject(o, "count", 0x40);
+    /* La page n'affiche les libellés Pr (et ne propose l'écriture) que si la
+     * table vaut pour le type choisi ; sinon valeurs brutes en lecture. */
+    cJSON_AddBoolToObject(o, "pr_table", mn_stove_map()->pr_table);
+    /* Écriture coupée pour tous les types (voir handle_params_write). */
+    cJSON_AddBoolToObject(o, "pr_write", false);
     char *out = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     httpd_resp_set_type(req, "application/json");
@@ -1159,13 +1189,16 @@ static esp_err_t handle_params_write(httpd_req_t *req)
     if (val < 0 || val > 255) {
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "value must be 0-255");
     }
-    esp_err_t r = mn_write_register(0x140 + addr, (uint8_t)val);
-    char resp[128];
-    int n = snprintf(resp, sizeof(resp),
-        "{\"ok\":%s,\"addr\":%d,\"value\":%d}",
-        (r == ESP_OK) ? "true" : "false", addr, val);
-    httpd_resp_set_type(req, "application/json");
-    return httpd_resp_send(req, resp, n);
+    /* Écriture coupée pour TOUS les types tant que les adresses Pr ne sont
+     * pas vérifiées. Les libellés Pr01-Pr30 (valeurs « factory » I023 aria)
+     * n'ont jamais été confrontés à un poêle : sur I_VENT, EEPROM 0x40-0x5F
+     * porte aussi les programmes horaires (0x4E = arrêt du programme 1,
+     * docs/REGISTRES.md), et l'ancienne adresse 0x140 + addr tombait sur
+     * EEPROM 0x80-0x9F, où sont les puissances des programmes. Aucune des
+     * deux ne change le réglage annoncé (revue Codex, PR #13). */
+    (void)addr; (void)val;
+    httpd_resp_set_status(req, "403 Forbidden");
+    return httpd_resp_sendstr(req, "Pr writes disabled: Pr addresses not verified");
 }
 
 static esp_err_t handle_params_snapshot(httpd_req_t *req)

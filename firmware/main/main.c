@@ -22,6 +22,7 @@
 #include "nvs_flash.h"
 #include "nvs.h"
 
+#include "esp_netif_sntp.h"
 #include "esp_app_desc.h"
 #include "esp_partition.h"
 
@@ -267,6 +268,14 @@ void app_main(void)
         /* Dual APSTA: STA connects to configured Wi-Fi, SoftAP stays up as
          * permanent fallback (=so we can always recover if STA fails). */
         wifi_bridge_start_dual(cfg.wifi_ssid, cfg.wifi_password);
+#ifndef TARGET_BLACKLABEL
+        /* Heure réseau : sans elle l'horloge repart de 1970 à chaque boot et
+         * l'historique des alarmes (qui exige une date valide) ne note rien.
+         * SNTP réessaie seul tant que le Wi-Fi n'est pas là ; heure en UTC,
+         * la page l'affiche à l'heure locale du navigateur. */
+        esp_sntp_config_t sntp_cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+        if (esp_netif_sntp_init(&sntp_cfg) != ESP_OK) ESP_LOGW(TAG, "SNTP init failed");
+#endif
     } else {
         /* Enter provisioning mode - SoftAP only until credentials saved. */
         xEventGroupSetBits(app_event_group, PROVISIONING_BIT);
