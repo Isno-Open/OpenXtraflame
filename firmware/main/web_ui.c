@@ -66,11 +66,13 @@ static esp_err_t send_asset(httpd_req_t *req, const char *type, const uint8_t *s
     etag[17] = '"'; etag[18] = 0;
     httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
     httpd_resp_set_hdr(req, "ETag", etag);
+    /* Le type AVANT le 304 : le navigateur reprend les en-tetes du 304 dans son cache, et un text/html par defaut
+     * sur /app.js ferait refuser le module JavaScript (page blanche a la revisite, revue Codex). */
+    httpd_resp_set_type(req, type);
     if (httpd_req_get_hdr_value_str(req, "If-None-Match", inm, sizeof(inm)) == ESP_OK && !strcmp(inm, etag)) {
         httpd_resp_set_status(req, "304 Not Modified");
         return httpd_resp_send(req, NULL, 0);
     }
-    httpd_resp_set_type(req, type);
     httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
     return httpd_resp_send(req, (const char *)start, end - start);
 }

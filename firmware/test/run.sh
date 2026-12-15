@@ -125,4 +125,16 @@ for r in /api/eeprom/scan /api/ram/scan; do
 done
 [ "$rfail" -eq 0 ] && echo "appels : toutes les routes viennent de la table routes[]"
 [ "$rfail" -eq 0 ] || fail=1
+
+# Un fichier de l'interface garde son type MIME jusque dans le 304 : le
+# navigateur reprend les en-têtes du 304, et un text/html par défaut sur
+# /app.js ferait refuser le module (page blanche à la revisite, revue Codex).
+asset=$(body "$wu" "static esp_err_t send_asset(")
+type_at=$(printf '%s\n' "$asset" | grep -nF "httpd_resp_set_type(req, type);" | head -1 | cut -d: -f1)
+nm_at=$(printf '%s\n' "$asset" | grep -nF '"304 Not Modified"' | head -1 | cut -d: -f1)
+if [ -n "$type_at" ] && [ -n "$nm_at" ] && [ "$type_at" -lt "$nm_at" ]; then
+    echo "appels : le type d'un fichier de l'interface est posé avant le 304"
+else
+    echo "ÉCHEC : send_asset répond 304 sans le type MIME du fichier"; fail=1
+fi
 exit "$fail"
