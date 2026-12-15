@@ -650,7 +650,12 @@ static int poll_interval_ms = 150;   /* delay between two polls */
 
 /* Pending write queue - mn_set_ram() enqueues, master task drains. */
 typedef struct { uint16_t addr; uint8_t value; } mn_write_cmd_t;
-#define WRITE_Q_SIZE 8
+/* 64 : un enregistrement du chrono depuis la page peut demander jusqu'à
+ * 48 écritures (4 programmes × activation, début, fin, consigne, puissance,
+ * 7 jours). Avec 8 places, la suite était jetée et le chrono n'arrivait
+ * qu'en partie au poêle. Les écritures ne partent que sur action de
+ * l'utilisateur. */
+#define WRITE_Q_SIZE 64
 static mn_write_cmd_t write_q[WRITE_Q_SIZE];
 static int write_q_head = 0;
 static int write_q_tail = 0;

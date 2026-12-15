@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// Programmations : le chrono hebdomadaire du poele (4 programmes : actif, debut, fin, consigne, jours), lu dans son
+// Programmations : le chrono hebdomadaire du poele (4 programmes : actif, debut, fin, consigne, puissance quand le
+// type en a une, jours), lu dans son
 // EEPROM et ecrit par POST /api/chrono. Relu toutes les 10 s pour voir un changement fait ailleurs (Home Assistant,
 // ecran du poele), sauf tant qu'une modification n'est pas enregistree. La consigne d'un programme a les bornes du
 // type en service (chrono_temp_min / chrono_temp_max : l'eau sur chaudiere et hydros, pas la consigne ambiante).
@@ -33,16 +34,25 @@ async function load(): Promise<void> {
 }
 function reload(): void { dirty = false; load(); }
 
+/* Les puissances proposees : les bornes du statut (power_min / power_max), 1 a 5 tant qu'il n'est pas arrive. */
+function powerLevels(): number[] {
+  const lo = state.status?.stove.power_min ?? 1, hi = state.status?.stove.power_max ?? 5;
+  return Array.from({ length: Math.max(0, hi - lo + 1) }, (_, i) => lo + i);
+}
+
 async function save(): Promise<void> {
   if (!programs.value) return;
   const sent = edits;
   const payload: ChronoProgramUpdate[] = programs.value.map(p => ({
-    id: p.id, enabled: p.enabled, start: p.start, stop: p.stop, temp_c: p.temp_c, days: p.days.map(d => d.enabled),
+    id: p.id, enabled: p.enabled, start: p.start, stop: p.stop, temp_c: p.temp_c, power: p.power,
+    days: p.days.map(d => d.enabled),
   }));
   result.value = t('Envoi...');
   try {
     const r = await api.saveChrono(payload);
-    result.value = r.ok ? t('{0} écritures', r.writes) : t('erreur');
+    /* Une ecriture refusee par le module (file pleine, valeur hors bornes) : les modifs restent dans la page. */
+    result.value = r.ok ? t('{0} écritures', r.writes)
+      : r.failed ? t('{0} écritures non envoyées au poêle : enregistre à nouveau', r.failed) : t('erreur');
     if (r.ok) {
       if (edits === sent) dirty = false;
       setTimeout(load, RELOAD_AFTER_SAVE_MS);
@@ -68,12 +78,18 @@ onUnmounted(stop);
           <strong class="name">P{{ p.id }}</strong>
           <OpSwitch v-model="p.enabled" @update:model-value="edited">{{ t('Actif') }}</OpSwitch>
         </div>
-        <div class="grid three">
+        <div class="grid" :class="p.power === undefined ? 'three' : 'four'">
           <OpField :label="t('Début')" :control="`chrono-${p.id}-start`"><input :id="`chrono-${p.id}-start`" v-model="p.start" class="op-input" type="time" @input="edited"></OpField>
           <OpField :label="t('Fin')" :control="`chrono-${p.id}-stop`"><input :id="`chrono-${p.id}-stop`" v-model="p.stop" class="op-input" type="time" @input="edited"></OpField>
           <OpField :label="t('Consigne (°C)')" :control="`chrono-${p.id}-temp`">
             <input :id="`chrono-${p.id}-temp`" v-model.number="p.temp_c" class="op-input" type="number" step="1"
                    :min="state.status?.stove.chrono_temp_min" :max="state.status?.stove.chrono_temp_max" @input="edited">
+          </OpField>
+          <!-- Puissance du programme, comme sur la telecommande : seulement quand le type en a une. -->
+          <OpField v-if="p.power !== undefined" :label="t('Puissance')" :control="`chrono-${p.id}-power`">
+            <select :id="`chrono-${p.id}-power`" v-model.number="p.power" class="op-input" @change="edited">
+              <option v-for="n in powerLevels()" :key="n" :value="n">{{ n }}</option>
+            </select>
           </OpField>
         </div>
         <div class="row days">
@@ -93,6 +109,6 @@ onUnmounted(stop);
 .form{display:grid;gap:14px}
 .program{display:grid;gap:10px;padding:14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2)}
 .name{font-size:1.05rem;margin-right:6px}
-@media (min-width:620px){.grid.three{grid-template-columns:repeat(3,1fr)}}
+@media (min-width:620px){.grid.three{grid-template-columns:repeat(3,1fr)}.grid.four{grid-template-columns:repeat(4,1fr)}}
 .days{gap:6px}
 </style>
