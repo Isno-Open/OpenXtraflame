@@ -203,6 +203,16 @@ describe('poele', () => {
     expect(text).toContain('code 99 (inconnu pour ce type)');
     box.alarms = null;
   });
+  it('maintenance : des fumees froides ne se signalent que poele en marche', async () => {
+    box.stove = { state: STOVE_STATE.off, t_smoke: 40 };
+    await settle(5000);
+    expect(app.text()).not.toContain('Températures fumées basses');
+    box.stove = { state: STOVE_STATE.work, t_smoke: 40 };
+    await settle(5000);
+    expect(app.text()).toContain('Températures fumées basses');
+    box.stove = {};
+    await settle(5000);
+  });
   it('maintenance : alarme active, nommee selon le type', async () => {
     box.stove = { alarm_code: 144 };
     await settle(5000);
@@ -223,7 +233,7 @@ describe('poele', () => {
     await go('stove/config');
     const select = app.find('#stove-model');
     const labels = select.findAll('option').map(o => o.text());
-    expect(labels).toEqual(['Aucun choix (I_VENT par défaut)', 'Autre modèle I_CALD', 'Terry Plus (I_CANAL_2)', 'Autre modèle I_CANAL_2', 'Teodora Evo (I_VENT)', 'Amika (I_VENT)', 'Autre modèle I_VENT']);
+    expect(labels).toEqual(['Aucun choix (I_VENT_2 par défaut)', 'Autre modèle I_CALD', 'Terry Plus (I_CANAL_2)', 'Autre modèle I_CANAL_2', 'Teodora Evo (I_VENT)', 'Amika (I_VENT)', 'Autre modèle I_VENT']);
     expect((select.element as HTMLSelectElement).selectedIndex).toBe(3);   // type 3 choisi, modele pas encore garde
     expect(app.text()).toContain('Table active : I_CANAL_2');
     await select.setValue('4');
@@ -282,7 +292,7 @@ describe('a propos', () => {
   it('l\'identite du poele dit si sa table est verifiee, et ou se choisit le type', async () => {
     await go('about');
     expect(app.text()).toContain('adresses vérifiées sur un poêle réel');
-    expect(app.text()).toContain('(sans choix : I_VENT)');
+    expect(app.text()).toContain('(sans choix : I_VENT_2)');
     expect(app.text()).toContain('matricola');
   });
 });

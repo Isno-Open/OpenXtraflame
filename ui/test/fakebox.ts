@@ -48,7 +48,8 @@ export const config = (): Config => ({
     { id: 3, name: 'I_CANAL_2', models: ['Terry Plus'] },
     { id: 8, name: 'I_VENT', models: ['Teodora Evo', 'Amika'] },
   ],
-  stove_type_default: 'I_VENT',
+  /* Le firmware dit I_VENT ; un autre nom ici prouve que la page lit celui du module au lieu de le recopier. */
+  stove_type_default: 'I_VENT_2',
   cloud_enabled: false, cloud_supported: true, tc2_username: 'moi@exemple.com', tc2_password_set: true, tc2_stove_id: '42', tc2_stove_model: 'Teodora',
   pellet: {
     tank_capacity_kg: 15, consumption_p1: 0.6, consumption_p2: 0.9, consumption_p3: 1.2, consumption_p4: 1.5, consumption_p5: 1.8,
