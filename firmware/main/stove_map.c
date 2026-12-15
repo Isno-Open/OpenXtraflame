@@ -76,9 +76,9 @@ static const stove_map_t MAPS[13] = {
          * est le thermocouple de la chambre (« sonde K courbe en chambre » de
          * la vue éclatée) : retiré de son logement poêle éteint, il est
          * descendu à 28 °C, remis il remonte (76). La sonde des fumées, à la
-         * sortie vers le conduit juste après l'extracteur, est 0x15 : les
-         * canaux démarrent quand elle atteint 115-116 °C, le seuil de
-         * l'échangeur suivant les fumées. °C sans conversion. */
+         * sortie vers le conduit juste après l'extracteur, est 0x15. Les
+         * ventilateurs des canaux démarrent quand 0x5A dépasse 150 °C
+         * (docs/REGISTRES.md). °C sans conversion. */
         .t_fumes = 0x15,
         .t_chamber_k = 0x5A,
         /* Température de la carte, ÷ 2 : 59 et 58 quand le menu « Stato

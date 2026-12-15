@@ -821,10 +821,8 @@ esp_err_t mqtt_bridge_publish_discovery(void)
             cJSON_AddStringToObject(p, "value_template", tpl);
             /* Mêmes bornes que mn_set_chrono_setpoint (propres au type). */
             const stove_map_t *sm = mn_stove_map();
-            int lo = sm->chrono_max ? sm->chrono_min : MN_SETPOINT_MIN_C;
-            int hi = sm->chrono_max ? sm->chrono_max : MN_SETPOINT_MAX_C;
-            cJSON_AddNumberToObject(p, "min", lo);
-            cJSON_AddNumberToObject(p, "max", hi);
+            cJSON_AddNumberToObject(p, "min", sm->chrono_min);
+            cJSON_AddNumberToObject(p, "max", sm->chrono_max);
             cJSON_AddNumberToObject(p, "step", 1);
             cJSON_AddStringToObject(p, "unit_of_measurement", "°C");
             cJSON_AddStringToObject(p, "mode", "box");
@@ -1171,8 +1169,14 @@ esp_err_t mqtt_bridge_publish_discovery(void)
         publish_disco("button", "reset_alarm", p);
     }
 
-    /* --- Number Setpoint T° --- */
-    {
+    /* --- Number Setpoint T° ---
+     * Seulement si le type a une consigne réglable (amb_max != 0) : sinon
+     * mn_set_setpoint refuse, et l'entité retenue est retirée de HA. */
+    if (mn_stove_map()->amb_max == 0) {
+        char t[192];
+        snprintf(t, sizeof(t), "homeassistant/number/%s/setpoint/config", device_id);
+        esp_mqtt_client_publish(client, t, "", 0, 1, 1);  /* retained empty = delete */
+    } else {
         cJSON *p = cJSON_CreateObject();
         cJSON_AddStringToObject(p, "name", "Consigne température");
         cJSON_AddStringToObject(p, "state_topic", state_topic);
@@ -1181,8 +1185,8 @@ esp_err_t mqtt_bridge_publish_discovery(void)
         snprintf(cmd, sizeof(cmd), "%s/cmd/setpoint", sub_topic_prefix);
         cJSON_AddStringToObject(p, "command_topic", cmd);
         const stove_map_t *sm = mn_stove_map();
-        cJSON_AddNumberToObject(p, "min", sm->amb_max ? sm->amb_min : MN_SETPOINT_MIN_C);
-        cJSON_AddNumberToObject(p, "max", sm->amb_max ? sm->amb_max : MN_SETPOINT_MAX_C);
+        cJSON_AddNumberToObject(p, "min", sm->amb_min);
+        cJSON_AddNumberToObject(p, "max", sm->amb_max);
         cJSON_AddNumberToObject(p, "step", 1);
         cJSON_AddStringToObject(p, "unit_of_measurement", "°C");
         cJSON_AddStringToObject(p, "mode", "slider");

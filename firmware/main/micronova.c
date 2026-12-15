@@ -141,10 +141,16 @@ stove_type_t mn_detected_stove_type(void)
     if (config_nvs_read_stove_secrets(cached_secure_code, sizeof(cached_secure_code),
                                        cached_stove_model, sizeof(cached_stove_model),
                                        cached_matricola,   sizeof(cached_matricola)) == ESP_OK) {
-        cached_stove_type = detect_type_from_model(cached_stove_model, cached_matricola);
-        ESP_LOGI(TAG, "Stove detection: model='%s' matricola='%s' -> stove_type=%s",
+        stove_type_t guess = detect_type_from_model(cached_stove_model, cached_matricola);
+        /* La table du type choisit les adresses d'ÉCRITURE (puissance,
+         * consigne, programmes). Le préfixe n'est qu'une heuristique et le
+         * Black Label n'offre pas de choix manuel pour la corriger : une table
+         * non vérifiée n'est pas retenue, le module garde I_VENT, comme avant
+         * les tables par type (relecture de la PR #13). */
+        cached_stove_type = stove_map_get(guess)->verified ? guess : STOVE_TYPE_I_VENT;
+        ESP_LOGI(TAG, "Stove detection: model='%s' matricola='%s' -> guess=%s, stove_type=%s",
                  cached_stove_model, cached_matricola,
-                 mn_stove_type_name(cached_stove_type));
+                 mn_stove_type_name(guess), mn_stove_type_name(cached_stove_type));
     } else {
         cached_stove_type = STOVE_TYPE_I_VENT;
         ESP_LOGW(TAG, "Stove detection: secret1 unavailable -> fallback I_VENT");
@@ -779,7 +785,6 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
     if (cksum != expected_cksum) {
         ESP_LOGW(TAG, "bad additive cksum reg=0x%03X: got 0x%02X expected 0x%02X (val=0x%02X)",
                  reg_addr, cksum, expected_cksum, value);
-        mn_bad_cksum_count++;
         /* Lecture : réponse corrompue (parasite sur le bus), on ne la garde
          * PAS. Avant, la valeur entrait dans l'ombre : une consigne 22 lue
          * 221 (0xDD) le temps d'un cycle, et pire, un faux code d'alarme
@@ -788,6 +793,9 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
          * suivant de la liste (aucune relance, pas de trafic en plus).
          * Écriture : inchangé (l'ombre prend la valeur voulue plus bas). */
         if (!is_write) {
+            /* Les écritures n'y comptent pas : leur « réponse » est la fin de
+             * l'écho, dont la somme ne correspond presque jamais. */
+            mn_bad_cksum_count++;
             mn_debug_push(MN_DIR_TX_REPLY, addr, value);
             return false;
         }
@@ -1607,9 +1615,6 @@ char *mn_ram_dump_json(void)
 
 /* Return runtime UART stats for audit: total frames RX + TX, ms since
  * last stove read, checksum error count, uptime. */
-/* Dumper les 4 programmes chrono depuis le shadow.
- * Chaque programme = start(8), stop(8), day1..7(1 chacun), temp(1). Adresses
- * contiguës, on lit à partir de MN_EEP_CHRONO<N>_START. */
 /* Ce que la table du type choisi sait du poêle, en plus du snapshot commun :
  * identité du type, et seulement les registres qui EXISTENT pour ce type.
  * Lit l'ombre (aucun trafic bus). Températures RAM : seules ambiance et eau
@@ -1717,6 +1722,9 @@ char *mn_stove_extra_json(void)
     return s;
 }
 
+/* Dumper les 4 programmes chrono depuis le shadow.
+ * Chaque programme = start(8), stop(8), day1..7(1 chacun), temp(1). Adresses
+ * contiguës, on lit à partir de MN_EEP_CHRONO<N>_START. */
 char *mn_chrono_json(void)
 {
     static const uint16_t prog_start_addr[4] = {
