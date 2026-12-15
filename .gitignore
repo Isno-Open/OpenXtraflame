@@ -25,3 +25,6 @@ analysis/strings/
 # Sorties de scripts/release.sh
 firmware/build-*/
 dist/
+
+# Interface web (ui/) : paquets npm et construction (tools/build_ui.sh)
+ui/node_modules/

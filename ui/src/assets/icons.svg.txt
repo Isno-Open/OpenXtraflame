@@ -1,0 +1,13 @@
+<symbol id="i-gauge" viewBox="0 0 32 32">
+    <rect x="2" y="2" width="28" height="28" rx="7.5" fill="#DCD8E4"/><rect x="3.2" y="3.2" width="25.6" height="25.6" rx="6.4" fill="#F7F5FA"/>
+    <path d="M7.5 21a8.5 8.5 0 0 1 17 0" stroke="#A9A4B8" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M7.5 21a8.5 8.5 0 0 1 4.3-7.4" stroke="#43C463" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M16 21 21 14.5" stroke="#F4433C" stroke-width="2.4" stroke-linecap="round"/><circle cx="16" cy="21" r="2.3" fill="#6B6880"/>
+  </symbol>
+<symbol id="i-stove" viewBox="0 0 32 32">
+    <rect x="6" y="2.5" width="20" height="25" rx="3" fill="#6B6880"/><rect x="7.6" y="4" width="16.8" height="4" rx="1.2" fill="#A9A4B8"/>
+    <rect x="9" y="10" width="14" height="13.5" rx="2" fill="#2B2838"/>
+    <path d="M16 11.8c-2.6 3-4.2 5.4-4.2 7.6a4.2 4.2 0 0 0 8.4 0c0-2.2-1.6-4.6-4.2-7.6z" fill="#F4433C"/>
+    <path d="M16 16.4c-1.2 1.4-1.9 2.5-1.9 3.4a1.9 1.9 0 0 0 3.8 0c0-.9-.7-2-1.9-3.4z" fill="#FFC94A"/>
+    <rect x="8" y="27.5" width="3" height="2.5" rx=".8" fill="#A9A4B8"/><rect x="21" y="27.5" width="3" height="2.5" rx=".8" fill="#A9A4B8"/>
+  </symbol>

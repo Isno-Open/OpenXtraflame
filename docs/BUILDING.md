@@ -6,6 +6,27 @@
 - USB-UART adaptateur (=CH340G, CP2102, FT232) 3.3V logic
 - ESP32 dev board OU module Extraflame Black Label
 
+## Interface web (à construire d'abord)
+
+L'interface du module vit dans `ui/` (Vue 3, TypeScript, Vite). Le firmware
+embarque `ui/dist`, compressé à la configuration (`tools/gzip_web.py`) : sans
+lui, CMake s'arrête et le dit.
+
+```bash
+git submodule update --init ui/shared   # isno-ui, les composants communs ISNO
+tools/build_ui.sh                       # npm s'il est installé, sinon Docker
+```
+
+`build_ui.sh` refuse un `ui/shared` qui n'est pas au commit que le dépôt
+épingle. Pour travailler la page contre un vrai module, sans reflasher :
+
+```bash
+cd ui && npm ci && BOX=192.168.1.50 npm run dev
+```
+
+Les essais de l'interface tournent contre un faux module :
+`cd ui && npm test`.
+
 ## Build via Docker (=recommandé)
 
 Le container `Dockerfile.esp-idf` contient déjà tout l'environnement Espressif.

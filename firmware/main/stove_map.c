@@ -38,10 +38,15 @@
                   .al_press_max = 0x98
 #define RAM_WATER .t_puffer_sup = 0xE0, .t_puffer_inf = 0xE2, .t_boiler = 0xDF, .t_h2o_rit = 0x6C
 
+/* Modèles commerciaux d'un type (docs/POELES.md), pour le choix dans la page :
+ * le firmware ne garde que le type, le modèle ne sert qu'à l'affichage. */
+#define MODELS(...) ((const char *const[]){ __VA_ARGS__, NULL })
+#define NO_MODELS   ((const char *const[]){ NULL })
+
 /* Indexé par stove_type_t (1..12) ; l'ordre est celui des colonnes de REGISTRES.md. */
 static const stove_map_t MAPS[13] = {
     [STOVE_TYPE_I_CALD] = {
-        .name = "I_CALD", .amb_min = 0, .amb_max = 0, .chrono_min = 65, .chrono_max = 80,
+        .name = "I_CALD", .models = NO_MODELS, .amb_min = 0, .amb_max = 0, .chrono_min = 65, .chrono_max = 80,
         .set_power = E(0x7F), .set_amb = E(0x7D), .tang_vel = E(0x44),
         .can1_vel = E(0xAB), .can1_temp = E(0x80),
         CHR_EN_AF, CHR_P_8E, H_BANK0, TOT_BANK0,
@@ -51,7 +56,9 @@ static const stove_map_t MAPS[13] = {
         .al_blocco_coclea = 0xCA, .al_sonda_camera = 0xCD, .al_corrente_max = 0xC1,
     },
     [STOVE_TYPE_I_CANAL] = {
-        .name = "I_CANAL", AMB_6_38,
+        .name = "I_CANAL",
+        .models = MODELS("Angela Plus Evo", "Dahiana Plus", "Gabriella Plus", "Giusy Plus Evo 2.0", "Klaudia Plus", "Leyla Elite (Dal Zotto)", "Marilena Plus", "Marilena Plus AD"),
+        AMB_6_38,
         .set_power = E(0x7F), .set_amb = E(0x7D), .tang_vel = E(0x44),
         .can1_vel = E(0xAB), .can1_temp = E(0x80),
         CHR_EN_AF, CHR_P_8E, H_BANK0, TOT_BANK0,
@@ -59,7 +66,9 @@ static const stove_map_t MAPS[13] = {
         .al_comando_coclea = 0x82,
     },
     [STOVE_TYPE_I_CANAL_2] = {
-        .name = "I_CANAL_2", .verified = true, .fan_modes = true, AMB_6_38,
+        .name = "I_CANAL_2",
+        .models = MODELS("Terry Plus"),
+        .verified = true, .fan_modes = true, AMB_6_38,
         .set_power = E(0x7F), .set_amb = E(0x7D), .tang_vel = E(0x44),
         .can1_vel = E(0xAB), .can2_vel = E(0xAC), .can1_temp = E(0x80), .can2_temp = E(0x81),
         CHR_EN_AF, CHR_P_9E, H_BANK0, TOT_BANK1,
@@ -99,7 +108,9 @@ static const stove_map_t MAPS[13] = {
         .al_porta_aperta = 0x90,
     },
     [STOVE_TYPE_I_CANAL_3] = {
-        .name = "I_CANAL_3", AMB_6_38,
+        .name = "I_CANAL_3",
+        .models = MODELS("Comfort P85 Plus", "Inserto 850 Elite (Dal Zotto)", "Teorema Plus"),
+        AMB_6_38,
         .set_power = E(0x7F), .set_amb = E(0x7D), .tang_vel = E(0x44),
         .can1_vel = E(0xAB), .can2_vel = E(0xAC), .can1_temp = E(0x80), .can2_temp = E(0x81),
         CHR_EN_AF, CHR_P_9E, .checkpellet = E(0xC6), H_BANK0, TOT_BANK1,
@@ -107,7 +118,9 @@ static const stove_map_t MAPS[13] = {
         .al_comando_coclea = 0x82,
     },
     [STOVE_TYPE_I_CANAL_4] = {
-        .name = "I_CANAL_4", AMB_6_38,
+        .name = "I_CANAL_4",
+        .models = MODELS("Comfort P70 Air Plus"),
+        AMB_6_38,
         .set_power = E(0x7F), .set_amb = E(0x7D), .tang_vel = E(0x44),
         .can1_vel = E(0xAB), .can1_temp = E(0x80),
         CHR_EN_AF, CHR_P_9E, .checkpellet = E(0xC6), H_BANK0, TOT_BANK1,
@@ -115,7 +128,9 @@ static const stove_map_t MAPS[13] = {
         .al_comando_coclea = 0x82,
     },
     [STOVE_TYPE_I_IDRO] = {
-        .name = "I_IDRO", .amb_min = 6, .amb_max = 38, .temp_min = 65, .temp_max = 80,
+        .name = "I_IDRO",
+        .models = MODELS("Raffaella Idro H15", "Raffaella Idro H18", "Rosanna Idro"),
+        .amb_min = 6, .amb_max = 38, .temp_min = 65, .temp_max = 80,
         .chrono_min = 65, .chrono_max = 80,
         .set_power = E(0x45), .set_amb = E(0x30), .set_temp = E(0x31),
         .tang_enable = E(0x3F), .tang_vel = E(0x40),
@@ -125,7 +140,9 @@ static const stove_map_t MAPS[13] = {
         AL_WATER, .al_sonda_h20 = 0x81, .al_comando_coclea = 0xC9, .al_sovratemp_h2o = 0x82,
     },
     [STOVE_TYPE_I_IDRO_2] = {
-        .name = "I_IDRO_2", .amb_min = 6, .amb_max = 40, .temp_min = 65, .temp_max = 80,
+        .name = "I_IDRO_2",
+        .models = MODELS("Fiandra Idro Evo", "Guenda Idro"),
+        .amb_min = 6, .amb_max = 40, .temp_min = 65, .temp_max = 80,
         .chrono_min = 65, .chrono_max = 80,
         .set_power = E(0x45), .set_amb = E(0x30), .set_temp = E(0x31),
         .tang_enable = E(0x3F), .tang_vel = E(0x40), .chrono_enable = E(0xB8),
@@ -136,21 +153,27 @@ static const stove_map_t MAPS[13] = {
         .al_guasto_botola = 0x84, .al_corrente_max = 0xC1,
     },
     [STOVE_TYPE_I_VENT] = {
-        .name = "I_VENT", .verified = true, .pr_table = true, AMB_6_38,
+        .name = "I_VENT",
+        .models = MODELS("Amika", "Angela Evo", "Annabella AD Evo", "Dahiana", "Debby", "Debby CX", "Giusy Evo 2.0", "Ketty Evo 2.0", "Klaudia", "Luce", "Moira Evo", "Pamela Crystal", "Pamela Steel", "Sabry", "Serafina Lux Evo", "Serafina Petra Evo", "Souvenir Lux Evo", "Souvenir Petra Evo", "Souvenir Steel Evo", "Teodora Evo", "Teorema"),
+        .verified = true, .pr_table = true, AMB_6_38,
         .set_power = E(0x7F), .set_amb = E(0x7D), .tang_vel = E(0x44),
         CHR_EN_AF, CHR_P_8E, H_BANK0, TOT_BANK0,
         .tamb = 0x01, .mod = 0xA5,
         .al_comando_coclea = 0x82, .al_blocco_coclea = 0x81,
     },
     [STOVE_TYPE_I_VENT_2] = {
-        .name = "I_VENT_2", AMB_6_38,
+        .name = "I_VENT_2",
+        .models = MODELS("Comfort P70 Air", "Comfort P85", "Inserto 700 Air (Dal Zotto)"),
+        AMB_6_38,
         .set_power = E(0x7F), .set_amb = E(0x7D), .tang_vel = E(0x44),
         CHR_EN_AF, CHR_P_9E, .checkpellet = E(0xC6), H_BANK0, TOT_BANK1,
         .tamb = 0x01, .mod = 0x73, .causa_st7 = 0x75, .serbatoio_vuoto = 0xB2,
         .al_comando_coclea = 0x82,
     },
     [STOVE_TYPE_I_VENT_3] = {
-        .name = "I_VENT_3", AMB_6_38,
+        .name = "I_VENT_3",
+        .models = MODELS("Mietta Evo", "Sinfony"),
+        AMB_6_38,
         .set_power = E(0x7F), .set_amb = E(0x7D), .tang_vel = E(0x44),
         .can1_vel = E(0xAB), .can1_temp = E(0x7E),
         CHR_EN_AF, CHR_P_9E, H_BANK0, TOT_BANK1,
@@ -159,14 +182,14 @@ static const stove_map_t MAPS[13] = {
         .al_sonda_camera = 0xCD, .al_corrente_max = 0x88,
     },
     [STOVE_TYPE_I_VENT_4] = {
-        .name = "I_VENT_4", AMB_6_38,
+        .name = "I_VENT_4", .models = NO_MODELS, AMB_6_38,
         .set_power = E(0x7F), .set_amb = E(0x7D), .tang_vel = E(0x44),
         CHR_EN_AF, CHR_P_8E, H_BANK0, TOT_BANK0,
         .tamb = 0x01, .mod = 0xA5,
         .al_comando_coclea = 0x82, .al_blocco_coclea = 0x81,
     },
     [STOVE_TYPE_I_VENT_5] = {
-        .name = "I_VENT_5", .amb_min = 6, .amb_max = 41, .chrono_min = 6, .chrono_max = 41,
+        .name = "I_VENT_5", .models = NO_MODELS, .amb_min = 6, .amb_max = 41, .chrono_min = 6, .chrono_max = 41,
         .set_power = E(0x7F), .set_amb = E(0x7D),
         .tang_enable = E(0x3F), .tang_vel = E(0x40), .chrono_enable = E(0xAE),
         CHR_EN_AF, H_BANK0, TOT_BANK1,   /* pas de puissance par programme */

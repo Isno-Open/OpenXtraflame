@@ -190,10 +190,13 @@ Voir :
 ## Build
 
 ```bash
-# Les deux cibles, dans le conteneur ESP-IDF du projet (version : Dockerfile.esp-idf)
+# Toutes les cartes de boards/, interface web comprise, dans le conteneur ESP-IDF du projet
+# (version : Dockerfile.esp-idf)
 bash scripts/release.sh
 
-# Ou une seule carte, à la main :
+# Ou une seule carte, à la main : l'interface web (ui/) d'abord, le firmware l'embarque
+git submodule update --init ui/shared
+tools/build_ui.sh
 docker compose build
 docker compose run --rm esp-idf idf.py -B build-blacklabel -DBOARD=blacklabel build
 docker compose run --rm esp-idf idf.py -B build-external -DBOARD=external build
@@ -224,7 +227,6 @@ OpenXtraflame/
 │       ├── log_ring.c/h         # 32KB ring buffer pour /debug/logs
 │       ├── ota.c/h              # OTA subsystem + rollback safety
 │       ├── leds.c/h             # status indicators
-│       ├── web/                 # index.html + style.css + script.js embedded
 │       └── certs/
 │           └── extraflame_ca.pem # CA Omnyvore (=extrait du dump firmware)
 ├── docs/
@@ -241,9 +243,13 @@ OpenXtraflame/
 │   ├── OTA.md                   # procédure mise à jour
 │   ├── RELATED_PROJECTS.md
 │   └── IDEAS.md                 # backlog features
+├── ui/                          # interface web (Vue 3 + TypeScript + Vite), embarquée compressée
+│   ├── src/                     # écrans, couche API, dictionnaire (i18n/dict.ts)
+│   ├── test/                    # essais Vitest contre un faux module
+│   └── shared/                  # isno-ui (sous-module) : composants et charte communs ISNO
 ├── analysis/                    # reverse engineering notes brutes
 ├── ha-config/                   # exemples HA yaml
-└── tools/                       # scripts helpers (=make_esp32_elf, ghidra, qemu)
+└── tools/                       # build_ui.sh, gen_board.py, gzip_web.py, contrôles, helpers reverse
 ```
 
 ## Roadmap

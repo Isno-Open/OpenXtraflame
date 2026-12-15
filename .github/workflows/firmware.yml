@@ -1,0 +1,147 @@
+# L'interface web (ui/, Vue 3 + TypeScript + Vite) puis le firmware de CHAQUE carte declaree, sur les runners de
+# GitHub (depot public : n'importe qui peut ouvrir une PR, son code ne tourne pas sur nos machines).
+#
+# Les cartes ne sont pas listees ici : elles viennent de boards/*.json, seul endroit ou une carte se declare.
+# L'image ESP-IDF vient de Dockerfile.esp-idf, seule declaration de sa version.
+name: Firmware
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+# pipefail : sans lui, un `docker run ... | tail` rend le code de `tail`, donc 0, et un echec passe au vert.
+defaults:
+  run:
+    shell: bash -eo pipefail {0}
+
+jobs:
+  cartes:
+    name: Cartes et controles de l'interface
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrice: ${{ steps.lire.outputs.matrice }}
+    steps:
+      # Avec ui/shared (isno-ui) : les deux controles le lisent, et refusent un dossier absent.
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - id: lire
+        name: Lire les cartes declarees dans boards/
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, glob, os
+          cartes = []
+          for f in sorted(glob.glob('boards/*.json')):
+              nom = os.path.basename(f)[:-5]
+              mcu = json.load(open(f)).get('mcu')
+              if not mcu:
+                  raise SystemExit(f"{f} ne declare pas de mcu")
+              cartes.append({"board": nom, "target": mcu})
+          if not cartes:
+              raise SystemExit("aucune carte dans boards/")
+          print("matrice=" + json.dumps(cartes))
+          PY
+      # Pas de alert/confirm/prompt : la page confirme dans la page (ask, OpConfirm).
+      - name: Aucune boite du navigateur dans l'interface
+        run: python3 tools/check_web_dialogs.py
+      # Les composants communs vivent dans isno-ui (ui/shared) : une copie dans ui/src compilerait sans erreur,
+      # avec deux definitions du meme composant.
+      - name: Aucune copie d'isno-ui dans ui/src
+        run: python3 tools/isno_ui_paths.py --check
+      # Temoins : chaque controle doit refuser ce qu'il interdit. Un controle qui ne sait plus echouer passe au vert
+      # sans rien regarder ; ces etapes echouent alors.
+      - name: Temoin, une boite du navigateur est refusee
+        run: |
+          echo "confirm('temoin');" > ui/src/temoin.ts
+          if python3 tools/check_web_dialogs.py; then echo "::error::check_web_dialogs.py accepte confirm()"; exit 1; fi
+          rm ui/src/temoin.ts
+      - name: Temoin, une copie d'un composant d'isno-ui est refusee
+        run: |
+          cp ui/shared/src/components/OpCard.vue ui/src/OpCard.vue
+          if python3 tools/isno_ui_paths.py --check; then echo "::error::isno_ui_paths.py accepte une copie d'OpCard.vue"; exit 1; fi
+          rm ui/src/OpCard.vue
+
+  interface:
+    name: Interface web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      # Meme version que l'image de tools/build_ui.sh.
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26.15.0
+      - name: Construire ui/ (npm ci, vue-tsc, vite build)
+        run: tools/build_ui.sh
+      - name: Essais de l'interface (Vitest, faux module)
+        working-directory: ui
+        run: npm test
+      - name: Poids de l'interface (gzip)
+        run: |
+          for f in ui/dist/*; do
+            echo "::notice title=Interface::$(basename "$f") = $(gzip -9c "$f" | wc -c) octets compresses"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: interface-web
+          path: ui/dist
+          retention-days: 14
+      # Temoin du controle de build_ui.sh, place apres l'envoi de ui/dist : un ui/shared decale d'un commit doit
+      # etre refuse. Si l'appel du controle disparait, build_ui.sh reconstruit sans rien dire et l'etape echoue.
+      - name: Temoin, un ui/shared qui n'est pas au commit epingle est refuse
+        run: |
+          git -C ui/shared -c user.name=temoin -c user.email=temoin@invalid commit -q --allow-empty -m temoin
+          if tools/build_ui.sh; then
+            echo "::error::build_ui.sh accepte un ui/shared qui n'est pas au commit epingle"
+            exit 1
+          fi
+
+  build:
+    name: Firmware ${{ matrix.carte.board }}
+    needs: [cartes, interface]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        carte: ${{ fromJSON(needs.cartes.outputs.matrice) }}
+    steps:
+      - uses: actions/checkout@v7
+      # Construite par la tache interface : l'image ESP-IDF n'a pas Node.
+      - uses: actions/download-artifact@v8
+        with:
+          name: interface-web
+          path: ui/dist
+      - name: Compiler ${{ matrix.carte.board }} (${{ matrix.carte.target }})
+        run: |
+          image="$(sed -n 's/^FROM //p' Dockerfile.esp-idf)"
+          [ -n "$image" ] || { echo "::error::image ESP-IDF introuvable dans Dockerfile.esp-idf"; exit 1; }
+          B=build-ci
+          # -u : le conteneur ecrit sous l'utilisateur du runner (sinon tout sort en root). HOME=/tmp : cet
+          # utilisateur n'a pas de foyer dans l'image.
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD":/w -w /w/firmware "$image" \
+            bash -c "idf.py -B $B -DSDKCONFIG=$B/sdkconfig -DIDF_TARGET=${{ matrix.carte.target }} -DBOARD=${{ matrix.carte.board }} build"
+      # L'image doit tenir dans un emplacement OTA, lu dans firmware/partitions.csv (pas recopie ici).
+      - name: Taille de l'image face a l'emplacement OTA
+        run: |
+          slot=$(awk -F, '$1 ~ /^ota_0/ { gsub(/ /, "", $5); print $5 }' firmware/partitions.csv)
+          [ -n "$slot" ] || { echo "::error::ota_0 introuvable dans firmware/partitions.csv"; exit 1; }
+          slot=$((slot))
+          size=$(stat -c%s firmware/build-ci/openextraflame.bin)
+          echo "::notice title=${{ matrix.carte.board }}::openextraflame.bin = $size octets sur $slot ($((100 * size / slot)) %), reste $((slot - size))"
+          [ "$size" -le "$slot" ] || { echo "::error::l'image depasse l'emplacement OTA"; exit 1; }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware-${{ matrix.carte.board }}
+          path: |
+            firmware/build-ci/*.bin
+            firmware/build-ci/*.map
+          retention-days: 14

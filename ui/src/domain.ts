@@ -1,0 +1,71 @@
+// Les valeurs du domaine, declarees une seule fois : le code s'y refere par leur nom, il ne compare pas de texte
+// ecrit a la main. Les valeurs qui partent sur le fil (routes, champs du firmware) gardent la forme que le
+// firmware attend : seul le nom, cote interface, est en anglais.
+//
+// Celles qui recopient une definition du firmware (etats OTA, sens d'une trame, etats du poele) sont verifiees
+// contre leur en-tete C par test/firmware-contract.test.ts : une divergence fait echouer les essais.
+
+type ValueOf<T> = T[keyof T];
+
+/* Onglets et sections : les ancres d'adresse (#stove/maint, #network/wifi...). */
+export const TAB = {
+  dashboard: 'dashboard', stove: 'stove', schedule: 'chrono', network: 'network', ota: 'ota', system: 'system', about: 'about',
+} as const;
+export type TabId = ValueOf<typeof TAB>;
+export const SECTION = {
+  consumption: 'conso', maintenance: 'maint', settings: 'config',
+  wifi: 'wifi', mqtt: 'mqtt', cloud: 'cloud',
+  device: 'device', bus: 'bus', log: 'log',
+} as const;
+export type SectionId = ValueOf<typeof SECTION>;
+
+/* Commandes du poele : la fin de la route /api/stove/<commande> (web_ui.c, handle_stove_cmd). */
+export const STOVE_COMMAND = { on: 'on', off: 'off', resetAlarm: 'reset_alarm' } as const;
+export type StoveCommand = ValueOf<typeof STOVE_COMMAND>;
+/* Reglages envoyes en fin de route : /api/stove/setpoint/<degres>, /api/stove/power/<niveau>. */
+export const STOVE_SETTING = { setpoint: 'setpoint', power: 'power' } as const;
+export type StoveSetting = ValueOf<typeof STOVE_SETTING>;
+
+/* Etats de /ota/status (champ state) : ota_state_t de firmware/main/ota.h. */
+export const OTA_STATE = { idle: 0, receiving: 1, verifying: 2, applying: 3, rebooting: 4, failed: 99 } as const;
+export type OtaState = ValueOf<typeof OTA_STATE>;
+
+/* Etats du poele (champ state de /status.json) : mn_stove_state_t (MN_STATE_*) de firmware/main/micronova.h. */
+export const STOVE_STATE = {
+  off: 0, starting: 1, loadingPellets: 2, ignition: 3, work: 4, brazierCleaning: 5, finalCleaning: 6, standby: 7, alarm: 8, memoryAlarm: 9,
+} as const;
+export type StoveState = ValueOf<typeof STOVE_STATE>;
+
+/* Ventilation en MODE, sur les types ou fan_modes est vrai (Terry Plus) : SM_FAN_MODE_* de firmware/main/stove_map.h. */
+export const FAN_MODE = { off: 0, comfort: 1, auto: 2 } as const;
+export type FanMode = ValueOf<typeof FAN_MODE>;
+
+/* Sens d'une trame du bus Micronova (champ dir de /debug/uart) : MN_DIR_* de firmware/main/micronova.h. */
+export const FRAME_DIR = { rxRead: 0, rxWrite: 1, txReply: 2 } as const;
+export type FrameDir = ValueOf<typeof FRAME_DIR>;
+
+/* Zone d'un parametre technicien : ce qu'il touche, et donc s'il se modifie depuis la page. */
+export const SAFETY = { safe: 'safe', combustion: 'combustion', danger: 'danger' } as const;
+export type Safety = ValueOf<typeof SAFETY>;
+
+/* Gravite d'une conclusion du diagnostic. */
+export const SEVERITY = { critical: 'critical', warning: 'warning', info: 'info' } as const;
+export type Severity = ValueOf<typeof SEVERITY>;
+
+/* Comportement du Guardian Mode (champ guardian_action de /config.json, guardian_action_mode du firmware). */
+export const GUARDIAN_ACTION = { archive: 0, notify: 1, autoApply: 2 } as const;
+export type GuardianAction = ValueOf<typeof GUARDIAN_ACTION>;
+
+/* Langues de la page, et la locale de chacune pour les dates. */
+export const LANG = { fr: 'fr', it: 'it', en: 'en' } as const;
+export type Lang = ValueOf<typeof LANG>;
+export const LOCALE: Record<Lang, string> = { fr: 'fr-FR', it: 'it-IT', en: 'en-GB' };
+/* Langue d'une page ouverte depuis un navigateur dans une autre langue que les trois. */
+export const FALLBACK_LANG: Lang = LANG.en;
+
+/* Cles du navigateur (localStorage) : voir storage-keys.ts, lu aussi par vite.config.ts. */
+export { LANG_STORAGE_KEY, STOVE_MODEL_STORAGE_KEY, THEME_STORAGE_KEY } from './storage-keys';
+
+/* Valeurs communes aux interfaces ISNO, declarees dans isno-ui (ui/shared). */
+export { BUTTON, THEME, TONE, type ButtonVariant, type Theme, type Tone } from '#isno-ui/kinds';
+export { HTTP_CONFLICT } from '#isno-ui/lib/http';

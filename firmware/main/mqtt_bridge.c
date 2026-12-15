@@ -1170,9 +1170,9 @@ esp_err_t mqtt_bridge_publish_discovery(void)
     }
 
     /* --- Number Setpoint T° ---
-     * Seulement si le type a une consigne réglable (amb_max != 0) : sinon
-     * mn_set_setpoint refuse, et l'entité retenue est retirée de HA. */
-    if (mn_stove_map()->amb_max == 0) {
+     * Seulement si le type a une consigne réglable (mn_setpoint_settable) :
+     * sinon mn_set_setpoint refuse, et l'entité retenue est retirée de HA. */
+    if (!mn_setpoint_settable()) {
         char t[192];
         snprintf(t, sizeof(t), "homeassistant/number/%s/setpoint/config", device_id);
         esp_mqtt_client_publish(client, t, "", 0, 1, 1);  /* retained empty = delete */
