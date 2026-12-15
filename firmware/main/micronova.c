@@ -248,17 +248,41 @@ static esp_err_t mn_run_request(stove_request_t request)
     return r;
 }
 
-static esp_err_t mn_run_request_locked(stove_request_t request)
+/* Ce que la décision voit, sous mn_cmd_mutex : l'état lu dans la mémoire du
+ * bus (pas l'instantané rafraîchi chaque seconde), s'il vient d'une vraie
+ * lecture, et la commande en attente si elle vaut encore (même état, pas
+ * périmée). Une seule lecture pour l'exécution et pour la page. */
+typedef struct { uint8_t state; bool known; stove_pending_t pending; } mn_cmd_view_t;
+
+static mn_cmd_view_t mn_cmd_view(void)
 {
     mn_stove_state_snapshot_t snap = { 0 };
     mn_get_snapshot(&snap);
-    /* L'état lu dans la mémoire du bus, pas l'instantané rafraîchi chaque seconde. */
     const uint8_t state = mn_get_ram(MN_RAM_STOVE_STATE);
     const bool known = snap.online && mn_state_read;
-    if (mn_pending != STOVE_PENDING_NONE
+    mn_cmd_view_t v = { .state = state, .known = known, .pending = mn_pending };
+    if (v.pending != STOVE_PENDING_NONE
         && (state != mn_pending_state || esp_timer_get_time() - mn_pending_since_us > MN_PENDING_MAX_MS * 1000LL)) {
-        mn_pending = STOVE_PENDING_NONE;
+        v.pending = STOVE_PENDING_NONE;
     }
+    return v;
+}
+
+bool mn_command_would_write(stove_request_t request)
+{
+    if (mn_cmd_mutex == NULL || xSemaphoreTake(mn_cmd_mutex, pdMS_TO_TICKS(50)) != pdTRUE) return false;
+    const mn_cmd_view_t v = mn_cmd_view();
+    const bool writes = stove_plan(request, v.known, v.state, v.pending).kind == STOVE_PLAN_WRITE;
+    xSemaphoreGive(mn_cmd_mutex);
+    return writes;
+}
+
+static esp_err_t mn_run_request_locked(stove_request_t request)
+{
+    const mn_cmd_view_t view = mn_cmd_view();
+    const uint8_t state = view.state;
+    const bool known = view.known;
+    mn_pending = view.pending;
     const stove_plan_t plan = stove_plan(request, known, state, mn_pending);
     if (plan.kind == STOVE_PLAN_REFUSED) {
         ESP_LOGW(TAG, "command refused (state %d): %s", (int)state, plan.reason);
@@ -305,10 +329,16 @@ esp_err_t mn_set_power(int level)
     return mn_write_bounded((mn_ram_addr_t)mn_stove_map()->set_power, level, MN_POWER_MIN, MN_POWER_MAX);
 }
 
+bool mn_setpoint_settable(void)
+{
+    const stove_map_t *m = mn_stove_map();
+    return m->set_amb != SM_NA && m->amb_max != 0;
+}
+
 esp_err_t mn_set_setpoint(int celsius)
 {
     const stove_map_t *m = mn_stove_map();
-    if (m->set_amb == SM_NA || m->amb_max == 0) return ESP_ERR_NOT_SUPPORTED;
+    if (!mn_setpoint_settable()) return ESP_ERR_NOT_SUPPORTED;
     return mn_write_bounded((mn_ram_addr_t)m->set_amb, celsius, m->amb_min, m->amb_max);
 }
 

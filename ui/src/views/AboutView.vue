@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// A propos : la version, la carte et l'ESP-IDF du firmware, les liens du projet, l'identite du poele (lue dans la
-// partition secret1 preservee a la fabrication), la licence.
+// A propos : la version, la carte et l'ESP-IDF du firmware, les liens du projet, l'identite du poele (le type choisi
+// sur un module externe, detecte dans la partition secret1 sur Black Label, et sa table), la licence.
 import { computed } from 'vue';
 import { state } from '../store';
 import { t } from '../i18n/index';
@@ -21,10 +21,15 @@ const LINKS: { href: string; label: Message }[] = [
 ];
 const config = computed(() => state.config);
 const stove = computed(() => state.status?.stove);
+const model = computed(() => stove.value?.model);
+/* Le modele et la matricola ne viennent que de secret1 : la carte d'origine (celle qui a le pont cloud). */
 const identity = computed<Fact[]>(() => [
   { label: 'stove_type', value: stove.value?.stove_type || '-' },
-  { label: 'stove_model', value: stove.value?.stove_model || t('(vide)') },
-  { label: 'matricola', value: stove.value?.matricola || '-' },
+  { label: 'table', value: model.value ? (model.value.verified ? t('adresses vérifiées sur un poêle réel') : t('adresses du module officiel, non vérifiées sur ce type')) : '-' },
+  ...(config.value?.cloud_supported ? [
+    { label: 'stove_model', value: stove.value?.stove_model || t('(vide)') },
+    { label: 'matricola', value: stove.value?.matricola || '-' },
+  ] : []),
 ]);
 </script>
 
@@ -49,7 +54,7 @@ const identity = computed<Fact[]>(() => [
     <OpCard :title="t('Identité du poêle')">
       <div class="form">
         <FactList :facts="identity" />
-        <p class="hint">{{ t('Détecté auto depuis la partition {0} préservée à la fabrication Extraflame. Si le type ne correspond pas, ouvre une issue GitHub avec matricola + modèle commercial pour enrichir la table.', 'secret1') }}
+        <p class="hint">{{ t('Module externe : le type est choisi dans Poêle › Configuration › Modèle de poêle (sans choix : {0}). Black Label : détecté depuis la partition {1}.', config?.stove_type_default ?? '-', 'secret1') }}
           <a :href="`${REPO_URL}/issues`" target="_blank" rel="noopener">{{ t('Signaler un bug / contribuer') }}</a></p>
       </div>
     </OpCard>

@@ -30,6 +30,16 @@ export type StoveSetting = ValueOf<typeof STOVE_SETTING>;
 export const OTA_STATE = { idle: 0, receiving: 1, verifying: 2, applying: 3, rebooting: 4, failed: 99 } as const;
 export type OtaState = ValueOf<typeof OTA_STATE>;
 
+/* Etats du poele (champ state de /status.json) : mn_stove_state_t (MN_STATE_*) de firmware/main/micronova.h. */
+export const STOVE_STATE = {
+  off: 0, starting: 1, loadingPellets: 2, ignition: 3, work: 4, brazierCleaning: 5, finalCleaning: 6, standby: 7, alarm: 8, memoryAlarm: 9,
+} as const;
+export type StoveState = ValueOf<typeof STOVE_STATE>;
+
+/* Ventilation en MODE, sur les types ou fan_modes est vrai (Terry Plus) : SM_FAN_MODE_* de firmware/main/stove_map.h. */
+export const FAN_MODE = { off: 0, comfort: 1, auto: 2 } as const;
+export type FanMode = ValueOf<typeof FAN_MODE>;
+
 /* Sens d'une trame du bus Micronova (champ dir de /debug/uart) : MN_DIR_* de firmware/main/micronova.h. */
 export const FRAME_DIR = { rxRead: 0, rxWrite: 1, txReply: 2 } as const;
 export type FrameDir = ValueOf<typeof FRAME_DIR>;
@@ -54,7 +64,7 @@ export const LOCALE: Record<Lang, string> = { fr: 'fr-FR', it: 'it-IT', en: 'en-
 export const FALLBACK_LANG: Lang = LANG.en;
 
 /* Cles du navigateur (localStorage) : voir storage-keys.ts, lu aussi par vite.config.ts. */
-export { LANG_STORAGE_KEY, THEME_STORAGE_KEY } from './storage-keys';
+export { LANG_STORAGE_KEY, STOVE_MODEL_STORAGE_KEY, THEME_STORAGE_KEY } from './storage-keys';
 
 /* Valeurs communes aux interfaces ISNO, declarees dans isno-ui (ui/shared). */
 export { BUTTON, THEME, TONE, type ButtonVariant, type Theme, type Tone } from '#isno-ui/kinds';

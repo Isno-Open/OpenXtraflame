@@ -164,6 +164,20 @@ static esp_err_t handle_status_json(httpd_req_t *req)
     const stove_map_t *map = mn_stove_map();
     cJSON_AddNumberToObject(stove, "setpoint_min", map->amb_min);
     cJSON_AddNumberToObject(stove, "setpoint_max", map->amb_max);
+    /* Consigne réglable pour ce type (I_CALD n'en a pas) : la page la retire
+     * sinon, comme l'entité Home Assistant. */
+    cJSON_AddBoolToObject(stove, "setpoint_settable", mn_setpoint_settable());
+    /* Les commandes qui écriraient quelque chose maintenant, décidées par
+     * stove_plan comme à l'exécution : la page n'active que celles-là. Les
+     * clés sont les fins de route /api/stove/<commande>. « off » reste
+     * toujours offert (PR #13, revue Codex) : 0xAA est sans danger, et la
+     * page ne relit l'état que toutes les 5 s, elle ne doit pas cacher
+     * l'arrêt d'un allumage qu'elle ne voit pas encore. */
+    cJSON *commands = cJSON_CreateObject();
+    cJSON_AddBoolToObject(commands, "on",          mn_command_would_write(STOVE_REQUEST_ON));
+    cJSON_AddBoolToObject(commands, "off",         true);
+    cJSON_AddBoolToObject(commands, "reset_alarm", mn_command_would_write(STOVE_REQUEST_CLEAR_ALARM));
+    cJSON_AddItemToObject(stove, "commands", commands);
     /* Bornes de la consigne d'un programme horaire (eau sur chaudière et hydros). */
     cJSON_AddNumberToObject(stove, "chrono_temp_min", map->chrono_min);
     cJSON_AddNumberToObject(stove, "chrono_temp_max", map->chrono_max);
@@ -225,6 +239,25 @@ static esp_err_t handle_config_get(httpd_req_t *req)
     cJSON_AddStringToObject(o, "mqtt_prefix",  g_cfg->mqtt_topic_prefix);
     cJSON_AddBoolToObject(o,   "mqtt_tls",     g_cfg->mqtt_use_tls);
     cJSON_AddNumberToObject(o, "stove_type",   g_cfg->stove_type);
+    /* Les types de poêle et leurs modèles commerciaux (stove_map.c), pour le
+     * choix dans la page, et le type retenu sans choix. La page ne recopie
+     * aucune de ces listes. */
+    {
+        cJSON *types = cJSON_CreateArray();
+        for (int t = 0; t <= 0xFF; t++) {
+            if (!stove_map_type_valid(t)) continue;
+            const stove_map_t *m = stove_map_get((stove_type_t)t);
+            cJSON *e = cJSON_CreateObject();
+            cJSON_AddNumberToObject(e, "id", t);
+            cJSON_AddStringToObject(e, "name", m->name);
+            cJSON *models = cJSON_CreateArray();
+            for (const char *const *n = m->models; n && *n; n++) cJSON_AddItemToArray(models, cJSON_CreateString(*n));
+            cJSON_AddItemToObject(e, "models", models);
+            cJSON_AddItemToArray(types, e);
+        }
+        cJSON_AddItemToObject(o, "stove_types", types);
+        cJSON_AddStringToObject(o, "stove_type_default", stove_map_get((stove_type_t)0)->name);
+    }
     cJSON_AddStringToObject(o, "stove_name",   g_cfg->stove_name);
     cJSON_AddBoolToObject(o,   "ha_discovery", g_cfg->ha_discovery_enabled);
     cJSON_AddNumberToObject(o, "publish_interval_ms", g_cfg->publish_interval_ms);

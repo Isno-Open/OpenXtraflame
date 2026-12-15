@@ -1,0 +1,161 @@
+// Le type de poele en service et ce qui en depend (bloc model de /status.json, PR #13) : le choix du modele dans la
+// page, les registres propres au type, les libelles des alarmes. Le firmware fournit les types, leurs modeles, les
+// cles des registres et celles des alarmes (stove_map.c, micronova.c) ; la page ne fait que les nommer. Les cles
+// nommees ici sont verifiees contre le firmware par test/firmware-contract.test.ts, dans les deux sens.
+import { FAN_MODE, type FanMode } from './domain';
+import type { StoveModel, StoveStatus, StoveTypeChoice } from './api/types';
+import { t, type Message } from './i18n/index';
+
+/* L'unite d'un registre ou d'un parametre technicien, et son texte (traduit : « tr/min » devient « rpm »). */
+export const UNIT = {
+  none: 'none', celsius: 'celsius', rpm: 'rpm', raw: 'raw', level: 'level', minutes: 'minutes', seconds: 'seconds', index: 'index',
+} as const;
+export type Unit = (typeof UNIT)[keyof typeof UNIT];
+const UNIT_TEXT: Record<Unit, Message | null> = {
+  [UNIT.none]: null, [UNIT.celsius]: '°C', [UNIT.rpm]: 'tr/min', [UNIT.raw]: 'brut', [UNIT.level]: 'niveau',
+  [UNIT.minutes]: 'min', [UNIT.seconds]: 's', [UNIT.index]: 'idx',
+};
+/* Une valeur suivie de son unite, s'il y en a une. */
+export function withUnit(value: string | number, unit: Unit): string {
+  const text = UNIT_TEXT[unit];
+  return text ? `${value} ${t(text)}` : String(value);
+}
+
+/* Ce qu'une valeur est, au-dela de son nombre : une ventilation en mode (OFF, COMFORT, AUTO sur les types ou
+   fan_modes est vrai), une position de brasero (0 = ferme, sinon un pourcentage d'ouverture, comme POS PUL de la
+   telecommande ; 88 au plus vu en nettoyage). */
+export const READING = { plain: 'plain', fan: 'fan', brazier: 'brazier' } as const;
+export type Reading = (typeof READING)[keyof typeof READING];
+
+export interface RegisterDef { label: Message; unit: Unit; reading?: Reading }
+
+/* Les registres propres au type, par cle du bloc extra (X_RAW, X_HALF, X_RPM de mn_stove_extra_json). */
+export const MODEL_EXTRA = {
+  t_water: { label: 'Température eau', unit: UNIT.celsius },
+  set_water: { label: 'Consigne eau', unit: UNIT.celsius },
+  modulation: { label: 'Modulation', unit: UNIT.none },
+  causa_st7: { label: 'Cause état 7', unit: UNIT.raw },
+  tank_empty: { label: 'Réservoir vide', unit: UNIT.none },
+  t_chamber_raw: { label: 'Température chambre', unit: UNIT.raw },
+  t_chamber_x4: { label: 'Température chambre ×4 (hypothèse)', unit: UNIT.celsius },
+  t_chamber_k: { label: 'Température chambre (sonde K)', unit: UNIT.celsius },
+  t_board: { label: 'Température carte', unit: UNIT.celsius },
+  brazier_pos: { label: 'Position brasero', unit: UNIT.none, reading: READING.brazier },
+  t_puffer_top_raw: { label: 'Puffer haut', unit: UNIT.raw },
+  t_puffer_bot_raw: { label: 'Puffer bas', unit: UNIT.raw },
+  t_boiler_raw: { label: 'Ballon', unit: UNIT.raw },
+  t_return_raw: { label: 'Retour eau', unit: UNIT.raw },
+  fan_amb_enable: { label: 'Ventilation ambiante activée', unit: UNIT.none },
+  fan_amb: { label: 'Ventilation ambiante', unit: UNIT.level, reading: READING.fan },
+  fan_can1: { label: 'Ventilation canal 1', unit: UNIT.level, reading: READING.fan },
+  fan_can2: { label: 'Ventilation canal 2', unit: UNIT.level, reading: READING.fan },
+  /* SET_CAN1/2_TEMP : la consigne reglee (6-38), PAS une mesure ; aucune sonde de canalisation n'est lisible. */
+  set_can1: { label: 'Consigne ambiante canalisation 1', unit: UNIT.celsius },
+  set_can2: { label: 'Consigne ambiante canalisation 2', unit: UNIT.celsius },
+  chrono_master: { label: 'Programmation générale', unit: UNIT.none },
+  checkpellet: { label: 'Check pellet', unit: UNIT.none },
+  fumes_fan: { label: 'Extracteur de fumées, vitesse', unit: UNIT.rpm },
+} as const satisfies Record<string, RegisterDef>;
+export type ExtraKey = keyof typeof MODEL_EXTRA;
+
+/* Les temperatures communes, en tete du tableau : a lire a cote de la chambre et de l'extracteur. */
+export const COMMON_READINGS = {
+  t_smoke: { label: 'Température fumées', unit: UNIT.celsius },
+  t_ambient: { label: 'Température ambiante', unit: UNIT.celsius },
+} as const satisfies Partial<Record<keyof StoveStatus, RegisterDef>>;
+
+const FAN_MODE_NAME: Record<FanMode, string> = { [FAN_MODE.off]: 'OFF', [FAN_MODE.comfort]: 'COMFORT', [FAN_MODE.auto]: 'AUTO' };
+const fanModeName = (v: number): string | null => {
+  const mode = Object.values(FAN_MODE).find(m => m === v);
+  return mode === undefined ? null : FAN_MODE_NAME[mode];
+};
+const BRAZIER_CLOSED = 0;
+
+const isExtraKey = (key: string): key is ExtraKey => Object.hasOwn(MODEL_EXTRA, key);
+
+export interface RegisterRow { key: string; label: string; value: string }
+
+/* Le tableau « Registres du modele » : les temperatures communes, puis le bloc extra du type. Une cle que la page ne
+   connait pas encore se montre sous son nom, pour ne rien cacher. */
+export function registerRows(stove: StoveStatus, model: StoveModel): RegisterRow[] {
+  const show = (def: RegisterDef, v: number): string => {
+    if (def.reading === READING.brazier) return v === BRAZIER_CLOSED ? `${t('fermé')} (0 %)` : `${v} %`;
+    if (def.reading === READING.fan && model.fan_modes) {
+      const name = fanModeName(v);
+      if (name) return name;
+    }
+    return withUnit(v, def.unit);
+  };
+  const rows: RegisterRow[] = [];
+  for (const [key, def] of Object.entries(COMMON_READINGS)) {
+    const v = Reflect.get(stove, key);
+    if (typeof v === 'number') rows.push({ key, label: t(def.label), value: show(def, v) });
+  }
+  for (const [key, v] of Object.entries(model.extra)) {
+    rows.push(isExtraKey(key) ? { key, label: t(MODEL_EXTRA[key].label), value: show(MODEL_EXTRA[key], v) } : { key, label: key, value: String(v) });
+  }
+  return rows;
+}
+
+/* Les cles d'alarme de stove_map.c (noms Extraflame sans _BIT, en minuscules) : le code RAM 0x33 est une valeur
+   unique, sa signification depend du type de poele. */
+export const ALARM_KEY_LABEL = {
+  sonda_fumi: 'Sonde fumées défectueuse',
+  hot_fumi: 'Fumées trop chaudes',
+  sonda_fumi_corto: 'Sonde fumées en court-circuit',
+  aspiratore_guasto: 'Extracteur de fumées en panne',
+  mancata_accensione: 'Échec allumage',
+  mancata_fiamma: 'Perte de flamme',
+  all_depr: 'Dépression insuffisante',
+  accensione_blackout: 'Coupure de courant pendant l\'allumage',
+  sonda_h20: 'Sonde eau défectueuse',
+  comando_coclea: 'Commande vis sans fin',
+  pressione_h20_min: 'Pression eau trop basse',
+  pressione_h20_max: 'Pression eau trop haute',
+  sovratemperatura_h2o: 'Surchauffe eau',
+  sonda_boiler: 'Sonde ballon défectueuse',
+  sonda_puffer: 'Sonde puffer défectueuse',
+  pwm_interfaccia: 'Défaut interface PWM',
+  pwm_caldo: 'PWM : surchauffe',
+  pwm_stop: 'PWM : arrêt',
+  pwm_stop2: 'PWM : arrêt (2)',
+  pwm_blocco: 'PWM : blocage',
+  pwm_flusso: 'PWM : débit',
+  guasto_botola: 'Trappe / porte ouverte',
+  blocco_coclea: 'Blocage vis sans fin',
+  sonda_camera: 'Sonde chambre défectueuse',
+  corrente_max: 'Courant maximal dépassé',
+  porta_aperta: 'Porte ouverte (réservoir, foyer ou tiroir à cendres)',
+} as const satisfies Record<string, Message>;
+export type AlarmKey = keyof typeof ALARM_KEY_LABEL;
+const isAlarmKey = (key: string): key is AlarmKey => Object.hasOwn(ALARM_KEY_LABEL, key);
+
+/* Le libelle d'un code d'alarme pour le type en service : la cle que le firmware associe a ce code, nommee ici ; une
+   cle inconnue de la page se montre telle quelle, un code inconnu du type se dit. */
+export function alarmText(code: number, model: StoveModel | undefined): string {
+  if (!model) return t('code {0}', code);
+  const key = Object.hasOwn(model.alarms, String(code)) ? model.alarms[String(code)] : undefined;
+  if (key === undefined) return t('code {0} (inconnu pour ce type)', code);
+  return isAlarmKey(key) ? t(ALARM_KEY_LABEL[key]) : key;
+}
+
+/* Un choix de la liste « Modele de poele » : le type ecrit dans la configuration (0 = aucun choix), et le modele
+   commercial, garde dans le navigateur pour l'affichage. */
+export interface ModelChoice { type: number; model: string; label: string }
+export const NO_TYPE = 0;
+
+/* La liste : « aucun choix », puis pour chaque type ses modeles et « Autre modele <type> ». */
+export function modelChoices(types: readonly StoveTypeChoice[], defaultName: string): ModelChoice[] {
+  const out: ModelChoice[] = [{ type: NO_TYPE, model: '', label: t('Aucun choix ({0} par défaut)', defaultName) }];
+  for (const type of types) {
+    for (const model of type.models) out.push({ type: type.id, model, label: `${model} (${type.name})` });
+    out.push({ type: type.id, model: '', label: t('Autre modèle {0}', type.name) });
+  }
+  return out;
+}
+
+/* Le choix qui correspond au type en service et au modele garde : celui-la s'il existe, sinon « Autre modele ». */
+export function currentChoice(choices: readonly ModelChoice[], type: number, savedModel: string): number {
+  const exact = choices.findIndex(c => c.type === type && c.model === savedModel);
+  return exact >= 0 ? exact : choices.findIndex(c => c.type === type && c.model === '');
+}

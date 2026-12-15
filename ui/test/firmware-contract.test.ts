@@ -6,17 +6,18 @@
 // echouent, au lieu d'une page qui affiche « Etat 3 » ou qui envoie un champ que plus personne ne lit.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { FRAME_DIR, OTA_STATE } from '../src/domain';
+import { FAN_MODE, FRAME_DIR, OTA_STATE, STOVE_COMMAND, STOVE_STATE } from '../src/domain';
 import { FIRMWARE_TEXTS } from '../src/i18n/dict';
 import type { ConfigUpdate, PelletConfig } from '../src/api/types';
+import { ALARM_KEY_LABEL, MODEL_EXTRA } from '../src/model';
 import { FIELD_BYTES } from '../src/limits';
 import { POWER_LEVELS } from '../src/pellet';
-import { fakeBox, status } from './fakebox';
+import { config, fakeBox, status, stoveModel } from './fakebox';
 
 const main = new URL('../../firmware/main/', import.meta.url);
 const read = (file: string): string => readFileSync(new URL(file, main), 'utf8');
 const otaH = read('ota.h'), micronovaH = read('micronova.h'), micronovaC = read('micronova.c'), webUi = read('web_ui.c');
-const configH = read('config_nvs.h');
+const configH = read('config_nvs.h'), stoveMapH = read('stove_map.h'), stoveMapC = read('stove_map.c');
 const firmwareC = ['micronova.c', 'mqtt_bridge.c', 'web_ui.c', 'ota.c'].map(read).join('\n');
 /* Le nom C d'une cle camelCase : rxRead -> RX_READ. */
 const upper = (key: string): string => key.replace(/[A-Z]/g, c => `_${c}`).toUpperCase();
@@ -32,6 +33,54 @@ describe('valeurs numerotees', () => {
   });
   it('FRAME_DIR suit les MN_DIR_* de micronova.h', () => {
     for (const [key, value] of Object.entries(FRAME_DIR)) expect(define(micronovaH, `MN_DIR_${upper(key)}`), key).toBe(value);
+  });
+  it('STOVE_STATE suit mn_stove_state_t (MN_STATE_*) de micronova.h, entree pour entree', () => {
+    for (const [key, value] of Object.entries(STOVE_STATE)) expect(define(micronovaH, `MN_STATE_${upper(key)}`), key).toBe(value);
+    expect((micronovaH.match(/\bMN_STATE_[A-Z_]+\s*=/g) ?? []).length).toBe(Object.keys(STOVE_STATE).length);
+  });
+  it('FAN_MODE suit les SM_FAN_MODE_* de stove_map.h, entree pour entree', () => {
+    for (const [key, value] of Object.entries(FAN_MODE)) expect(define(stoveMapH, `SM_FAN_MODE_${upper(key)}`), key).toBe(value);
+    expect((stoveMapH.match(/\bSM_FAN_MODE_[A-Z_]+\s*=/g) ?? []).length).toBe(Object.keys(FAN_MODE).length);
+  });
+});
+
+/* Le bloc model (mn_stove_extra_json) : les cles que la page nomme sont celles que le firmware ecrit, dans les deux
+   sens. Une cle ajoutee au firmware sans libelle se verrait sous son nom brut ; une cle retiree laisserait un libelle
+   mort. */
+describe('type de poele', () => {
+  const extraKeys = [...micronovaC.matchAll(/\bX_(?:RAW|HALF|RPM)\s*\(\s*"([a-z0-9_]+)"/g)].map(m => m[1] ?? '');
+  const x4 = micronovaC.match(/cJSON_AddNumberToObject\(x, "([a-z0-9_]+)"/g) ?? [];
+  const firmwareExtra = new Set([...extraKeys, ...x4.map(m => m.replace(/.*"([a-z0-9_]+)"/, '$1'))]);
+  it('chaque registre du bloc extra a son libelle, et chaque libelle sa cle', () => {
+    expect(firmwareExtra.size).toBeGreaterThan(15);
+    expect([...firmwareExtra].filter(k => !Object.hasOwn(MODEL_EXTRA, k))).toEqual([]);
+    expect(Object.keys(MODEL_EXTRA).filter(k => !firmwareExtra.has(k))).toEqual([]);
+  });
+  it('chaque cle d\'alarme de stove_map.c a son libelle, et chaque libelle sa cle', () => {
+    const body = stoveMapC.slice(stoveMapC.indexOf('const char *stove_map_alarm_key'));
+    const keys = new Set([...body.matchAll(/(?:return|,)\s*"([a-z0-9_]+)"/g)].map(m => m[1] ?? ''));
+    expect(keys.size).toBeGreaterThan(20);
+    expect([...keys].filter(k => !Object.hasOwn(ALARM_KEY_LABEL, k))).toEqual([]);
+    expect(Object.keys(ALARM_KEY_LABEL).filter(k => !keys.has(k))).toEqual([]);
+  });
+  it('chaque champ du bloc model est ecrit par mn_stove_extra_json', () => {
+    const fn = micronovaC.slice(micronovaC.indexOf('char *mn_stove_extra_json(void)'), micronovaC.indexOf('char *mn_chrono_json(void)'));
+    for (const key of Object.keys(stoveModel())) expect(new RegExp(`\\((?:o|ck), "${key}"`).test(fn), key).toBe(true);
+    for (const key of Object.keys(stoveModel().clock ?? {})) expect(fn.includes(`(ck, "${key}"`), key).toBe(true);
+  });
+  it('les commandes que la page active sont celles que le statut annonce, une par route', () => {
+    for (const cmd of Object.values(STOVE_COMMAND)) expect(webUi.includes(`(commands, "${cmd}",`), cmd).toBe(true);
+    expect((webUi.match(/cJSON_AddBoolToObject\(commands, "/g) ?? []).length).toBe(Object.values(STOVE_COMMAND).length);
+  });
+  it('allumer et acquitter sont decides par stove_plan, comme a l\'execution', () => {
+    expect(webUi).toContain('mn_command_would_write(STOVE_REQUEST_ON)');
+    expect(webUi).toContain('mn_command_would_write(STOVE_REQUEST_CLEAR_ALARM)');
+    expect(micronovaC).toContain('const bool writes = stove_plan(request, v.known, v.state, v.pending).kind == STOVE_PLAN_WRITE;');
+  });
+  it('la liste des types et l\'heure du module sont ecrites par web_ui.c', () => {
+    expect(webUi).toContain('(o, "time_epoch"');
+    for (const key of ['stove_types', 'stove_type_default'] satisfies (keyof ReturnType<typeof config>)[]) expect(webUi.includes(`(o, "${key}"`), key).toBe(true);
+    for (const key of Object.keys(config().stove_types[0] ?? {})) expect(webUi.includes(`(e, "${key}"`), key).toBe(true);
   });
 });
 
@@ -80,7 +129,7 @@ describe('routes et champs', () => {
   /* Chaque champ que la page peut envoyer : la liste est verifiee COMPLETE par le compilateur (satisfies). */
   const UPDATE_KEYS = {
     wifi_ssid: true, wifi_pwd: true, mqtt_host: true, mqtt_port: true, mqtt_user: true, mqtt_pwd: true, mqtt_prefix: true, mqtt_tls: true,
-    stove_name: true, ha_discovery: true, publish_interval_ms: true, cloud_enabled: true, tc2_username: true, tc2_password: true, pellet: true,
+    stove_name: true, stove_type: true, ha_discovery: true, publish_interval_ms: true, cloud_enabled: true, tc2_username: true, tc2_password: true, pellet: true,
   } as const satisfies Record<keyof ConfigUpdate, true>;
   const PELLET_KEYS = {
     tank_capacity_kg: true, sack_size_kg: true, price_per_sack: true, winter_days: true,

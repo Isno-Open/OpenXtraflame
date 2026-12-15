@@ -124,6 +124,7 @@ typedef enum {
 #include "config_nvs.h"
 
 #include "stove_map.h"
+#include "stove_command.h"
 
 const char *mn_stove_type_name(stove_type_t t);
 /* Type en service. TARGET_EXTERNAL : celui choisi dans la config (stove_type),
@@ -223,7 +224,15 @@ esp_err_t mn_write_register(mn_ram_addr_t addr, uint8_t value);
 esp_err_t mn_turn_on(void);
 esp_err_t mn_turn_off(void);
 esp_err_t mn_clear_alarm(void);
+/* La demande écrirait-elle quelque chose maintenant ? La même décision que
+ * mn_turn_on / mn_turn_off / mn_clear_alarm (stove_plan, état vraiment lu,
+ * commande en attente), sans rien écrire : la page n'active que les boutons
+ * qui serviraient. Faux si la décision ne peut pas se prendre (verrou pris). */
+bool mn_command_would_write(stove_request_t request);
 esp_err_t mn_set_power(int level);
+/* Le type en service a une consigne ambiante réglable (adresse connue, bornes
+ * non nulles) ; sinon mn_set_setpoint refuse (I_CALD par exemple). */
+bool mn_setpoint_settable(void);
 esp_err_t mn_set_setpoint(int celsius);
 /* Consigne d'un programme horaire, à l'adresse EEPROM donnée : même borne. */
 esp_err_t mn_set_chrono_setpoint(mn_ram_addr_t addr, int celsius);

@@ -7,8 +7,8 @@ import OpFileInput from '#isno-ui/components/OpFileInput.vue';
 import { askState } from '#isno-ui/ask';
 import { toastState } from '#isno-ui/toast';
 import { state } from '../src/store';
-import { OTA_STATE } from '../src/domain';
-import { OTA_ASSET, type FakeBox } from './fakebox';
+import { OTA_STATE, STOVE_STATE } from '../src/domain';
+import { OTA_ASSET, stoveModel, type FakeBox } from './fakebox';
 import { bench, type Bench } from './harness';
 
 let b: Bench;
@@ -57,6 +57,42 @@ describe('tableau de bord', () => {
   });
 });
 
+describe('tableau de bord, selon le poele', () => {
+  it('une commande que le module dit inutile est inactive, et ne part pas', async () => {
+    box.stove = { commands: { on: false, off: true, reset_alarm: false } };
+    await settle(5000);
+    const disabled = (text: string): boolean => app.findAll('button').find(x => x.text().trim() === text)?.attributes('disabled') !== undefined;
+    expect(disabled('Allumer')).toBe(true);
+    expect(disabled('Reset alarme')).toBe(true);
+    expect(disabled('Éteindre')).toBe(false);
+    const before = posted('/api/stove/on').length;
+    await click('Allumer');
+    expect(posted('/api/stove/on')).toHaveLength(before);
+    box.stove = {};
+    await settle(5000);
+  });
+  it('en alarme, la note dit de l\'acquitter sur l\'ecran du poele', async () => {
+    expect(app.text()).not.toContain('à acquitter sur l\'écran du poêle');
+    box.stove = { state: STOVE_STATE.alarm };
+    await settle(5000);
+    expect(app.text()).toContain('à acquitter sur l\'écran du poêle');
+    box.stove = {};
+    await settle(5000);
+  });
+  it('sans consigne reglable (I_CALD), la consigne disparait', async () => {
+    expect(app.text()).toContain('Consigne ambiance');
+    box.stove = { setpoint_settable: false };
+    await settle(5000);
+    expect(app.text()).not.toContain('Consigne ambiance');
+    box.stove = {};
+    await settle(5000);
+  });
+  it('l\'en-tete montre l\'heure du module et l\'horloge du poele, avec son ecart', () => {
+    expect(app.text()).toContain('Horloge poêle');
+    expect(app.text()).toContain('décalée de');
+  });
+});
+
 describe('tableau de bord, bornes', () => {
   it('une puissance hors des bornes annoncees ne part pas', async () => {
     box.stovePower = 0;
@@ -82,11 +118,22 @@ describe('poele', () => {
     expect(app.text()).toContain('1.80');
   });
   it('maintenance : lit les parametres et l\'historique, diagnostique', async () => {
+    box.prWrite = true;   // le firmware actuel la coupe : l'essai de l'ecriture la suppose ouverte
     await go('stove/maint');
     expect(got('/api/params/tech').length).toBeGreaterThan(0);
     expect(got('/api/history/alarms').length).toBeGreaterThan(0);
     expect(app.text()).toContain('Coclea (vis pellet) fortement sous factory');
     expect(app.text()).toContain('Échec allumage');
+  });
+  it('maintenance : les registres propres au type, nommes, en mode ou en position', () => {
+    const text = app.text();
+    expect(text).toContain('Température chambre (sonde K)');
+    expect(text).toContain('410 °C');
+    expect(text).toContain('AUTO');                 // fan_can1 = 2, ventilation en mode sur ce type
+    expect(text).toContain('fermé (0 %)');          // brazier_pos = 0
+    expect(text).toContain('1650 tr/min');
+    expect(text).toContain('mystere');              // cle inconnue de la page : montree sous son nom
+    expect(text).toContain('Température fumées');
   });
   it('maintenance : remise a zero des compteurs, refusee puis confirmee', async () => {
     await click('Reset compteur service');
@@ -130,6 +177,39 @@ describe('poele', () => {
     expect(toastState.text).toContain('Valeur invalide');
     await click('Annuler');
   });
+  it('maintenance : sans table Pr pour le type, octets bruts en lecture seule et diagnostic sans conseil Pr', async () => {
+    box.prTable = false;
+    await click('Rafraîchir valeurs');
+    const text = app.text();
+    expect(text).toContain('La table Pr01-Pr30 n\'est vérifiée que pour I_VENT');
+    expect(text).toContain('(non identifié pour ce type)');
+    expect(text).not.toContain('Coclea (vis pellet) fortement sous factory');
+    expect(app.findAll('button').filter(x => x.attributes('aria-label')?.startsWith('Modifier'))).toHaveLength(0);
+    box.prTable = true;
+  });
+  it('maintenance : sans ecriture acceptee par le firmware, aucun parametre ne se modifie', async () => {
+    box.prWrite = false;
+    await click('Rafraîchir valeurs');
+    expect(app.text()).toContain('Coclea (vis pellet) fortement sous factory');
+    expect(app.findAll('button').filter(x => x.attributes('aria-label')?.startsWith('Modifier'))).toHaveLength(0);
+  });
+  it('maintenance : historique, libelle selon le type ; cle inconnue et code inconnu se disent', async () => {
+    box.alarms = [{ code: 16, ts_start: 1, ts_end: 2 }, { code: 145, ts_start: 3, ts_end: 4 }, { code: 99, ts_start: 5, ts_end: 6 }, { code: 144, ts_start: 7, ts_end: 8 }];
+    await click('Rafraîchir valeurs');
+    const text = app.text();
+    expect(text).toContain('Échec allumage');
+    expect(text).toContain('Porte ouverte (réservoir, foyer ou tiroir à cendres)');
+    expect(text).toContain('cle_inconnue');
+    expect(text).toContain('code 99 (inconnu pour ce type)');
+    box.alarms = null;
+  });
+  it('maintenance : alarme active, nommee selon le type', async () => {
+    box.stove = { alarm_code: 144 };
+    await settle(5000);
+    expect(app.text()).toContain('Code alarme actuel: 0x90 (Porte ouverte (réservoir, foyer ou tiroir à cendres)).');
+    box.stove = {};
+    await settle(5000);
+  });
   it('maintenance : retour a la version precedente, confirme', async () => {
     await click('Rollback firmware');
     await answer(false);
@@ -138,6 +218,29 @@ describe('poele', () => {
     await answer(true);
     expect(posted('/ota/rollback')).toHaveLength(1);
     state.restarting = null;
+  });
+  it('configuration : le modele de poele, choisi parmi ceux du firmware, part sans redemarrage', async () => {
+    await go('stove/config');
+    const select = app.find('#stove-model');
+    const labels = select.findAll('option').map(o => o.text());
+    expect(labels).toEqual(['Aucun choix (I_VENT par défaut)', 'Autre modèle I_CALD', 'Terry Plus (I_CANAL_2)', 'Autre modèle I_CANAL_2', 'Teodora Evo (I_VENT)', 'Amika (I_VENT)', 'Autre modèle I_VENT']);
+    expect((select.element as HTMLSelectElement).selectedIndex).toBe(3);   // type 3 choisi, modele pas encore garde
+    expect(app.text()).toContain('Table active : I_CANAL_2');
+    await select.setValue('4');
+    const reboots = posted('/reboot').length;
+    await click('Enregistrer le modèle');
+    expect(posted('/config.json').at(-1)?.body).toEqual({ stove_type: 8 });
+    expect(localStorage.getItem('stove_model_name')).toBe('Teodora Evo');
+    await settle(2000);
+    expect(posted('/reboot')).toHaveLength(reboots);
+    expect(app.text()).toContain('Enregistré, pris en compte sans redémarrage');
+  });
+  it('configuration : sur Black Label (type lu dans secret1), pas de choix du modele', async () => {
+    box.stove = { model: { ...stoveModel(), type_selectable: false } };
+    await settle(5000);
+    expect(app.find('#stove-model').exists()).toBe(false);
+    box.stove = {};
+    await settle(5000);
   });
   it('configuration : enregistre les seuls champs du poele, puis redemarre', async () => {
     await go('stove/config');
@@ -164,6 +267,23 @@ describe('programmations', () => {
     const body = posted('/api/chrono').at(-1)?.body;
     expect(body).toMatchObject({ programs: [{ id: 1, enabled: true, start: '06:30', stop: '08:00', temp_c: 21, days: [true, true, true, true, true, false, true] }, { id: 2 }, { id: 3 }, { id: 4 }] });
     expect(app.text()).toContain('3 écritures');
+  });
+  it('la consigne d\'un programme a les bornes du type (eau sur chaudiere), pas celles de la consigne ambiante', async () => {
+    box.stove = { chrono_temp_min: 65, chrono_temp_max: 80 };
+    await settle(5000);
+    const temp = app.find('#chrono-1-temp');
+    expect([temp.attributes('min'), temp.attributes('max')]).toEqual(['65', '80']);
+    box.stove = {};
+    await settle(5000);
+  });
+});
+
+describe('a propos', () => {
+  it('l\'identite du poele dit si sa table est verifiee, et ou se choisit le type', async () => {
+    await go('about');
+    expect(app.text()).toContain('adresses vérifiées sur un poêle réel');
+    expect(app.text()).toContain('(sans choix : I_VENT)');
+    expect(app.text()).toContain('matricola');
   });
 });
 

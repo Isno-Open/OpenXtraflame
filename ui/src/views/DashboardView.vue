@@ -1,11 +1,13 @@
 <script setup lang="ts">
 // Tableau de bord : l'etat du poele, ses mesures, la consigne et la puissance demandee (envoyees aussitot au
-// module), et les commandes Allumer, Eteindre, Reset alarme.
+// module), et les commandes Allumer, Eteindre, Reset alarme. Chaque commande n'est active que si le module dit
+// qu'elle servirait (commands de /status.json, decide par stove_plan comme a l'execution), comme le module d'origine.
+// La consigne disparait pour un type qui n'en a pas de reglable (I_CALD).
 import { computed, ref, watch } from 'vue';
 import api from '../api/index';
 import { refresh, state, toast, failureText } from '../store';
 import { firmwareText, t, type Message } from '../i18n/index';
-import { BUTTON, HTTP_CONFLICT, STOVE_COMMAND, STOVE_SETTING, TONE, type StoveCommand, type StoveSetting } from '../domain';
+import { BUTTON, HTTP_CONFLICT, STOVE_COMMAND, STOVE_SETTING, STOVE_STATE, TONE, type StoveCommand, type StoveSetting } from '../domain';
 import OpCard from '#isno-ui/components/OpCard.vue';
 import OpButton from '#isno-ui/components/OpButton.vue';
 import OpStatline from '#isno-ui/components/OpStatline.vue';
@@ -58,10 +60,15 @@ const sendPower = (): void => { if (powerValid.value && typeof power.value === '
 const COMMAND_LABEL: Record<StoveCommand, Message> = {
   [STOVE_COMMAND.on]: 'Allumer', [STOVE_COMMAND.off]: 'Éteindre', [STOVE_COMMAND.resetAlarm]: 'Reset alarme',
 };
+/* La commande servirait maintenant : la decision du module, pas une regle recopiee ici. */
+const available = (cmd: StoveCommand): boolean => !!stove.value?.commands[cmd];
+/* En alarme (etat 8), le poele ignore souvent l'acquittement du bus (Terry Plus) : l'alarme se leve sur son ecran. */
+const alarmOnDisplay = computed(() => online.value && stove.value?.state === STOVE_STATE.alarm);
 async function command(cmd: StoveCommand): Promise<void> {
   try {
     await api.stoveCommand(cmd);
     toast(t('Commande « {0} » envoyée', t(COMMAND_LABEL[cmd])));
+    setTimeout(refresh, REFRESH_AFTER_SETTING_MS);
   } catch (e) {
     /* 409 : refus du module selon l'etat du poele, jamais d'allumage en alarme. */
     toast(e === HTTP_CONFLICT ? t('Commande refusée : poêle en alarme, extinction en cours ou état inconnu.') : t('Commande poêle refusée ({0})', failureText(e)));
@@ -74,16 +81,18 @@ const stateText = computed(() => (stove.value ? firmwareText(stove.value.state_l
   <OpCard :title="t('Poêle')">
     <template #actions>
       <div class="row">
-        <OpButton :variant="BUTTON.primary" @click="command(STOVE_COMMAND.on)">{{ t('Allumer') }}</OpButton>
-        <OpButton @click="command(STOVE_COMMAND.off)">{{ t('Éteindre') }}</OpButton>
-        <OpButton :variant="BUTTON.ghost" @click="command(STOVE_COMMAND.resetAlarm)">{{ t('Reset alarme') }}</OpButton>
+        <OpButton :variant="BUTTON.primary" :disabled="!available(STOVE_COMMAND.on)" @click="command(STOVE_COMMAND.on)">{{ t('Allumer') }}</OpButton>
+        <OpButton :disabled="!available(STOVE_COMMAND.off)" @click="command(STOVE_COMMAND.off)">{{ t('Éteindre') }}</OpButton>
+        <OpButton :variant="BUTTON.ghost" :disabled="!available(STOVE_COMMAND.resetAlarm)" @click="command(STOVE_COMMAND.resetAlarm)">{{ t('Reset alarme') }}</OpButton>
       </div>
     </template>
     <div class="dash">
       <OpStatline :tone="online ? TONE.ok : TONE.danger"><b>{{ online ? t('En ligne') : t('Hors ligne') }}</b> · {{ stateText }}</OpStatline>
+      <OpStatline v-if="alarmOnDisplay" :tone="TONE.warning">{{ t('Alarme : à acquitter sur l\'écran du poêle, après avoir contrôlé le brasier.') }}</OpStatline>
+      <p class="hint">{{ t('Chaque bouton n\'est actif que dans les états où le poêle l\'accepte (comme le module d\'origine).') }}</p>
       <MetricGrid>
         <MetricTile :label="t('État')" :value="stateText" />
-        <MetricTile :label="t('Consigne ambiance')">
+        <MetricTile v-if="stove?.setpoint_settable !== false" :label="t('Consigne ambiance')">
           <input v-model.number="setpoint" class="op-input edit" type="number" step="1" :min="stove?.setpoint_min" :max="stove?.setpoint_max"
                  :aria-label="t('Consigne ambiance')" ref="setpointInput" @keydown.enter="sendSetpoint">
           <OpButton small :variant="BUTTON.primary" :disabled="!setpointValid" :aria-label="t('Envoyer la consigne')" @click="sendSetpoint">✓</OpButton>

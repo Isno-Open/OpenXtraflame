@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Programmations : le chrono hebdomadaire du poele (4 programmes : actif, debut, fin, consigne, jours), lu dans son
 // EEPROM et ecrit par POST /api/chrono. Relu toutes les 10 s pour voir un changement fait ailleurs (Home Assistant,
-// ecran du poele), sauf tant qu'une modification n'est pas enregistree.
+// ecran du poele), sauf tant qu'une modification n'est pas enregistree. La consigne d'un programme a les bornes du
+// type en service (chrono_temp_min / chrono_temp_max : l'eau sur chaudiere et hydros, pas la consigne ambiante).
 import { onMounted, onUnmounted, ref } from 'vue';
 import api from '../api/index';
 import type { ChronoProgram, ChronoProgramUpdate } from '../api/types';
@@ -68,7 +69,7 @@ onUnmounted(() => clearInterval(timer));
           <OpField :label="t('Fin')" :control="`chrono-${p.id}-stop`"><input :id="`chrono-${p.id}-stop`" v-model="p.stop" class="op-input" type="time" @input="edited"></OpField>
           <OpField :label="t('Consigne (°C)')" :control="`chrono-${p.id}-temp`">
             <input :id="`chrono-${p.id}-temp`" v-model.number="p.temp_c" class="op-input" type="number" step="1"
-                   :min="state.status?.stove.setpoint_min" :max="state.status?.stove.setpoint_max" @input="edited">
+                   :min="state.status?.stove.chrono_temp_min" :max="state.status?.stove.chrono_temp_max" @input="edited">
           </OpField>
         </div>
         <div class="row days">

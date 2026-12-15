@@ -1,9 +1,28 @@
 // Les reponses du firmware (firmware/main/web_ui.c et les modules qu'il appelle), champ pour champ. Les ecrans ne
 // lisent que ces types ; les fausses reponses des essais (test/fakebox.ts) sont verifiees contre eux.
-import type { FrameDir, GuardianAction, OtaState } from '../domain';
+import type { FrameDir, GuardianAction, OtaState, StoveCommand } from '../domain';
 
 /* GET /status.json */
 export interface WifiStatus { connected: boolean; ssid: string; ip: string; hostname: string }
+/* L'horloge du poele, lue dans son EEPROM (heure locale, a la minute) : seulement la ou elle est verifiee. */
+export interface StoveClock { wday: number; hour: number; minute: number; day: number; month: number; year: number }
+/* Le bloc model : le type en service, sa table, et les registres propres a ce type (mn_stove_extra_json, micronova.c).
+   Les cles de extra et les valeurs de alarms sont celles du firmware : la page les nomme dans model.ts. */
+export interface StoveModel {
+  type_id: number;
+  type_name: string;
+  type_selectable: boolean;          // faux sur Black Label : le type vient de secret1, la page cache le choix
+  type_chosen: boolean;              // un type a ete choisi (sinon le type par defaut)
+  verified: boolean;                 // adresses verifiees sur un poele reel
+  pr_table: boolean;
+  fan_modes: boolean;                // ventilations en mode (OFF, COMFORT, AUTO), pas en niveau
+  amb_min: number; amb_max: number;
+  temp_min: number; temp_max: number;
+  clock?: StoveClock;
+  extra: Record<string, number>;
+  alarm_key: string | null;
+  alarms: Record<string, string>;    // code decimal -> cle d'alarme du type
+}
 export interface StoveStatus {
   online: boolean;
   state: number;
@@ -12,8 +31,12 @@ export interface StoveStatus {
   power_min: number;                 // MN_POWER_MIN / MN_POWER_MAX : bornes du niveau demande
   power_max: number;
   setpoint: number;
-  setpoint_min: number;              // MN_SETPOINT_MIN_C / MN_SETPOINT_MAX_C
+  setpoint_min: number;              // bornes du type en service (stove_map_t amb_min / amb_max)
   setpoint_max: number;
+  setpoint_settable: boolean;        // le type a une consigne reglable (mn_setpoint_settable)
+  chrono_temp_min: number;           // bornes de la consigne d'un programme horaire, propres au type
+  chrono_temp_max: number;
+  commands: Record<StoveCommand, boolean>;   // les commandes qui serviraient maintenant (stove_plan)
   hours_total: number;
   starts_total: number;
   hours_p1: number; hours_p2: number; hours_p3: number; hours_p4: number; hours_p5: number;
@@ -33,8 +56,14 @@ export interface StoveStatus {
   starts_before_cleaning: number;
   alarm_code: number;
   modulation: number;
+  model?: StoveModel;                // absent si le firmware n'a pas pu le composer
 }
-export interface Status { wifi: WifiStatus; mqtt: { connected: boolean }; stove: StoveStatus }
+export interface Status {
+  wifi: WifiStatus;
+  mqtt: { connected: boolean };
+  time_epoch: number;                // heure du module (UTC, SNTP) ; 0 tant qu'elle n'est pas synchronisee
+  stove: StoveStatus;
+}
 
 /* GET /config.json */
 export interface PelletConfig {
@@ -48,6 +77,8 @@ export interface PelletConfig {
   stove_efficiency: number;
   pellet_calorific: number;
 }
+/* Un type de poele (stove_map.c) et ses modeles commerciaux. */
+export interface StoveTypeChoice { id: number; name: string; models: string[] }
 export interface Config {
   provisioned: boolean;
   wifi_ssid: string;
@@ -59,7 +90,9 @@ export interface Config {
   mqtt_user: string;
   mqtt_prefix: string;
   mqtt_tls: boolean;
-  stove_type: number;
+  stove_type: number;                // 0 : aucun choix
+  stove_types: StoveTypeChoice[];
+  stove_type_default: string;        // le nom du type retenu sans choix
   stove_name: string;
   ha_discovery: boolean;
   publish_interval_ms: number;
@@ -91,6 +124,7 @@ export interface ConfigUpdate {
   mqtt_prefix?: string;
   mqtt_tls?: boolean;
   stove_name?: string;
+  stove_type?: number;               // pris en compte sans redemarrage
   ha_discovery?: boolean;
   publish_interval_ms?: number;
   cloud_enabled?: boolean;
@@ -116,7 +150,13 @@ export interface ChronoReply { ok: boolean; writes: number }
 
 /* GET /api/params/tech, POST /api/params/tech/write */
 export interface TechParam { eep_addr: number; value: number }
-export interface TechParams { params: TechParam[]; base_addr: number; count: number }
+export interface TechParams {
+  params: TechParam[];
+  base_addr: number;
+  count: number;
+  pr_table: boolean;                 // la table Pr01-Pr30 vaut pour le type en service
+  pr_write: boolean;                 // le firmware accepte l'ecriture d'un parametre (coupee tant que non verifiee)
+}
 export interface TechWriteReply { ok: boolean; addr: number; value: number }
 
 /* GET /api/eeprom/snapshot */

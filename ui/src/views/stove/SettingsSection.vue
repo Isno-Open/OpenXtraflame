@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Poele › Configuration : les donnees du poele et des pellets. La consommation par niveau en decoule (meme formule
+// Poele › Configuration : le modele de poele (StoveModelCard), puis les donnees du poele et des pellets. La consommation par niveau en decoule (meme formule
 // que le firmware) ; elle s'affiche ici en apercu et le module la recalcule a l'enregistrement.
 import { computed, reactive, ref } from 'vue';
 import { useConfig } from '../../config';
@@ -12,6 +12,7 @@ import OpCard from '#isno-ui/components/OpCard.vue';
 import OpField from '#isno-ui/components/OpField.vue';
 import OpButton from '#isno-ui/components/OpButton.vue';
 import OpStatline from '#isno-ui/components/OpStatline.vue';
+import StoveModelCard from './StoveModelCard.vue';
 
 type Editable = keyof NonNullable<ConfigUpdate['pellet']>;
 /* Un champ : sa cle sur le fil, son libelle, son pas et ses bornes de saisie (celles de l'ancienne page). */
@@ -58,30 +59,33 @@ async function save(): Promise<void> {
 </script>
 
 <template>
-  <OpCard :title="t('Consommation pellets')" :sub="t('La consommation par niveau se calcule automatiquement à partir des specs poêle :')">
-    <div class="form">
-      <p class="hint"><code>{{ t('kg/h = puissance / (rendement × pouvoir_calorifique)') }}</code></p>
-      <h3 class="section-title">{{ t('Specs du poêle') }}</h3>
-      <div class="grid two">
-        <OpField v-for="f in SPECS" :key="f.key" :label="t(f.label)" :control="`pl-${f.key}`">
-          <input :id="`pl-${f.key}`" v-model.number="form[f.key]" class="op-input" type="number" :step="f.step" :min="f.min" :max="f.max">
-        </OpField>
+  <div class="grid">
+    <StoveModelCard />
+    <OpCard :title="t('Consommation pellets')" :sub="t('La consommation par niveau se calcule automatiquement à partir des specs poêle :')">
+      <div class="form">
+        <p class="hint"><code>{{ t('kg/h = puissance / (rendement × pouvoir_calorifique)') }}</code></p>
+        <h3 class="section-title">{{ t('Specs du poêle') }}</h3>
+        <div class="grid two">
+          <OpField v-for="f in SPECS" :key="f.key" :label="t(f.label)" :control="`pl-${f.key}`">
+            <input :id="`pl-${f.key}`" v-model.number="form[f.key]" class="op-input" type="number" :step="f.step" :min="f.min" :max="f.max">
+          </OpField>
+        </div>
+        <h3 class="section-title">{{ t('Réservoir & prix') }}</h3>
+        <div class="grid two">
+          <OpField v-for="f in TANK" :key="f.key" :label="t(f.label)" :control="`pl-${f.key}`">
+            <input :id="`pl-${f.key}`" v-model.number="form[f.key]" class="op-input" type="number" :step="f.step" :min="f.min" :max="f.max">
+          </OpField>
+        </div>
+        <h3 class="section-title">{{ t('Consommation calculée (kg/h)') }}</h3>
+        <div class="levels" :style="{ gridTemplateColumns: `repeat(${POWER_LEVELS.length}, 1fr)` }">
+          <div v-for="level in POWER_LEVELS" :key="level" class="level"><small>P{{ level }}</small><output class="op-input mono">{{ preview ? preview[level].toFixed(2) : '-' }}</output></div>
+        </div>
+        <OpStatline v-if="failed" :tone="TONE.danger"><b>{{ t('Configuration non lue') }}</b> : {{ t('rien ne peut être enregistré pour l\'instant.') }}
+          <OpButton small @click="load">{{ t('Réessayer') }}</OpButton></OpStatline>
+        <div class="row end"><OpButton :variant="BUTTON.primary" :disabled="!config || saving" @click="save">{{ saving ? t('Sauvegarde...') : t('Sauver & redémarrer') }}</OpButton></div>
       </div>
-      <h3 class="section-title">{{ t('Réservoir & prix') }}</h3>
-      <div class="grid two">
-        <OpField v-for="f in TANK" :key="f.key" :label="t(f.label)" :control="`pl-${f.key}`">
-          <input :id="`pl-${f.key}`" v-model.number="form[f.key]" class="op-input" type="number" :step="f.step" :min="f.min" :max="f.max">
-        </OpField>
-      </div>
-      <h3 class="section-title">{{ t('Consommation calculée (kg/h)') }}</h3>
-      <div class="levels" :style="{ gridTemplateColumns: `repeat(${POWER_LEVELS.length}, 1fr)` }">
-        <div v-for="level in POWER_LEVELS" :key="level" class="level"><small>P{{ level }}</small><output class="op-input mono">{{ preview ? preview[level].toFixed(2) : '-' }}</output></div>
-      </div>
-      <OpStatline v-if="failed" :tone="TONE.danger"><b>{{ t('Configuration non lue') }}</b> : {{ t('rien ne peut être enregistré pour l\'instant.') }}
-        <OpButton small @click="load">{{ t('Réessayer') }}</OpButton></OpStatline>
-      <div class="row end"><OpButton :variant="BUTTON.primary" :disabled="!config || saving" @click="save">{{ saving ? t('Sauvegarde...') : t('Sauver & redémarrer') }}</OpButton></div>
-    </div>
-  </OpCard>
+    </OpCard>
+  </div>
 </template>
 
 <style scoped>

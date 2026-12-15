@@ -19,8 +19,19 @@
 
 #define SM_NA 0
 
+/* Valeurs de TANG_VEL / CAN1_VEL / CAN2_VEL quand fan_modes est vrai (Terry
+ * Plus, comparé à l'écran le 2026-12-13). La page les nomme d'après ici. */
+enum {
+    SM_FAN_MODE_OFF     = 0,
+    SM_FAN_MODE_COMFORT = 1,
+    SM_FAN_MODE_AUTO    = 2,
+};
+
 typedef struct {
     const char *name;        /* "I_CANAL_2" */
+    /* Modèles commerciaux de ce type (docs/POELES.md), terminés par NULL :
+     * la page les propose au choix, le firmware ne retient que le type. */
+    const char *const *models;
     /* Registres contrôlés sur un poêle réel (voir stove_map.c). */
     bool verified;
     /* Le tableau Pr01-Pr30 de la page (valeurs « factory » I023 aria) vaut pour

@@ -5,7 +5,7 @@ import { FRAME_DIR, GUARDIAN_ACTION, OTA_STATE, type OtaState } from '../src/dom
 import { OTA_RELEASES_URL } from '../src/ota';
 import type {
   AccessPoint, AlarmEvent, BusDump, Chrono, Config, EepromSnapshot, MqttDiscovery, MqttTestReply, OkReply, OtaStatus,
-  Release, Status, TechParams, TechWriteReply,
+  Release, Status, StoveModel, TechParams, TechWriteReply,
 } from '../src/api/types';
 
 export interface Call { method: string; path: string; body: unknown }
@@ -13,22 +13,42 @@ interface Route { method: string; path: string | RegExp; reply: (call: Call) => 
 
 export const OTA_ASSET = 'openxtraflame-isno-super-ota.bin';
 
+/* Le bloc model d'une Terry Plus (I_CANAL_2, type 3) choisie sur un module externe : registres propres, ventilation en
+   mode, horloge du poele, et les codes d'alarme de ce type. */
+export const stoveModel = (): StoveModel => ({
+  type_id: 3, type_name: 'I_CANAL_2', type_selectable: true, type_chosen: true, verified: true, pr_table: false, fan_modes: true,
+  amb_min: 6, amb_max: 38, temp_min: 0, temp_max: 0,
+  clock: { wday: 6, hour: 16, minute: 48, day: 12, month: 12, year: 2026 },
+  extra: { t_chamber_k: 410, brazier_pos: 0, fan_can1: 2, fumes_fan: 1650, mystere: 7 },
+  alarm_key: null,
+  alarms: { 16: 'mancata_accensione', 144: 'porta_aperta', 145: 'cle_inconnue' },
+} satisfies StoveModel);
+
 export const status = (): Status => ({
   wifi: { connected: true, ssid: 'maison', ip: '192.168.1.42', hostname: 'openxtraflame-ab12' },
   mqtt: { connected: true },
+  time_epoch: 1797000000,
   stove: {
     online: true, state: 4, state_label: 'En marche', power: 3, power_min: 1, power_max: 5, setpoint: 21, setpoint_min: 6, setpoint_max: 38,
+    setpoint_settable: true, chrono_temp_min: 6, chrono_temp_max: 38, commands: { on: true, off: true, reset_alarm: true },
     hours_total: 1200, starts_total: 310, hours_p1: 100, hours_p2: 200, hours_p3: 300, hours_p4: 400, hours_p5: 200,
     pellets_total_kg: 2400, pellets_since_refill_kg: 8, pellets_remaining_kg: 12, pellets_cost_lifetime_eur: 912.5, power_real: 3,
     stove_type: 'I023', stove_model: 'Teodora Evo', matricola: 'X123', t_ambient: 20.5, t_smoke: 150,
     hours_since_service: 40, hours_before_service: 960, starts_since_cleaning: 12, starts_before_cleaning: 18, alarm_code: 0, modulation: 0,
+    model: stoveModel(),
   },
 } satisfies Status);
 
 export const config = (): Config => ({
   provisioned: true, wifi_ssid: 'maison', wifi_password_set: true, mqtt_password_set: true, mqtt_user_set: true,
   mqtt_host: '192.168.1.10', mqtt_port: 1883, mqtt_user: 'ha', mqtt_prefix: 'openxtraflame', mqtt_tls: false,
-  stove_type: 1, stove_name: 'Salon', ha_discovery: true, publish_interval_ms: 5000,
+  stove_type: 3, stove_name: 'Salon', ha_discovery: true, publish_interval_ms: 5000,
+  stove_types: [
+    { id: 1, name: 'I_CALD', models: [] },
+    { id: 3, name: 'I_CANAL_2', models: ['Terry Plus'] },
+    { id: 8, name: 'I_VENT', models: ['Teodora Evo', 'Amika'] },
+  ],
+  stove_type_default: 'I_VENT',
   cloud_enabled: false, cloud_supported: true, tc2_username: 'moi@exemple.com', tc2_password_set: true, tc2_stove_id: '42', tc2_stove_model: 'Teodora',
   pellet: {
     tank_capacity_kg: 15, consumption_p1: 0.6, consumption_p2: 0.9, consumption_p3: 1.2, consumption_p4: 1.5, consumption_p5: 1.8,
@@ -46,9 +66,9 @@ const chrono = (): Chrono => ({
 } satisfies Chrono);
 
 /* Pr01 (0x40) a 15, Pr04-Pr08 tres bas (diagnostic « coclea »), le reste a sa valeur factory. */
-const techParams = (): TechParams => ({
+const techParams = (prTable: boolean, prWrite: boolean): TechParams => ({
   params: Array.from({ length: 30 }, (_, i) => ({ eep_addr: 0x40 + i, value: [0x43, 0x44, 0x47].includes(0x40 + i) ? 5 : 15 })),
-  base_addr: 0x40, count: 30,
+  base_addr: 0x40, count: 30, pr_table: prTable, pr_write: prWrite,
 } satisfies TechParams);
 
 /* Un champ numerique d'un corps JSON, lu sans assertion de type. */
@@ -66,6 +86,10 @@ export interface FakeBox {
   stoveRefuses: boolean;         // les commandes du poele rendent 409
   pullRefused: boolean;          // /ota/pull rend 400 (« url required »)
   stovePower: number | null;     // la puissance que /status.json rapporte, si l'essai l'impose
+  stove: Partial<Status['stove']>;   // les champs du poele que l'essai impose a /status.json
+  prTable: boolean;              // /api/params/tech : la table Pr vaut pour le type
+  prWrite: boolean;              // /api/params/tech : le firmware accepte l'ecriture (faux, comme le firmware actuel)
+  alarms: AlarmEvent[] | null;   // l'historique que l'essai impose a /api/history/alarms
   hit: (method: string, path: string) => Call[];
   fetch: typeof fetch;
 }
@@ -73,6 +97,7 @@ export interface FakeBox {
 export function fakeBox(): FakeBox {
   const box: FakeBox = {
     calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false, pullRefused: false, stovePower: null,
+    stove: {}, prTable: true, prWrite: false, alarms: null,
     routes: [],
     hit: (method, path) => box.calls.filter(c => c.method === method && c.path === path),
     fetch: async (input, init) => {
@@ -96,7 +121,7 @@ export function fakeBox(): FakeBox {
     { method: 'GET', path: '/status.json', reply: () => {
       const s = status();
       if (box.stovePower !== null) s.stove.power = box.stovePower;
-      return s;
+      return { ...s, stove: { ...s.stove, ...box.stove } };
     } },
     { method: 'GET', path: '/config.json', reply: config },
     { method: 'POST', path: '/config.json', reply: ok },
@@ -110,10 +135,10 @@ export function fakeBox(): FakeBox {
     { method: 'GET', path: '/mqtt/discover', reply: () => ({ host: '192.168.1.20', port: 1884 }) satisfies MqttDiscovery },
     { method: 'GET', path: '/api/chrono', reply: chrono },
     { method: 'POST', path: '/api/chrono', reply: () => ({ ok: true, writes: 3 }) },
-    { method: 'GET', path: '/api/params/tech', reply: techParams },
+    { method: 'GET', path: '/api/params/tech', reply: () => techParams(box.prTable, box.prWrite) },
     { method: 'POST', path: '/api/params/tech/write', reply: c => ({ ok: true, addr: field(c.body, 'addr'), value: field(c.body, 'value') }) satisfies TechWriteReply },
     { method: 'GET', path: '/api/eeprom/snapshot', reply: () => ({ count: 256, ts: 1, eeprom: new Array<number>(256).fill(0) }) satisfies EepromSnapshot },
-    { method: 'GET', path: '/api/history/alarms', reply: () => [{ code: 16, ts_start: 1700000000, ts_end: 1700000600 }] satisfies AlarmEvent[] },
+    { method: 'GET', path: '/api/history/alarms', reply: () => box.alarms ?? [{ code: 16, ts_start: 1700000000, ts_end: 1700000600 }] satisfies AlarmEvent[] },
     { method: 'POST', path: '/api/maint/reset_service', reply: ok },
     { method: 'POST', path: '/api/maint/reset_cleaning', reply: ok },
     { method: 'GET', path: '/ota/status', reply: () => ({ state: box.otaStates.shift() ?? OTA_STATE.rebooting, total: 1000, written: 500, message: '', version: 'v0.1.0' }) satisfies OtaStatus },
