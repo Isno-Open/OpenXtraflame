@@ -50,6 +50,7 @@ Poêle de code modèle `001282800-002`, relié par une interface à optocoupleur
 | extracteur de fumées, consigne | `0x36` | tr/min = valeur × 10 + 250 : 140 = 1650 en allumage (état 2), exactement « fumées allumage » du menu 55 ; 210 = 2350 en état 3 |
 | extracteur de fumées, vitesse mesurée | `0x37` | même formule, suit la consigne à 10–20 tr/min près (1660–1670, puis 2360–2370) |
 | température des fumées | `0x15` | °C sans conversion. Sonde à la sortie vers le conduit, juste après l'extracteur ; poêle froid 25 pour 18,5 °C ambiants ; 89-121 en marche (2026-12-13). Le firmware la lit pour ce type (`t_fumes`), et la chambre dans `t_chamber_k` |
+| `RAM_T_FUMI_ADDR` | `0x02` | la même sonde des fumées que `0x15`, stockée en valeur moins 30 : trois balayages complets de la RAM, poêle en marche, donnent `0x02` = 113, 119, 109 pour `0x15` = 143, 146, 139 (2026-12-14). C'est l'adresse que lit le module d'origine ; l'écart observé de 27 à 30 vient des quelques secondes entre les deux lectures |
 | `RAM_POT_REALE_ADDR` | `0x34` | 4 en marche à la puissance 2 : (octet ÷ 4) + 1 = 2 |
 | `EEPROM_SET_POWER_ADDR` | `0x7F` | 2 quand l'écran affiche 2 |
 | `EEPROM_SET_AMB_ADDR` | `0x7D` | 22 quand l'écran affiche 22 |
@@ -58,6 +59,8 @@ Poêle de code modèle `001282800-002`, relié par une interface à optocoupleur
 | `EEPROM_SET_CAN1_TEMP_ADDR`, `_CAN2_` | `0x80`, `0x81` | 37 et 37 : des **consignes** (6 à 38), pas des mesures ; les entrées Z1 et Z2 (sonde NTC 10k ou contact) sont pontées d'usine, la canalisation est alors toujours demandée |
 | `EEPROM_SET_CHRONO_ENABLE1_ADDR` à `4` | `0xAF` à `0xB2` | 0, programmes désactivés comme à l'écran |
 | `COUNTERS_H_TOT` | `0x1EA`, `0x1EB` | 8238 h (banque EEPROM 1, lecture `loc 0x21`) |
+
+Codes du menu technicien de la télécommande sur ce poêle (2026-12-14) : `A9` est refusé ; `F1` (décalage de la sonde des fumées), `F2` (décalage de la sonde de la chambre), `F5` (décalage de la sonde de la télécommande) et `55` (paramètres) sont acceptés. Les deux sondes distinctes confirment `0x15` et `0x5A`. Ces menus règlent la combustion : on n'y fait que lire, et les trois décalages se cherchent par le balayage en lecture seule de l'EEPROM.
 | `COUNTERS_STARTS` | `0x1EE`, `0x1EF` | 1935, puis 1936 après une tentative d'allumage |
 | horloge du poêle | `0xF8` à `0xFD` | BCD : jour de semaine (1 = lundi), heure, minute, jour, mois, année ; `06 16 48 12 12 26` = samedi 12/12/26 16:48 |
 | position du brasero | `0x7D` | comme « POS PUL » du menu état de la télécommande : pendant le nettoyage final, va et vient en continu entre 19 et 88 (environ 1,5 par seconde, un aller-retour toutes les 110 s environ), exactement la plage de POS PUL ; 0 une fois fermé et poêle en marche (2026-12-13, trois nettoyages, le dernier lu toutes les 2-3 s). `0x41` bouge aussi quand le brasero se déplace, mais reste vers 245 fermé comme ouvert : pas la position |
