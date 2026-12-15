@@ -310,6 +310,12 @@ const char *mn_state_label(int state);
 
 char *mn_raw_tx(const char *tx_hex, int timeout_ms);
 
+/* Balaye en LECTURE SEULE l'espace donné, 0x00..0xFF (bus_scan.h), entre deux
+ * interrogations normales. Bloquant (de l'ordre de 90 s) ; l'appelant doit
+ * détenir bus_scan_claim(). Rend le JSON alloué (l'appelant libère), ou NULL. */
+#include "bus_scan.h"
+char *mn_bus_scan(bus_scan_space_t space);
+
 /* Same but with an optional SLIP wrapper (=C0 payload C0 + escape rules). */
 char *mn_raw_tx_ex(const char *tx_hex, int timeout_ms, bool wrap_slip);
 

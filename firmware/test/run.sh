@@ -5,9 +5,17 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
+# La mise à jour ne propose que l'image de la carte déclarée (voir ota_target.sh).
+sh "$here/ota_target.sh"
 ${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
     "$here/test_stove_command.c" "$here/../main/stove_command.c" -o "$out/test_stove_command"
 "$out/test_stove_command"
+${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
+    "$here/test_mdns_name.c" "$here/../main/mdns_name.c" -o "$out/test_mdns_name"
+${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
+    "$here/test_bus_scan.c" "$here/../main/bus_scan.c" -o "$out/test_bus_scan"
+"$out/test_bus_scan"
+"$out/test_mdns_name"
 
 # L'APPEL, pas seulement la règle : la décision ne protège rien si le firmware
 # ne la consulte pas, ou la consulte avec un état faux. Chaque garde du
@@ -39,4 +47,82 @@ if grep -rnE "(mn_write_register|mn_write_bounded|mn_enqueue_write|mn_set_ram) *
     echo "ÉCHEC : écriture directe de 0x21 ou 0xE8 (passer par stove_command.c)"; fail=1
 fi
 [ "$fail" -eq 0 ] && echo "appels : les commandes passent par stove_command, avec un état vraiment lu"
+
+# Le nom mDNS : la règle essayée plus haut ne sert que si le firmware l'appelle,
+# avec la MAC du point d'accès et le nom du produit déclaré, dès l'adresse IP
+# obtenue, et si la recherche du broker réutilise la même pile.
+wb="$main/wifi_bridge.c"
+mfail=0
+# Les lignes attendues se cherchent dans le CORPS de mdns_ensure_started, pas
+# dans tout le fichier : le SSID lit aussi la MAC du point d'accès ailleurs.
+start=$(awk '/^static bool mdns_ensure_started\(void\)/{p=1} p{print} p&&/^}/{exit}' "$wb")
+mneed() { printf '%s\n' "$start" | grep -Fq -- "$1" || { echo "ÉCHEC : $2"; mfail=1; }; }
+mneed "esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);" "le nom mDNS ne lit plus la MAC du point d'accès"
+mneed "mdns_name_default(PRODUCT_NAME, mac, mdns_host, sizeof(mdns_host))" "le nom mDNS ne passe plus par mdns_name_default"
+mneed "mdns_hostname_set(mdns_host);" "le nom calculé n'est plus annoncé"
+mneed "mdns_service_add(NULL, \"_http\", \"_tcp\", port, NULL, 0)" "le service _http._tcp n'est plus annoncé"
+mneed "const uint16_t port = web_ui_port();" "le port annoncé n'est plus celui de la page web"
+grep -A10 "id == IP_EVENT_STA_GOT_IP" "$wb" | grep -q "mdns_ensure_started();" \
+    || { echo "ÉCHEC : l'annonce mDNS n'est plus faite à l'obtention de l'adresse IP"; mfail=1; }
+grep -A6 "^void wifi_bridge_mdns_query_mqtt" "$wb" | grep -q "if (!mdns_ensure_started()) return;" \
+    || { echo "ÉCHEC : la recherche du broker ne réutilise plus la pile mDNS"; mfail=1; }
+[ "$(grep -rc "mdns_init()" "$main" | awk -F: '{s+=$2} END {print s}')" -eq 1 ] \
+    || { echo "ÉCHEC : mdns_init appelé ailleurs que dans mdns_ensure_started"; mfail=1; }
+grep -Fq "hd.server_port         = web_ui_port();" "$main/web_ui.c" \
+    || { echo "ÉCHEC : le serveur web n'écoute plus sur web_ui_port()"; mfail=1; }
+[ "$mfail" -eq 0 ] && echo "appels : le nom mDNS est calculé par mdns_name et annoncé dès l'adresse IP"
+[ "$mfail" -eq 0 ] || fail=1
+
+# Le balayage /api/{eeprom,ram}/scan est en LECTURE SEULE par construction :
+# bus_scan.c ne voit que le lecteur qu'on lui passe, et le seul lecteur du
+# firmware, mn_scan_read, n'émet que [code de lecture, adresse]. Son corps est
+# vérifié ligne à ligne : remplacer l'échange par une écriture fait échouer.
+sfail=0
+body() { awk -v h="$2" 'index($0, h) == 1 {p=1} p{print} p&&/^}/{exit}' "$1"; }
+scan_read=$(body "$mc" "static bus_scan_cell_t mn_scan_read(bus_scan_space_t space, uint8_t addr)")
+expected='static bus_scan_cell_t mn_scan_read(bus_scan_space_t space, uint8_t addr)
+{
+    const uint8_t loc = bus_scan_read_loc(space);
+    const uint8_t tx[2] = { loc, addr };
+    uint8_t rx[2] = {0};
+    const bool got = mn_bus_exchange(tx, sizeof tx, addr, rx);
+    return bus_scan_decode(loc, addr, rx, got);
+}'
+[ "$scan_read" = "$expected" ] \
+    || { echo "ÉCHEC : mn_scan_read n'est plus la seule trame de lecture [loc, addr]"; sfail=1; }
+# mn_scan_read n'est appelé qu'à un endroit, par le pas du balayage.
+[ "$(grep -c "mn_scan_read" "$mc")" -eq 2 ] && grep -Fq "if (bus_scan_step(&mn_scan, mn_scan_read)) {" "$mc" \
+    || { echo "ÉCHEC : le balayage passe par un autre lecteur que mn_scan_read"; sfail=1; }
+# Le pas du balayage est le seul usage de mn_scan dans la boucle maître.
+grep -n "bus_scan_step" "$mc" | grep -vq "mn_scan_read" \
+    && { echo "ÉCHEC : bus_scan_step appelé avec un autre lecteur"; sfail=1; }
+# L'entrée publique ne touche pas le bus elle-même, ni la mémoire des registres.
+scan_entry=$(body "$mc" "char *mn_bus_scan(bus_scan_space_t space)")
+[ -n "$scan_entry" ] || { echo "ÉCHEC : mn_bus_scan introuvable"; sfail=1; }
+if printf '%s\n' "$scan_entry" | grep -Eq "mn_do_transaction|mn_bus_exchange|mn_set_ram|mn_write|mn_enqueue|uart_|mn_snapshot|mn_ram_shadow|config_nvs|nvs_"; then
+    echo "ÉCHEC : mn_bus_scan touche le bus, la mémoire des registres ou la NVS"; sfail=1
+fi
+# bus_scan.c n'a aucun accès au bus ni à l'écriture.
+if grep -Eq "micronova\.h|uart|mn_do_transaction|mn_bus_exchange|mn_write|mn_enqueue|mn_set_ram|nvs" "$main/bus_scan.c"; then
+    echo "ÉCHEC : bus_scan.c accède au bus, à une écriture ou à la NVS"; sfail=1
+fi
+[ "$sfail" -eq 0 ] && echo "appels : le balayage ne lit le poêle que par mn_scan_read, trame de lecture seule"
+[ "$sfail" -eq 0 ] || fail=1
+
+# Toute route vient de la table routes[] de web_ui.c : max_uri_handlers en est
+# la taille, et ESP-IDF abandonne en silence une route au-delà. Un seul appel
+# d'enregistrement, dans la boucle sur la table.
+rfail=0
+wu="$main/web_ui.c"
+[ "$(grep -rn "httpd_register_uri_handler" "$main" | wc -l)" -eq 1 ] \
+    && grep -Fq "esp_err_t reg = httpd_register_uri_handler(server, &routes[i]);" "$wu" \
+    || { echo "ÉCHEC : une route est enregistrée hors de la table routes[]"; rfail=1; }
+grep -Fq "hd.max_uri_handlers   = route_count;" "$wu" \
+    || { echo "ÉCHEC : max_uri_handlers n'est plus la taille de la table"; rfail=1; }
+table=$(awk '/static const httpd_uri_t routes\[\] = \{/{p=1} p{print} p&&/^    \};/{exit}' "$wu")
+for r in /api/eeprom/scan /api/ram/scan; do
+    printf '%s\n' "$table" | grep -Fq "\"$r\"" || { echo "ÉCHEC : $r absent de la table routes[]"; rfail=1; }
+done
+[ "$rfail" -eq 0 ] && echo "appels : toutes les routes viennent de la table routes[]"
+[ "$rfail" -eq 0 ] || fail=1
 exit "$fail"

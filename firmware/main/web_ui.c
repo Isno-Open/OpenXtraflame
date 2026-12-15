@@ -19,10 +19,12 @@
 #include <time.h>
 #include <sys/param.h>   /* for MIN() macro */
 #include "web_ui.h"
+#include "hardware_config.h"   /* TARGET_NAME, OTA_ASSET_NAME (boards/<carte>.json) */
 #include "wifi_bridge.h"
 #include "mqtt_bridge.h"
 #include "cloud_bridge.h"
 #include "micronova.h"
+#include "bus_scan.h"
 #include "ota.h"
 #include "log_ring.h"
 #include "alarm_history.h"
@@ -232,6 +234,13 @@ static esp_err_t handle_config_get(httpd_req_t *req)
     cJSON_AddBoolToObject(o,   "ha_discovery", g_cfg->ha_discovery_enabled);
     cJSON_AddNumberToObject(o, "publish_interval_ms", g_cfg->publish_interval_ms);
     cJSON_AddBoolToObject(o,   "cloud_enabled", g_cfg->cloud_enabled);
+    /* Le pont cloud suit le PROFIL (carte d'origine seulement), pas l'id de la carte :
+     * la page le reçoit tel quel au lieu de le déduire de "target". */
+#ifdef TARGET_BLACKLABEL
+    cJSON_AddBoolToObject(o,   "cloud_supported", true);
+#else
+    cJSON_AddBoolToObject(o,   "cloud_supported", false);
+#endif
 #ifdef TARGET_BLACKLABEL
     cJSON_AddStringToObject(o, "tc2_username",   g_cfg->tc2_username);
     /* password non renvoyé (=indicateur si présent) */
@@ -271,12 +280,13 @@ static esp_err_t handle_config_get(httpd_req_t *req)
     const esp_app_desc_t *desc = esp_app_get_description();
     cJSON_AddStringToObject(o, "version", desc ? desc->version : "unknown");
     cJSON_AddStringToObject(o, "idf_version", desc ? desc->idf_ver : "unknown");
-    /* Target : détermine ce que l'UI affiche (=cloud only sur blacklabel) */
-#ifdef TARGET_BLACKLABEL
-    cJSON_AddStringToObject(o, "target", "blacklabel");
-#else
-    cJSON_AddStringToObject(o, "target", "external");
-#endif
+    /* La carte déclarée (l'id de boards/<carte>.json), et l'image publiée pour ELLE.
+     * Le navigateur ne déduit pas l'image de la cible : il reçoit son nom. Une carte
+     * d'appoint n'est pas « external » par défaut (external-opto n'a ni le même
+     * brochage ni les mêmes lignes), et une carte sans image dans une version ne s'en
+     * voit proposer aucune. */
+    cJSON_AddStringToObject(o, "target", TARGET_NAME);
+    cJSON_AddStringToObject(o, "ota_asset", OTA_ASSET_NAME);
     char *out = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     httpd_resp_set_type(req, "application/json");
@@ -962,6 +972,49 @@ static esp_err_t handle_debug_uart_scan(httpd_req_t *req)
     return ESP_OK;
 }
 
+/* GET /api/eeprom/scan et GET /api/ram/scan : balayage en LECTURE SEULE de
+ * 0x00..0xFF (bus_scan.h). L'espace vient de la table des routes (user_ctx).
+ * La réponse part d'une tâche à part (requête asynchrone d'ESP-IDF) : le
+ * balayage dure de l'ordre de 90 s et le serveur doit rester disponible.
+ * Un seul balayage à la fois : 409 pour le second. */
+static void bus_scan_worker(void *arg)
+{
+    httpd_req_t *req = arg;
+    const bus_scan_space_t space = (bus_scan_space_t)(uintptr_t)req->user_ctx;
+    char *out = mn_bus_scan(space);
+    if (out) {
+        httpd_resp_set_type(req, "application/json");
+        SET_NO_CACHE(req);
+        httpd_resp_send(req, out, strlen(out));
+        free(out);
+    } else {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "scan failed");
+    }
+    httpd_req_async_handler_complete(req);
+    bus_scan_release();
+    vTaskDelete(NULL);
+}
+
+static esp_err_t handle_bus_scan(httpd_req_t *req)
+{
+    if (!bus_scan_claim()) {
+        httpd_resp_set_status(req, "409 Conflict");
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, "{\"error\":\"scan already running\"}");
+    }
+    httpd_req_t *copy = NULL;
+    if (httpd_req_async_handler_begin(req, &copy) != ESP_OK) {
+        bus_scan_release();
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "async");
+    }
+    if (xTaskCreate(bus_scan_worker, "bus_scan", 4096, copy, 3, NULL) != pdPASS) {
+        httpd_resp_send_err(copy, HTTPD_500_INTERNAL_SERVER_ERROR, "task");
+        httpd_req_async_handler_complete(copy);
+        bus_scan_release();
+    }
+    return ESP_OK;
+}
+
 /* POST /debug/uart-sniffer?ms=5000 - pause master task, capture raw UART bytes,
  * emit one probe ping halfway, return hex dump. */
 static esp_err_t handle_debug_uart_sniffer(httpd_req_t *req)
@@ -1272,6 +1325,10 @@ esp_err_t web_ui_start(app_config_t *cfg)
         { .uri = "/api/maint/reset_service",  .method = HTTP_POST, .handler = handle_maint_reset_service, },
         { .uri = "/api/maint/reset_cleaning", .method = HTTP_POST, .handler = handle_maint_reset_cleaning, },
         { .uri = "/api/eeprom/snapshot",  .method = HTTP_GET,  .handler = handle_eeprom_snapshot, },
+        { .uri = "/api/eeprom/scan",      .method = HTTP_GET,  .handler = handle_bus_scan,
+          .user_ctx = (void *)(uintptr_t)BUS_SCAN_EEPROM, },
+        { .uri = "/api/ram/scan",         .method = HTTP_GET,  .handler = handle_bus_scan,
+          .user_ctx = (void *)(uintptr_t)BUS_SCAN_RAM, },
         { .uri = "/api/params/tech",      .method = HTTP_GET,  .handler = handle_params_tech, },
         { .uri = "/api/params/tech/write", .method = HTTP_POST, .handler = handle_params_write, },
         { .uri = "/api/params/tech/snapshot", .method = HTTP_POST, .handler = handle_params_snapshot, },
@@ -1313,6 +1370,7 @@ esp_err_t web_ui_start(app_config_t *cfg)
     const size_t route_count = sizeof(routes) / sizeof(routes[0]);
 
     httpd_config_t hd = HTTPD_DEFAULT_CONFIG();
+    hd.server_port         = web_ui_port();
     /* Enable wildcard matching pour /api/stove/power et setpoint routes.
      * Sans ça, l'étoile est literal et POST /api/stove/power/3 -> 404.
      * Bug latent : HA passe par MQTT donc marche, mais l'UI web POST 404. */
@@ -1337,6 +1395,14 @@ esp_err_t web_ui_start(app_config_t *cfg)
         }
     }
 
-    ESP_LOGI(TAG, "Web UI listening on :80");
+    ESP_LOGI(TAG, "Web UI listening on :%u", (unsigned)hd.server_port);
     return ESP_OK;
+}
+
+uint16_t web_ui_port(void)
+{
+    /* Le port par defaut d'ESP-IDF (80) : le changer ici le change pour le serveur
+     * ET pour l'annonce mDNS. */
+    const httpd_config_t hd = HTTPD_DEFAULT_CONFIG();
+    return hd.server_port;
 }

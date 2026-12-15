@@ -305,6 +305,8 @@ async function loadStatus() {
 
         $('s-wifi').textContent = wifiOk ? s.wifi.ssid : 'Déconnecté';
         $('s-ip').textContent = s.wifi?.ip || '-';
+        /* Nom mDNS annoncé par le module (openxtraflame-xxxx), vide tant qu'il n'a pas rejoint le réseau */
+        $('s-host').textContent = s.wifi?.hostname ? s.wifi.hostname + '.local' : '-';
         $('s-mqtt').textContent = s.mqtt?.connected ? 'Connecté' : 'Déconnecté';
         $('s-stove').textContent = stoveOk ? 'En ligne' : 'Hors ligne';
 
@@ -389,15 +391,15 @@ async function loadStatus() {
 async function loadConfig() {
     try {
         const c = await j('/config.json');
-        /* Cache la carte cloud si build != TARGET_BLACKLABEL.
-         * Cf. web_ui.c handle_config_get qui expose "target". */
-        if (c.target && c.target !== 'blacklabel') {
+        /* Cache la carte cloud quand le firmware dit ne pas l'avoir (profil autre que
+         * la carte d'origine). Cf. web_ui.c handle_config_get, "cloud_supported". */
+        if (c.cloud_supported === false) {
             document.querySelectorAll('.bl-only').forEach(el => el.style.display = 'none');
         }
-        /* Onglet À propos : badge target + version */
-        if ($('about-target')) {
-            $('about-target').textContent = c.target === 'blacklabel' ? '🔥 Black Label' : '📟 External';
-            $('about-target').className = 'badge ' + (c.target === 'blacklabel' ? 'badge-success' : 'badge-info');
+        /* Onglet À propos : la carte déclarée (id de boards/<carte>.json) + version */
+        if ($('about-target') && c.target) {
+            $('about-target').textContent = (c.cloud_supported ? '🔥 ' : '📟 ') + c.target;
+            $('about-target').className = 'badge ' + (c.cloud_supported ? 'badge-success' : 'badge-info');
         }
         if ($('about-version') && c.version) $('about-version').textContent = c.version;
         if ($('about-idf') && c.idf_version) $('about-idf').textContent = 'ESP-IDF ' + c.idf_version;
@@ -493,13 +495,10 @@ async function loadConfig() {
         const v = c.version || 'v?';
         $('ota-current-version').textContent = v;
         $('version').textContent = v;   /* header tagline */
-        /* URL OTA par défaut : l'image de CETTE cible (blacklabel ou external), jamais l'autre.
-         * Les releases publient openextraflame-<cible>.bin ; un openextraflame.bin unique
-         * n'existe pas, il flasherait la mauvaise image sur l'autre cible. */
-        if (c.target && $('ota-url')) {
-            otaTarget = c.target;
-            $('ota-url').value = OTA_RELEASE_URL + OTA_ASSET_PREFIX + c.target + '.bin';
-        }
+        /* Le nom de l'image de CETTE carte, donné par le firmware (OTA_ASSET_NAME, engendré
+         * depuis boards/<carte>.json). Aucune adresse n'est pré-remplie : seule la
+         * vérification la propose, et seulement si la version publiée contient ce fichier. */
+        otaAsset = c.ota_asset || null;
     } catch (e) {
         console.warn('config error', e);
     }
@@ -671,11 +670,17 @@ async function otaRollback() {
     setTimeout(() => location.reload(), 5000);
 }
 
-/* Dépôt des releases : une seule définition, reprise par l'URL par défaut et par la vérification. */
+/* Dépôt des releases : une seule définition, reprise par la vérification. */
 const OTA_REPO = 'Isno-Open/OpenXtraflame';
-const OTA_RELEASE_URL = 'https://github.com/' + OTA_REPO + '/releases/latest/download/';
-const OTA_ASSET_PREFIX = 'openextraflame-';
-let otaTarget = null;   /* renseigné par loadConfig() depuis /api/config ("target") */
+let otaAsset = null;   /* renseigné par loadConfig() depuis /api/config ("ota_asset") */
+
+/* L'adresse de l'image de la carte dans une version publiée, ou null : le nom exact,
+ * jamais un repli vers l'image d'une autre carte. */
+function otaAssetUrl(assets, want) {
+    if (!want) return null;
+    const a = (assets || []).find(x => x.name === want);
+    return a ? a.browser_download_url : null;
+}
 
 async function otaCheck() {
     const span = $('ota-latest');
@@ -691,13 +696,14 @@ async function otaCheck() {
         const j = await r.json();
         const latest = j.tag_name || j.name || '?';
         const current = $('version').textContent;
-        /* L'asset de CETTE cible ; sans cible connue, on ne propose rien plutôt que l'autre image. */
-        const want = otaTarget ? OTA_ASSET_PREFIX + otaTarget + '.bin' : null;
-        const url = want ? (j.assets || []).map(a => a.browser_download_url).find(u => u.endsWith('/' + want)) : null;
-        if (url) $('ota-url').value = url;
+        /* L'image de CETTE carte ; absente de la version, ou carte inconnue, l'adresse est
+         * vidée : on ne propose rien plutôt que l'image d'une autre carte. */
+        const want = otaAsset;
+        const url = otaAssetUrl(j.assets, want);
+        $('ota-url').value = url || '';
         span.textContent = current === latest
             ? `✅ ${current} = latest`
-            : !otaTarget ? `⚠️ Dispo ${latest}, cible inconnue : utilise le flash manuel`
+            : !want ? `⚠️ Dispo ${latest}, cible inconnue : utilise le flash manuel`
             : `⚠️ Installé ${current}, dispo ${latest}${url ? '' : ' (pas d\'image ' + want + ' dans cette release)'}`;
     } catch (e) {
         span.textContent = '❌ Erreur réseau';

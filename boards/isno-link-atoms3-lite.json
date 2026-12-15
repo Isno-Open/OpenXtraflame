@@ -1,0 +1,27 @@
+{
+  "_comment": [
+    "M5Stack AtomS3 Lite (ESP32-S3FN8, 8 Mo) enfiche sur l'adaptateur poele ISNO Link",
+    "(OpenHardware, boards/micronova-opto-adapter, rev. B, connecteur J4",
+    "« ATOM-TX-RX-5V-GND » : broche 1 TX, 2 RX, 3 5V, 4 GND). Rangee de 4 de l'AtomS3 Lite",
+    "d'apres le brochage officiel M5Stack (docs.m5stack.com, C124_PinMap_01.jpg) :",
+    "G39, G38, 5V, GND. Donc TX = G39, RX = G38, releve le 2026-12-14.",
+    "Bus Micronova a un fil, 1200 8N2, lignes NON inversees, RX tire a 3,3 V sur la carte",
+    "(R2 10 kOhm), echo masque par le materiel (interrupteur MASQUE) : memes raisons que",
+    "isno-link-atom-lite.json, seul le brochage de l'hote change.",
+    "LED d'etat : une WS2812C (G35), que le firmware ne sait pas piloter : -1.",
+    "Bouton : G41, declare pour memoire, le firmware ne lit pas de bouton.",
+    "status experimental : l'ISNO Link n'est encore valide sur aucun poele."
+  ],
+  "id": "isno-link-atoms3-lite",
+  "name": "isno-link-atoms3-lite",
+  "label": "ISNO Link + M5Stack AtomS3 Lite (TX 39 / RX 38)",
+  "status": "experimental",
+  "mcu": "esp32s3",
+  "uart": {
+    "num": 1, "tx": 39, "rx": 38, "baud": 1200, "data_bits": 8, "parity": "none", "stop_bits": 2,
+    "invert": false,
+    "rx_enable_pin": -1,
+    "bus_enable_pin": -1
+  },
+  "ui": { "button": 41, "button_active_low": true, "led": -1 }
+}

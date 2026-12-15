@@ -1,0 +1,17 @@
+name: firmware-tests
+
+# Essais du firmware qui tournent sur l'ordinateur, sans ESP-IDF : décision
+# allumer / éteindre (stove_command), nom mDNS (mdns_name), et vérification que
+# le firmware APPELLE bien ces règles. Voir firmware/test/run.sh.
+on:
+  push:
+  pull_request:
+
+jobs:
+  host-tests:
+    name: essais hôte du firmware
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: essais hôte
+        run: sh firmware/test/run.sh

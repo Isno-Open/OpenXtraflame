@@ -31,6 +31,7 @@ Firmware pour un ESP32 spare connecté en parallèle au bus série du poêle. Le
 - Câblage : bus série poêle (=connecteur TA côté main board)
 - Approche similaire à philibertc/micronova_controller
 - Cloud non disponible (=nécessite matricola + secure_code du module d'origine)
+- **Montage validé sur un vrai poêle** (ESP32 et interface à optocoupleurs, Terry Plus) : [docs/MONTAGE-ESP32-OPTO.md](docs/MONTAGE-ESP32-OPTO.md)
 
 ### Target B : "Black Label Replacement" (=avancé)
 
@@ -100,6 +101,7 @@ Voir [docs/MAINTENANCE.md](docs/MAINTENANCE.md) pour la documentation détaillé
 
 **Local (=les 2 targets)** :
 - ✅ Wi-Fi provisioning via SoftAP + web UI Vue-like
+- ✅ mDNS : une fois le Wi-Fi rejoint, la page répond sur `http://openxtraflame-xxxx.local/` (xxxx = 2 derniers octets de la MAC du point d'accès, le même suffixe que le launcher ISNO `isno-xxxx` et OpenProfalux `openprofalux-xxxx`), service `_http._tcp` annoncé
 - ✅ MQTT bridge vers HA (=state + commandes)
 - ✅ HA Discovery : température, puissance, consigne, chrono, alarmes, compteurs
 - ✅ Compteurs pellets (=kg total, coût lifetime, autonomie)
@@ -182,6 +184,7 @@ Voir :
 - [docs/POELES.md](docs/POELES.md) - **registres par modèle de poêle** : les registres communs, puis ceux de chaque type avec ses modèles (Teodora, Amika, Giusy, Klaudia...)
 - [docs/MODELES.md](docs/MODELES.md) - les 239 codes de modèle Extraflame et le type de poêle de chacun
 - [docs/STOVE-TYPES.md](docs/STOVE-TYPES.md) - les 12 types de poêle et leur détection
+- [docs/MONTAGE-ESP32-OPTO.md](docs/MONTAGE-ESP32-OPTO.md) : monter OpenXtraflame sur un ESP32 branché au poêle par une interface à optocoupleurs (montage DIY)
 - [analysis/firmware-cartography.md](analysis/firmware-cartography.md) - dump analysis
 
 ## Build
@@ -211,7 +214,8 @@ OpenXtraflame/
 │   └── main/
 │       ├── main.c               # orchestration tasks + safe boot detector
 │       ├── config_nvs.c/h       # config NVS + safe_mode flag
-│       ├── wifi_bridge.c/h      # STA + SoftAP + scan JSON
+│       ├── wifi_bridge.c/h      # STA + SoftAP + scan JSON + annonce mDNS
+│       ├── mdns_name.c/h        # nom mDNS openxtraflame-xxxx (pur, essayé sur PC)
 │       ├── mqtt_bridge.c/h      # publish state + discovery HA + cmd handler
 │       ├── cloud_bridge.c/h     # MQTT cloud Extraflame (=blacklabel only)
 │       ├── cloud_rest.c/h       # REST API appapi.extraflame.it (=fetch stove info)
