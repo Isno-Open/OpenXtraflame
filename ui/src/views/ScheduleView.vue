@@ -3,7 +3,7 @@
 // EEPROM et ecrit par POST /api/chrono. Relu toutes les 10 s pour voir un changement fait ailleurs (Home Assistant,
 // ecran du poele), sauf tant qu'une modification n'est pas enregistree. La consigne d'un programme a les bornes du
 // type en service (chrono_temp_min / chrono_temp_max : l'eau sur chaudiere et hydros, pas la consigne ambiante).
-import { onMounted, onUnmounted, ref } from 'vue';
+import { onActivated, onDeactivated, onUnmounted, ref } from 'vue';
 import api from '../api/index';
 import type { ChronoProgram, ChronoProgramUpdate } from '../api/types';
 import { failureText, state } from '../store';
@@ -50,9 +50,13 @@ async function save(): Promise<void> {
   } catch (e) { result.value = failureText(e); }
 }
 
+/* L'ecran reste monte hors de son onglet (KeepAlive dans App.vue) : la relecture ne tourne que quand il est
+   affiche, et reprend a son retour, sans ecraser une modification pas encore enregistree. */
 let timer: ReturnType<typeof setInterval> | undefined;
-onMounted(() => { load(); timer = setInterval(() => { if (!document.hidden) load(); }, REFRESH_MS); });
-onUnmounted(() => clearInterval(timer));
+function stop(): void { clearInterval(timer); timer = undefined; }
+onActivated(() => { load(); stop(); timer = setInterval(() => { if (!document.hidden) load(); }, REFRESH_MS); });
+onDeactivated(stop);
+onUnmounted(stop);
 </script>
 
 <template>

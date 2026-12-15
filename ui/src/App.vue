@@ -53,11 +53,13 @@ onMounted(async () => {
       <OpSubtabs v-if="subtabs.length" :items="subtabs" :active="section" @choose="id => navigate(`${route.tab}/${id}`)" />
       <DashboardView v-if="route.tab === TAB.dashboard" />
       <StoveView v-else-if="route.tab === TAB.stove" :section="section" />
-      <ScheduleView v-else-if="route.tab === TAB.schedule" />
       <NetworkView v-else-if="route.tab === TAB.network" :section="section" />
       <OtaView v-else-if="route.tab === TAB.ota" />
       <SystemView v-else-if="route.tab === TAB.system" :section="section" />
-      <AboutView v-else />
+      <AboutView v-else-if="route.tab === TAB.about" />
+      <!-- Les Programmations restent montees, cachees, comme dans l'ancienne page : une saisie non enregistree survit a
+           un changement d'onglet (revue Codex). Les autres ecrans se relisent a l'ouverture. -->
+      <KeepAlive><ScheduleView v-if="route.tab === TAB.schedule" /></KeepAlive>
     </main>
   </div>
   <OpScreen v-if="state.restarting" spinner><p>{{ t(state.restarting) }}</p></OpScreen>

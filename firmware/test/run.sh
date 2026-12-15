@@ -137,4 +137,12 @@ if [ -n "$type_at" ] && [ -n "$nm_at" ] && [ "$type_at" -lt "$nm_at" ]; then
 else
     echo "ÉCHEC : send_asset répond 304 sans le type MIME du fichier"; fail=1
 fi
+
+# Les outils lancés à la configuration passent par le Python d'ESP-IDF
+# (TOOLS_PY) : « python3 » n'existe pas sous Windows (revue Codex).
+if grep -nE "COMMAND +\"?python3?\b" "$main/CMakeLists.txt"; then
+    echo "ÉCHEC : un outil de configuration est lancé par python3 en dur, pas par TOOLS_PY"; fail=1
+else
+    echo "appels : les outils de configuration passent par le Python d'ESP-IDF"
+fi
 exit "$fail"

@@ -3,6 +3,15 @@
 # vivent a la racine du depot. ESP-IDF lit ce fichier une premiere fois en
 # « expansion precoce » dans un autre processus CMake : on n'engendre qu'a la
 # vraie configuration.
+# Le Python d'ESP-IDF (PYTHON, pose par idf.py) : « python3 » n'existe pas
+# sous Windows. Repli sur python3 hors idf.py. Un seul choix, pour tous les
+# outils lances a la configuration (gen_board.py, gzip_web.py).
+if(PYTHON)
+    set(TOOLS_PY "${PYTHON}")
+else()
+    set(TOOLS_PY python3)
+endif()
+
 set(BOARD_JSON "${CMAKE_CURRENT_LIST_DIR}/../../boards/${BOARD}.json")
 set(BOARD_HDR_DIR "${CMAKE_BINARY_DIR}/board")
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
@@ -10,14 +19,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
         message(FATAL_ERROR "carte inconnue : ${BOARD_JSON} n'existe pas (-DBOARD=isno-super | external | blacklabel)")
     endif()
     file(MAKE_DIRECTORY "${BOARD_HDR_DIR}")
-    # Le Python d'ESP-IDF (PYTHON, pose par idf.py) : « python3 » n'existe pas
-    # sous Windows. Repli sur python3 hors idf.py.
-    if(PYTHON)
-        set(GEN_BOARD_PY "${PYTHON}")
-    else()
-        set(GEN_BOARD_PY python3)
-    endif()
-    execute_process(COMMAND "${GEN_BOARD_PY}" "${CMAKE_CURRENT_LIST_DIR}/../../tools/gen_board.py" "${BOARD_JSON}" "${BOARD_HDR_DIR}/board_pins.h"
+    execute_process(COMMAND "${TOOLS_PY}" "${CMAKE_CURRENT_LIST_DIR}/../../tools/gen_board.py" "${BOARD_JSON}" "${BOARD_HDR_DIR}/board_pins.h"
                     RESULT_VARIABLE r)
     if(NOT r EQUAL 0)
         message(FATAL_ERROR "gen_board.py a refuse ${BOARD_JSON}")
@@ -40,7 +42,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
                                 "(npm s'il est installe, sinon Docker). Voir docs/BUILDING.md.")
         endif()
     endforeach()
-    execute_process(COMMAND python3 "${CMAKE_CURRENT_LIST_DIR}/../../tools/gzip_web.py" "${WEB_GZ_DIR}" ${WEB_SRCS}
+    execute_process(COMMAND "${TOOLS_PY}" "${CMAKE_CURRENT_LIST_DIR}/../../tools/gzip_web.py" "${WEB_GZ_DIR}" ${WEB_SRCS}
                     RESULT_VARIABLE r)
     if(NOT r EQUAL 0)
         message(FATAL_ERROR "gzip_web.py n'a pas pu compresser l'interface web")

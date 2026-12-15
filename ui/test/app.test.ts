@@ -278,6 +278,18 @@ describe('programmations', () => {
     expect(body).toMatchObject({ programs: [{ id: 1, enabled: true, start: '06:30', stop: '08:00', temp_c: 21, days: [true, true, true, true, true, false, true] }, { id: 2 }, { id: 3 }, { id: 4 }] });
     expect(app.text()).toContain('3 écritures');
   });
+  it('une modification non enregistree survit a un changement d\'onglet', async () => {
+    await go('chrono');
+    const monday = app.findAll('button.op-chip').filter(b => b.text() === 'lun');
+    await monday[1]!.trigger('click');   // programme 2, lundi : retire
+    await go('about');
+    await settle(15000);
+    await go('chrono');
+    await settle(15000);
+    await click('Enregistrer chrono');
+    const body = posted('/api/chrono').at(-1)?.body;
+    expect(body).toMatchObject({ programs: [{ id: 1 }, { id: 2, days: [false, true, true, true, true, false, false] }, { id: 3 }, { id: 4 }] });
+  });
   it('la consigne d\'un programme a les bornes du type (eau sur chaudiere), pas celles de la consigne ambiante', async () => {
     box.stove = { chrono_temp_min: 65, chrono_temp_max: 80 };
     await settle(5000);
