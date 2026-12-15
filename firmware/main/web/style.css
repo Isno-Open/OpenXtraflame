@@ -348,6 +348,14 @@ input:focus, select:focus {
     padding: 0.85rem 1.5rem;
     font-size: 1rem;
 }
+/* Bouton inactif (ex. « Allumer » poêle en marche) : il doit se voir. */
+.btn:disabled,
+.btn:disabled:hover {
+    opacity: 0.4;
+    cursor: not-allowed;
+    background: transparent;
+    border-color: var(--border);
+}
 
 /* Save bar sticky */
 .save-bar {
@@ -456,6 +464,8 @@ input:focus, select:focus {
     .brand h1 { font-size: 1.1rem; }
     .metric-value { font-size: 1.7rem; }
     .form-row { flex-direction: column; gap: 0; }
+    /* Header étroit : heure et date, sans l'horloge du poêle */
+    #m-stove-clock { display: none; }
 }
 
 .hint {

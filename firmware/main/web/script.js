@@ -1,5 +1,6 @@
 /* Bornes de la consigne, fournies par le firmware dans status.json. */
 let setpointLimits = null;
+let chronoLimits = null;
 /* openextraflame - Web UI script */
 const $ = id => document.getElementById(id);
 const $$ = sel => document.querySelectorAll(sel);
@@ -100,6 +101,201 @@ function initTabs() {
     if (firstSub) firstSub.style.borderBottomColor = 'var(--primary)';
 }
 
+/* Modèles commerciaux par type de carte (docs/POELES.md). id = stove_type_t
+ * du firmware (config_nvs.h). Le type décide de la table d'adresses lue. */
+const STOVE_TYPES = [
+    {id:2,  name:'I_CANAL',   models:['Angela Plus Evo','Dahiana Plus','Gabriella Plus','Giusy Plus Evo 2.0','Klaudia Plus','Leyla Elite (Dal Zotto)','Marilena Plus','Marilena Plus AD']},
+    {id:3,  name:'I_CANAL_2', models:['Terry Plus']},
+    {id:4,  name:'I_CANAL_3', models:['Comfort P85 Plus','Inserto 850 Elite (Dal Zotto)','Teorema Plus']},
+    {id:5,  name:'I_CANAL_4', models:['Comfort P70 Air Plus']},
+    {id:8,  name:'I_VENT',    models:['Amika','Angela Evo','Annabella AD Evo','Dahiana','Debby','Debby CX','Giusy Evo 2.0','Ketty Evo 2.0','Klaudia','Luce','Moira Evo','Pamela Crystal','Pamela Steel','Sabry','Serafina Lux Evo','Serafina Petra Evo','Souvenir Lux Evo','Souvenir Petra Evo','Souvenir Steel Evo','Teodora Evo','Teorema']},
+    {id:9,  name:'I_VENT_2',  models:['Comfort P70 Air','Comfort P85','Inserto 700 Air (Dal Zotto)']},
+    {id:10, name:'I_VENT_3',  models:['Mietta Evo','Sinfony']},
+    {id:11, name:'I_VENT_4',  models:[]},
+    {id:12, name:'I_VENT_5',  models:[]},
+    {id:6,  name:'I_IDRO',    models:['Raffaella Idro H15','Raffaella Idro H18','Rosanna Idro']},
+    {id:7,  name:'I_IDRO_2',  models:['Fiandra Idro Evo','Guenda Idro']},
+    {id:1,  name:'I_CALD',    models:[]},
+];
+
+/* Valeur du <select> : "<type>|<modèle>" ; le modèle ne sert qu'à l'affichage
+ * (gardé dans le navigateur), le firmware ne stocke que le type. */
+function fillStoveModelSelect() {
+    const sel = $('stove-model-select');
+    if (!sel || sel.options.length) return;
+    const opt = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; };
+    sel.appendChild(opt('0|', 'Aucun choix (I_VENT par défaut)'));
+    STOVE_TYPES.forEach(t => {
+        const g = document.createElement('optgroup');
+        g.label = t.name;
+        t.models.forEach(m => g.appendChild(opt(`${t.id}|${m}`, m)));
+        g.appendChild(opt(`${t.id}|`, `Autre modèle ${t.name}`));
+        sel.appendChild(g);
+    });
+}
+
+function syncStoveModelSelect(typeId) {
+    const sel = $('stove-model-select');
+    if (!sel || document.activeElement === sel || sel.dataset.dirty) return;
+    const saved = localStorage.getItem('stove_model_name') || '';
+    const want = `${typeId}|${saved}`;
+    sel.value = [...sel.options].some(o => o.value === want) ? want : `${typeId}|`;
+}
+
+async function saveStoveModel() {
+    const sel = $('stove-model-select');
+    const [typeStr, model] = sel.value.split('|');
+    const stove_type = parseInt(typeStr, 10);
+    const res = $('stove-model-result');
+    try {
+        const r = await fetch('/config.json', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({stove_type}),
+        });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        localStorage.setItem('stove_model_name', model || '');
+        delete sel.dataset.dirty;
+        res.textContent = '✓ Enregistré, pris en compte sans redémarrage';
+        setTimeout(loadStatus, 1500);
+    } catch (e) {
+        res.textContent = '✗ ' + e.message;
+    }
+}
+
+function renderStoveModelInfo(m) {
+    if (!m) return;
+    /* Black Label : type détecté depuis secret1, le choix n'y est pas lu. */
+    if ($('stove-model-card')) $('stove-model-card').hidden = m.type_selectable === false;
+    const typeName = m.type_name + (m.type_chosen ? '' : ' ' + t('(par défaut)'));
+    if ($('info-stove-verified')) $('info-stove-verified').textContent =
+        m.verified ? 'adresses vérifiées sur un poêle réel' : 'adresses du module officiel, non vérifiées sur ce type';
+    if ($('stove-model-current')) {
+        const name = localStorage.getItem('stove_model_name');
+        $('stove-model-current').textContent = t('Table active : {0}', typeName) +
+            (name && m.type_chosen ? ', ' + name : '') + ' ' +
+            (m.verified ? t('✓ vérifiée') : t('⚠ non vérifiée sur ce type'));
+    }
+    syncStoveModelSelect(m.type_chosen ? m.type_id : 0);
+}
+
+/* Boutons allumer / reset actifs seulement là où ils servent, selon les
+ * règles de stove_plan (stove_command.c) : allumer à l'arrêt (0 ou 6) hors
+ * alarme, reset en alarme (8 et 9). « Éteindre » reste toujours actif :
+ * stove_plan envoie 0xAA même à l'arrêt quand un allumage est en attente
+ * (l'état relu ne le montre pas encore), et 0xAA est sans danger ; sinon il
+ * répond « déjà à l'arrêt » sans rien écrire (revue Codex, PR #13). En état 8
+ * la Terry Plus ignore 0xAA : l'alarme se lève sur l'écran du poêle, la note
+ * le dit. */
+function syncStoveButtons(stove) {
+    const st = stove?.online ? stove.state : null;
+    const stopped = st === 0 || st === 6;
+    const can = {
+        'stove-on':    stopped,
+        'stove-off':   true,
+        'stove-reset': st === 8 || st === 9,
+    };
+    for (const [id, ok] of Object.entries(can)) if ($(id)) $(id).disabled = !ok;
+    if ($('stove-alarm-note')) $('stove-alarm-note').hidden = st !== 8;
+}
+
+/* Registres propres au type (bloc stove.model.extra du /status.json). */
+const MODEL_EXTRA_LABELS = {
+    t_smoke:          ['Température fumées', '°C'],
+    t_ambient:        ['Température ambiante', '°C'],
+    t_water:          ['Température eau', '°C'],
+    set_water:        ['Consigne eau', '°C'],
+    modulation:       ['Modulation', ''],
+    causa_st7:        ['Cause état 7', 'brut'],
+    tank_empty:       ['Réservoir vide', ''],
+    t_chamber_raw:    ['Température chambre', 'brut'],
+    t_chamber_x4:     ['Température chambre ×4 (hypothèse)', '°C'],
+    t_chamber_k:      ['Température chambre (sonde K)', '°C'],
+    t_board:          ['Température carte', '°C'],
+    /* Comme POS PUL de la télécommande : 0 = fermé ; lu comme un
+     * pourcentage d'ouverture (88 au plus vu en nettoyage). */
+    brazier_pos:      ['Position brasero', ''],
+    t_puffer_top_raw: ['Puffer haut', 'brut'],
+    t_puffer_bot_raw: ['Puffer bas', 'brut'],
+    t_boiler_raw:     ['Ballon', 'brut'],
+    t_return_raw:     ['Retour eau', 'brut'],
+    fan_amb_enable:   ['Ventilation ambiante activée', ''],
+    fan_amb:          ['Ventilation ambiante', 'niveau'],
+    fan_can1:         ['Ventilation canal 1', 'niveau'],
+    fan_can2:         ['Ventilation canal 2', 'niveau'],
+    /* SET_CAN1/2_TEMP : consigne réglée (6-38), PAS une mesure ; aucune
+     * sonde de canalisation n'est lisible dans la table Extraflame. */
+    set_can1:         ['Consigne ambiante canalisation 1', '°C'],
+    set_can2:         ['Consigne ambiante canalisation 2', '°C'],
+    chrono_master:    ['Programmation générale', ''],
+    checkpellet:      ['Check pellet', ''],
+    fumes_fan:        ['Extracteur de fumées, vitesse', 'tr/min'],
+};
+
+const FAN_MODE_KEYS = ['fan_amb', 'fan_can1', 'fan_can2'];
+const FAN_MODE_NAMES = { 0: 'OFF', 1: 'COMFORT', 2: 'AUTO' };
+
+function renderModelExtra(m, stove) {
+    const tb = $('mx-tbody');
+    if (!tb || !m) return;
+    if ($('mx-type')) $('mx-type').textContent = m.type_name;
+    /* Températures communes en tête : fumées (RAM 0x5A) et ambiante, pour
+     * les lire à côté de la chambre et de l'extracteur. */
+    const common = {};
+    if (stove?.t_smoke != null) common.t_smoke = stove.t_smoke;
+    if (stove?.t_ambient != null) common.t_ambient = stove.t_ambient;
+    const rows = Object.entries({ ...common, ...(m.extra || {}) }).map(([k, v]) => {
+        let [label, unit] = MODEL_EXTRA_LABELS[k] || [k, ''];
+        /* Sur certains types (Terry Plus) la ventilation est un mode, pas un
+         * niveau : 0 = OFF, 1 = COMFORT, 2 = AUTO, comme à l'écran. */
+        if (m.fan_modes && FAN_MODE_KEYS.includes(k)) {
+            v = FAN_MODE_NAMES[v] ?? v;
+            unit = '';
+        }
+        if (k === 'brazier_pos') v = v === 0 ? t('fermé') + ' (0 %)' : v + ' %';
+        return `<tr style="border-bottom:1px solid var(--border)"><td style="padding:4px 6px">${label}</td>` +
+               `<td style="padding:4px 6px;text-align:right;font-family:monospace">${v} ${unit ? t(unit) : ''}</td></tr>`;
+    });
+    tb.innerHTML = rows.length ? rows.join('')
+        : '<tr><td style="padding:8px;color:var(--text-muted)">Aucun registre propre pour ce type.</td></tr>';
+}
+
+/* Date et heure du tableau de bord. Heure du module (SNTP, UTC) : on garde
+ * l'écart avec l'horloge du navigateur et on avance chaque seconde, sans
+ * interroger le module plus souvent. Horloge du poêle : lue dans le poêle
+ * (heure locale, minute près), comparée à l'heure du module. */
+let moduleClockOffset = null;   /* secondes module - navigateur ; null = non synchronisé */
+let stoveClock = null;
+
+function renderClock() {
+    const el = $('m-clock');
+    if (!el) return;
+    const loc = window.I18N?.locale || 'fr-FR';
+    if (moduleClockOffset == null) {
+        el.textContent = '--:--';
+        $('m-clock-date').textContent = t('Heure non synchronisée');
+    } else {
+        const now = new Date(Date.now() + moduleClockOffset * 1000);
+        el.textContent = now.toLocaleTimeString(loc, {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+        $('m-clock-date').textContent = now.toLocaleDateString(loc, {weekday:'short', day:'2-digit', month:'2-digit', year:'numeric'});
+    }
+    const sc = $('m-stove-clock');
+    if (!sc) return;
+    if (!stoveClock) { sc.textContent = ''; return; }
+    const c = stoveClock;
+    const d = new Date(c.year, c.month - 1, c.day, c.hour, c.minute);
+    /* Header : heure seule, date complète au survol */
+    let txt = t('Horloge poêle : {0}', d.toLocaleTimeString(loc, {hour:'2-digit', minute:'2-digit'}));
+    sc.title = d.toLocaleString(loc, {weekday:'long', day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'});
+    if (moduleClockOffset != null) {
+        const diffMin = Math.round((d.getTime() - (Date.now() + moduleClockOffset * 1000)) / 60000);
+        /* Lue toutes les ~30 s et à la minute près : écart signalé au-delà de 5 min */
+        if (Math.abs(diffMin) > 5) txt += ' ' + t('⚠ décalée de {0} min', diffMin > 0 ? '+' + diffMin : diffMin);
+    }
+    sc.textContent = '· ' + txt;
+}
+setInterval(renderClock, 1000);
+
 /* Load status periodically */
 async function loadStatus() {
     try {
@@ -119,6 +315,11 @@ async function loadStatus() {
         /* Pré-remplit les inputs éditables sans écraser si l'user est en train de taper */
         if (s.stove?.setpoint_min != null) {
             setpointLimits = { min: s.stove.setpoint_min, max: s.stove.setpoint_max };
+            /* Programmes : bornes propres au type (eau sur chaudière et hydros) ;
+             * ancien firmware sans ces champs : celles de la consigne. */
+            chronoLimits = s.stove.chrono_temp_max != null
+                ? { min: s.stove.chrono_temp_min, max: s.stove.chrono_temp_max }
+                : setpointLimits;
             if ($('m-setpoint-edit')) {
                 $('m-setpoint-edit').min = setpointLimits.min;
                 $('m-setpoint-edit').max = setpointLimits.max;
@@ -133,6 +334,7 @@ async function loadStatus() {
         const pr = s.stove?.power_real ?? null;
         if ($('m-power-real')) $('m-power-real').textContent = pr == null ? '-' : String(pr);
         $('m-fumi').textContent = s.stove?.t_smoke?.toFixed?.(0) ?? '-';
+        refreshMaintLive(s);
         /* Onglet Consommation */
         const st = s.stove;
         if ($('m-pellets-total') && st?.pellets_total_kg != null) $('m-pellets-total').textContent = st.pellets_total_kg.toFixed(0);
@@ -165,8 +367,13 @@ async function loadStatus() {
             const st = s.stove?.state ?? null;
             $('m-state').textContent = st == null ? '-' : (s.stove?.state_label || 'état ' + st);
         }
-        /* Stove identity info (=Phase 3 auto-detection) */
+        /* Identité : type choisi (external) ou détecté (Black Label) */
         if ($('info-stove-type'))  $('info-stove-type').textContent  = s.stove?.stove_type  || '-';
+        renderStoveModelInfo(s.stove?.model);
+        syncStoveButtons(s.stove);
+        moduleClockOffset = s.time_epoch ? s.time_epoch - Date.now() / 1000 : null;
+        stoveClock = s.stove?.model?.clock || null;
+        renderClock();
         if ($('info-stove-model')) $('info-stove-model').textContent = s.stove?.stove_model || '(vide)';
         if ($('info-matricola'))   $('info-matricola').textContent   = s.stove?.matricola   || '-';
 
@@ -771,6 +978,17 @@ document.addEventListener('DOMContentLoaded', () => {
     const guardianEl = $('guardian-enabled');
     if (guardianEl) guardianEl.addEventListener('change', toggleGuardianSettings);
 
+    fillStoveModelSelect();
+    if ($('stove-model-select')) $('stove-model-select').addEventListener('change', e => { e.target.dataset.dirty = '1'; });
+    if ($('stove-model-save')) $('stove-model-save').addEventListener('click', saveStoveModel);
+
+    /* Langue changée : les textes fixes sont re-traduits par i18n.js ; on
+     * recompose ceux que script.js assemble avec t(). */
+    document.addEventListener('langchange', () => {
+        loadStatus();
+        if ($('subtab-maint') && $('subtab-maint').style.display !== 'none') loadMaintenance();
+    });
+
     loadConfig();
     loadStatus();
     setInterval(loadStatus, 5000);
@@ -821,7 +1039,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                 <input type="time" data-prog="${p.id-1}" data-field="stop" value="${p.stop}" style="width:100%">
                             </label>
                             <label style="font-size:12px">Consigne (°C)
-                                <input type="number" min="${setpointLimits?.min ?? ''}" max="${setpointLimits?.max ?? ''}" data-prog="${p.id-1}" data-field="temp_c" value="${p.temp_c}" style="width:100%">
+                                <input type="number" min="${chronoLimits?.min ?? ''}" max="${chronoLimits?.max ?? ''}" data-prog="${p.id-1}" data-field="temp_c" value="${p.temp_c}" style="width:100%">
                             </label>
                         </div>
                         <div style="display:flex;gap:8px;flex-wrap:wrap">${dayCbs}</div>
@@ -998,6 +1216,19 @@ function initMaintTab() {
     });
 }
 
+/* Paramètres Pr du dernier chargement complet de l'onglet : le
+ * rafraîchissement automatique (loadStatus, toutes les 5 s) ne refait que les
+ * parties en lecture seule, sans toucher au tableau Pr (saisies en cours). */
+var maintCache = null;   /* var : loadStatus peut tourner avant cette ligne */
+
+function refreshMaintLive(s) {
+    if (!maintCache || !$('subtab-maint') || $('subtab-maint').style.display === 'none') return;
+    renderModelExtra(s.stove?.model, s.stove);
+    renderMaintCounters(s.stove || {});
+    renderMaintDiag(s.stove || {}, maintCache.params, maintCache.prOk);
+}
+
+let prWrite = false;
 async function loadMaintenance() {
     try {
         const [status, params, hist] = await Promise.all([
@@ -1005,10 +1236,17 @@ async function loadMaintenance() {
             j('/api/params/tech'),
             j('/api/history/alarms'),
         ]);
+        /* pr_table absent = ancien firmware : on garde le comportement I_VENT */
+        const prOk = params.pr_table !== false;
+        /* Écriture Pr : seulement si le firmware la propose (coupée partout
+         * tant que les adresses Pr ne sont pas vérifiées). */
+        prWrite = params.pr_write === true;
+        maintCache = { params: params.params || [], prOk };
+        renderModelExtra(status.stove?.model, status.stove);
         renderMaintCounters(status.stove || {});
-        renderMaintParams(params.params || []);
-        renderMaintAlarms(hist || []);
-        renderMaintDiag(status.stove || {}, params.params || []);
+        renderMaintParams(params.params || [], prOk);
+        renderMaintAlarms(hist || [], status.stove?.model);
+        renderMaintDiag(status.stove || {}, params.params || [], prOk);
     } catch(e) {
         $('maint-diag').innerHTML = '<div style="color:var(--danger)">Erreur chargement : ' + e.message + '</div>';
     }
@@ -1022,11 +1260,25 @@ function renderMaintCounters(s) {
     set('m-s-before',  s.starts_before_cleaning);
 }
 
-function renderMaintParams(params) {
+function renderMaintParams(params, prOk = true) {
     const tbody = $('m-params-tbody');
     if (!tbody) return;
     const byAddr = {};
     params.forEach(p => byAddr[p.eep_addr] = p.value);
+    if ($('m-pr-notice')) $('m-pr-notice').style.display = prOk ? 'none' : 'block';
+    if (!prOk) {
+        /* Type sans table Pr vérifiée : octets bruts 0x40-0x5F, sans libellé,
+         * sans valeur usine, sans bouton d'écriture. */
+        tbody.innerHTML = params.filter(p => p.eep_addr <= 0x5F).map(p => `
+            <tr style="border-bottom:1px solid var(--border)">
+                <td style="padding:4px 6px;color:var(--text-muted)">-</td>
+                <td style="padding:4px 6px">0x${p.eep_addr.toString(16).padStart(2,'0')}</td>
+                <td style="padding:4px 6px;color:var(--text-muted)">(non identifié pour ce type)</td>
+                <td style="padding:4px 6px;text-align:right">${p.value}</td>
+                <td colspan="3"></td>
+            </tr>`).join('');
+        return;
+    }
     tbody.innerHTML = PR_TABLE.map(r => {
         const raw = byAddr[r.addr];
         const real = raw != null ? (raw * r.scale).toFixed(r.scale < 1 ? 1 : 0) : '-';
@@ -1039,7 +1291,7 @@ function renderMaintParams(params) {
             else if (Math.abs(pct) < 30) deltaColor = 'var(--warning)';
             else deltaColor = 'var(--danger)';
         }
-        const editable = raw != null && r.safety !== 'danger';
+        const editable = prWrite && raw != null && r.safety !== 'danger';
         const editBtn = editable ? `<button data-addr="${r.addr}" data-cur="${raw}" data-fac="${r.factory}" data-pr="${r.pr}" data-label="${r.label}" data-safety="${r.safety}" class="btn-edit-pr" style="padding:2px 6px;font-size:11px;background:var(--accent);color:var(--accent-fg);border:none;border-radius:3px;cursor:pointer">✏️</button>` : '';
         return `<tr style="border-bottom:1px solid var(--border)">
             <td style="padding:4px 6px;font-weight:bold">${r.pr}</td>
@@ -1111,17 +1363,57 @@ const ALARM_LABELS = {
     128:'Commande vis sans fin',
 };
 
-function renderMaintAlarms(events) {
+/* Libellés par clé d'alarme (stove_map.c) : le code RAM 0x33 est une valeur
+ * unique, sa signification dépend du type de poêle. */
+const ALARM_KEY_LABELS = {
+    sonda_fumi:          'Sonde fumées défectueuse',
+    hot_fumi:            'Fumées trop chaudes',
+    sonda_fumi_corto:    'Sonde fumées en court-circuit',
+    aspiratore_guasto:   'Extracteur de fumées en panne',
+    mancata_accensione:  'Échec allumage',
+    mancata_fiamma:      'Perte de flamme',
+    all_depr:            'Dépression insuffisante',
+    accensione_blackout: 'Coupure de courant pendant l\'allumage',
+    sonda_h20:           'Sonde eau défectueuse',
+    comando_coclea:      'Commande vis sans fin',
+    pressione_h20_min:   'Pression eau trop basse',
+    pressione_h20_max:   'Pression eau trop haute',
+    sovratemperatura_h2o:'Surchauffe eau',
+    sonda_boiler:        'Sonde ballon défectueuse',
+    sonda_puffer:        'Sonde puffer défectueuse',
+    pwm_interfaccia:     'Défaut interface PWM',
+    pwm_caldo:           'PWM : surchauffe',
+    pwm_stop:            'PWM : arrêt',
+    pwm_stop2:           'PWM : arrêt (2)',
+    pwm_blocco:          'PWM : blocage',
+    pwm_flusso:          'PWM : débit',
+    guasto_botola:       'Trappe / porte ouverte',
+    blocco_coclea:       'Blocage vis sans fin',
+    sonda_camera:        'Sonde chambre défectueuse',
+    corrente_max:        'Courant maximal dépassé',
+    porta_aperta:        'Porte ouverte (réservoir, foyer ou tiroir à cendres)',
+};
+
+function alarmLabel(code, model) {
+    const key = model?.alarms?.[String(code)];
+    if (key) return ALARM_KEY_LABELS[key] || key;
+    /* Ancien firmware sans table : lecture bit à bit d'origine */
+    if (!model?.alarms)
+        return Object.entries(ALARM_LABELS).find(([bit]) => code & parseInt(bit))?.[1] || `code ${code}`;
+    return `code ${code} (inconnu pour ce type)`;
+}
+
+function renderMaintAlarms(events, model) {
     const tbody = $('m-alarms-tbody');
     if (!tbody) return;
     if (!events.length) {
         tbody.innerHTML = '<tr><td colspan="5" style="padding:8px;color:var(--success)">✓ Aucune alarme historisée</td></tr>';
         return;
     }
-    const fmt = ts => ts ? new Date(ts*1000).toLocaleString('fr-FR', {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '-';
+    const fmt = ts => ts ? new Date(ts*1000).toLocaleString(window.I18N?.locale || 'fr-FR', {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '-';
     const dur = (a,b) => (a && b && b > a) ? Math.round((b-a)/60) + ' min' : '-';
     tbody.innerHTML = events.slice().reverse().map(e => {
-        const label = Object.entries(ALARM_LABELS).find(([bit]) => e.code & parseInt(bit))?.[1] || `code ${e.code}`;
+        const label = alarmLabel(e.code, model);
         return `<tr style="border-bottom:1px solid var(--border)">
             <td style="padding:4px 6px">${fmt(e.ts_start)}</td>
             <td style="padding:4px 6px">${fmt(e.ts_end)}</td>
@@ -1133,11 +1425,14 @@ function renderMaintAlarms(events) {
 }
 
 /* Auto-diagnostic data-driven. Règles basées sur observations combustion. */
-function renderMaintDiag(stove, params) {
+function renderMaintDiag(stove, params, prOk = true) {
     const byAddr = {};
     params.forEach(p => byAddr[p.eep_addr] = p.value);
     const diagnostics = [];
 
+    /* Règles Pr (coclea, brasero, échangeur) : seulement si la table Pr
+     * vaut pour ce type ; ailleurs ces adresses portent d'autres réglages. */
+    if (prOk) {
     /* Combustion : coclea vs factory */
     const cocleaAvg = ([0x43,0x44,0x47].map(a => byAddr[a] || 0).reduce((a,b)=>a+b,0) / 3);
     const cocleaFacAvg = ([19,20,29].reduce((a,b)=>a+b,0) / 3);
@@ -1162,27 +1457,33 @@ function renderMaintDiag(stove, params) {
             detail:`Moyenne Pr23-Pr25 = ${echAvg.toFixed(1)} vs factory ${echFacAvg.toFixed(1)}. Ventilo poussé pour diffuser plus, souvent en compensation combustion pauvre.`,
             reco:'Si combustion corrigée, tu pourras baisser vers factory pour moins de bruit.'});
     }
+    } /* prOk */
 
-    /* Fumées température */
-    if (stove.t_smoke > 280) {
-        diagnostics.push({sev:'warning', icon:'🌡️', title:'Températures fumées élevées',
-            detail:`T fumées ${stove.t_smoke}°C > 280°C. Trop d'air excédent = gaspillage énergie.`,
-            reco:'Baisser Pr16-Pr22 (=vitesse aspiration) ou augmenter Pr04-Pr08 (=coclea).'});
-    } else if (stove.t_smoke > 0 && stove.t_smoke < 130) {
-        diagnostics.push({sev:'warning', icon:'🌡️', title:'Températures fumées basses',
-            detail:`T fumées ${stove.t_smoke}°C < 130°C. Risque condensation + encrassement conduit.`,
-            reco:'Vérifier étanchéité + augmenter Pr16-Pr22 (=aspiration).'});
+    /* Fumées température : seulement poêle en marche (état 4), sinon des
+     * fumées froides sont normales (poêle éteint ou en allumage). */
+    const running = stove.state === 4;
+    if (running && stove.t_smoke > 280) {
+        diagnostics.push({sev:'warning', icon:'🌡️', title:t('Températures fumées élevées'),
+            detail:t('T fumées {0}°C > 280°C. Trop d\'air excédent = gaspillage énergie.', stove.t_smoke),
+            reco: prOk ? t('Baisser Pr16-Pr22 (=vitesse aspiration) ou augmenter Pr04-Pr08 (=coclea).')
+                       : t('Faire vérifier les réglages de combustion par un technicien.')});
+    } else if (running && stove.t_smoke > 0 && stove.t_smoke < 130) {
+        diagnostics.push({sev:'warning', icon:'🌡️', title:t('Températures fumées basses'),
+            detail:t('T fumées {0}°C < 130°C en marche. Risque condensation + encrassement conduit.', stove.t_smoke),
+            reco: prOk ? t('Vérifier étanchéité + augmenter Pr16-Pr22 (=aspiration).')
+                       : t('Vérifier étanchéité du conduit, faire contrôler l\'aspiration.')});
     }
 
     /* Alarmes récurrentes vérifiables ailleurs */
     if (stove.alarm_code && stove.alarm_code !== 0) {
-        diagnostics.push({sev:'critical', icon:'🚨', title:'Alarme active',
-            detail:`Code alarme actuel: 0x${stove.alarm_code.toString(16)}.`,
-            reco:'Voir historique + résoudre cause avant modifications.'});
+        diagnostics.push({sev:'critical', icon:'🚨', title:t('Alarme active'),
+            detail:t('Code alarme actuel: {0} ({1}).', '0x' + stove.alarm_code.toString(16), t(alarmLabel(stove.alarm_code, stove.model))),
+            reco:t('Voir historique + résoudre cause avant modifications.')});
     }
 
     if (!diagnostics.length) {
-        $('maint-diag').innerHTML = '<div style="color:var(--success);padding:8px;background:var(--success-soft);border-radius:4px">✓ Aucun problème détecté par le diagnostic auto. Consulte la table Pr01-Pr30 pour ajustements fins.</div>';
+        $('maint-diag').innerHTML = '<div style="color:var(--success);padding:8px;background:var(--success-soft);border-radius:4px">✓ ' +
+            t('Aucun problème détecté par le diagnostic auto.') + (prOk ? ' ' + t('Consulte la table Pr01-Pr30 pour ajustements fins.') : '') + '</div>';
         return;
     }
 
@@ -1191,7 +1492,7 @@ function renderMaintDiag(stove, params) {
         <div style="border-left:4px solid ${sevColors[d.sev]};background:var(--surface-2);padding:10px 12px;border-radius:4px">
             <div style="font-weight:bold;margin-bottom:4px">${d.icon} ${d.title}</div>
             <div style="font-size:13px;color:var(--text-muted);margin-bottom:4px">${d.detail}</div>
-            <div style="font-size:13px;color:var(--accent)"><strong>Reco:</strong> ${d.reco}</div>
+            <div style="font-size:13px;color:var(--accent)"><strong>${t('Reco:')}</strong> ${d.reco}</div>
         </div>
     `).join('');
 }

@@ -103,6 +103,9 @@ function t(fr, ...args) {
     if (lang !== 'fr') {
         const tr = pick(EXACT.get(norm(fr)));
         if (tr) s = tr;
+        /* Pas de clé exacte : un texte déjà composé (« code 144 (inconnu
+         * pour ce type) ») peut répondre à un modèle avec {}. */
+        else if (!args.length) s = lookup(fr) ?? fr;
     }
     return s.replace(/\{(\d+)\}/g, (_, n) => (args[n] ?? ''));
 }

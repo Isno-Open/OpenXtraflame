@@ -1,6 +1,6 @@
 # Carte des registres Micronova du module Extraflame Black Label
 
-Les adresses que le module Wi-Fi officiel d'Extraflame (Black Label T009_3, firmware v1.8 de décembre 2022) lit et écrit sur le bus Micronova, pour **chacun des 12 types de poêle** qu'il connaît. Elles sont lues telles quelles dans sa table `Addrs_dyn` ; seules les lignes marquées « vérifié » ont été contrôlées sur un poêle réel (Teodora Evo, famille ventilée).
+Les adresses que le module Wi-Fi officiel d'Extraflame (Black Label T009_3, firmware v1.8 de décembre 2022) lit et écrit sur le bus Micronova, pour **chacun des 12 types de poêle** qu'il connaît. Elles sont lues telles quelles dans sa table `Addrs_dyn` ; seules les lignes marquées « vérifié » ont été contrôlées sur un poêle réel (Teodora Evo, famille ventilée ; Terry Plus, famille canalisée).
 
 Ce document ne contient que des faits d'interopérabilité : adresses et noms de registres. Ni binaire, ni code décompilé, ni donnée propre à un poêle ou à un compte.
 
@@ -35,7 +35,47 @@ Lecture : `loc 0x00` pour la RAM, `0x20` pour l'EEPROM ; écriture : `0x80` pour
 | `EEPROM_SET_CHRONO1_STOP_ADDR` | `0x4E` | 23 quand l'écran affiche STOP PRG1 03:50 |
 | `EEPROM_SET_CHRONO_ENABLE1_ADDR` | `0xAF` | 0 quand l'écran affiche PRG 1 OFF |
 
-L'allumage par écriture de 1 dans `0x21` fonctionne sur ce poêle : états 1, 2, 3 puis 4 en onze minutes, `0xE8` inchangé. L'extinction par la commande du module d'origine fonctionne aussi : trame `80 E8 AA 12`, poêle en état 4. L'allumage par `0x55` reste à essayer.
+L'allumage par écriture de 1 dans `0x21` fonctionne sur ce poêle : états 1, 2, 3 puis 4 en onze minutes, `0xE8` inchangé. L'extinction par la commande du module d'origine fonctionne aussi : trame `80 E8 AA 12`, poêle en état 4. L'allumage par `0x55` n'a pas été essayé sur ce poêle ; il est vérifié sur la Terry Plus (ci-dessous).
+
+## Ce qui est vérifié (Terry Plus, famille canalisée `I_CANAL_2`)
+
+Poêle de code modèle `001282800-002`, relié par une interface à optocoupleurs (carte `external-opto`). Relevés du 2026-12-12, lecture seule sauf les commandes indiquées.
+
+| Registre | Adresse | Mesure |
+|---|---|---|
+| `RAM_STOVE_STATUS_ADDR` | `0x21` | état cohérent avec l'écran (0, 2, 3, 4, 6, 8) |
+| `RAM_TAMB_ADDR` | `0x01` | 40 = 20 °C, comme l'écran |
+| `RAM_ALLARM_ADDR` | `0x33` | 16 (`0x10`, mancata fiamma) quand l'écran affiche l'alarme de perte de flamme ; 144 (`0x90`) tant qu'une porte est ouverte : réservoir de pellets, porte du foyer ou tiroir à cendres, le même code pour les trois ; 0 une fois refermée, la télécommande affichant « CHIUDERE SERBATOIO-PORTA » (2026-12-13) |
+| thermocouple de la chambre | `0x5A` | °C sans conversion. « Sonde K courbe en chambre » de la vue éclatée : retiré de son logement poêle éteint, il descend à 28 °C, remis il remonte (76) (2026-12-13). Les ventilateurs des canaux démarrent quand elle dépasse 150 °C (relevé du 2026-12-13, sonde de la chambre corrigée) ; les 115-116 notés avant étaient la sonde des fumées (0x15) au même moment, pas le seuil. Ce n'est pas la température des fumées sur ce poêle, à l'inverse de la Teodora Evo ; le relevé « 59 comme l'écran » est retiré, les premières lignes de l'écran de la télécommande sont abîmées |
+| extracteur de fumées, consigne | `0x36` | tr/min = valeur × 10 + 250 : 140 = 1650 en allumage (état 2), exactement « fumées allumage » du menu 55 ; 210 = 2350 en état 3 |
+| extracteur de fumées, vitesse mesurée | `0x37` | même formule, suit la consigne à 10–20 tr/min près (1660–1670, puis 2360–2370) |
+| température des fumées | `0x15` | °C sans conversion. Sonde à la sortie vers le conduit, juste après l'extracteur ; poêle froid 25 pour 18,5 °C ambiants ; 89-121 en marche (2026-12-13). Le firmware la lit pour ce type (`t_fumes`), et la chambre dans `t_chamber_k` |
+| `RAM_POT_REALE_ADDR` | `0x34` | 4 en marche à la puissance 2 : (octet ÷ 4) + 1 = 2 |
+| `EEPROM_SET_POWER_ADDR` | `0x7F` | 2 quand l'écran affiche 2 |
+| `EEPROM_SET_AMB_ADDR` | `0x7D` | 22 quand l'écran affiche 22 |
+| `EEPROM_SET_TANG_VEL_ADDR` | `0x44` | un **mode**, pas une vitesse : 1 = COMFORT, 2 = AUTO (la ventilation frontale n'a que ces deux choix sur la télécommande) |
+| `EEPROM_SET_CAN1_VEL_ADDR`, `_CAN2_` | `0xAB`, `0xAC` | des **modes** : 0 = OFF, 1 = COMFORT, 2 = AUTO, comme les trois choix de la télécommande pour chaque canal |
+| `EEPROM_SET_CAN1_TEMP_ADDR`, `_CAN2_` | `0x80`, `0x81` | 37 et 37 : des **consignes** (6 à 38), pas des mesures ; les entrées Z1 et Z2 (sonde NTC 10k ou contact) sont pontées d'usine, la canalisation est alors toujours demandée |
+| `EEPROM_SET_CHRONO_ENABLE1_ADDR` à `4` | `0xAF` à `0xB2` | 0, programmes désactivés comme à l'écran |
+| `COUNTERS_H_TOT` | `0x1EA`, `0x1EB` | 8238 h (banque EEPROM 1, lecture `loc 0x21`) |
+| `COUNTERS_STARTS` | `0x1EE`, `0x1EF` | 1935, puis 1936 après une tentative d'allumage |
+| horloge du poêle | `0xF8` à `0xFD` | BCD : jour de semaine (1 = lundi), heure, minute, jour, mois, année ; `06 16 48 12 12 26` = samedi 12/12/26 16:48 |
+| position du brasero | `0x7D` | comme « POS PUL » du menu état de la télécommande : pendant le nettoyage final, va et vient en continu entre 19 et 88 (environ 1,5 par seconde, un aller-retour toutes les 110 s environ), exactement la plage de POS PUL ; 0 une fois fermé et poêle en marche (2026-12-13, trois nettoyages, le dernier lu toutes les 2-3 s). `0x41` bouge aussi quand le brasero se déplace, mais reste vers 245 fermé comme ouvert : pas la position |
+| température de la carte | `0xAD` | °C × 2 : 59 et 58 quand le menu état affiche T.SCHEDA 29,5 puis 29 °C |
+
+Les adresses à trois chiffres de la table (`0x1EA`...) sont dans la **banque EEPROM 1** : lecture `loc 0x21`, pas `0x20`.
+
+**Paramètres du menu 55 (« Parametri default ») : pas lisibles sur le bus.** Le menu technique de l'écran montre 15 paramètres (vis P1 15, fumées allumage 1650 et P1 1300, ventilation P1 120 V, P5 150 V, extinction 150 V, préchargement 80 s, Var vis 0, Var extracteur 0, canaux Z1 et Z2 : P1 150 V, P5 165 V, extinction 160 V). Aucune de ces valeurs ne se trouve dans les banques EEPROM 0 et 1 ni dans la RAM, lues en entier le 2026-12-12 ; `loc 0x22` ne répond pas. Passer Var vis et Var extracteur de 0 à 2 et 5 depuis l'écran ne change que l'EEPROM `0xEE`, qui ne contient pas les valeurs : 3 au départ, 44, 38, puis 36 une fois les deux remises à 0. Ces paramètres restent sans doute dans le panneau de l'écran ou dans le programme de la carte.
+
+**Commandes, par `RAM_STATO_GESTITO` (`0xE8`), comme le module d'origine :**
+
+| Commande | État du poêle | Résultat |
+|---|---|---|
+| `80 E8 55 BD` (allumer) | 0, arrêt | le poêle démarre : **premier allumage par `0x55` vérifié** |
+| `80 E8 AA 12` (éteindre) | démarrage, 14 s après l'allumage | état 6 (nettoyage final) |
+| `80 E8 AA 12` | 8, alarme perte de flamme | trame acquittée (réponse `12 AA`), le poêle **reste en alarme** : l'alarme se lève à l'écran |
+
+**À ne pas faire :** écrire 1 dans `0x21` (méthode communautaire) alors que le poêle est en état 8. Essayé une fois : ventilateurs au maximum, puis alarmes `0x20` (dépression) et `0x04` (extracteur). Sur ce poêle, passer par `0xE8` et contrôler l'état avant d'envoyer une commande.
 
 Sur ce poêle ventilé, `0xDF`, `0xE0` et `0xE2` rendent tous `0x20`, comme leurs voisines `0xE7` et `0xE9` : ce sont des cases sans contenu.
 

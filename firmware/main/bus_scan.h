@@ -17,6 +17,10 @@
  * ici. SEULE définition, aussi utilisée par mn_do_transaction. */
 #define MN_LOC_RAM_READ     0x00
 #define MN_LOC_EEPROM_READ  0x20
+/* EEPROM banque 1 (adresses 0x2xx du firmware, Extraflame 0x100-0x1FF) :
+ * compteurs d'heures et d'allumages de plusieurs types (stove_map.c). Le
+ * balayage ne la parcourt pas. */
+#define MN_LOC_EEPROM_BANK1_READ 0x21
 #define MN_LOC_WRITE_BIT    0x80
 
 /* Nombre d'adresses d'un espace : 0x00..0xFF. Les adresses étendues de

@@ -67,7 +67,7 @@ Firmware qui REMPLACE celui d'origine sur le module Extraflame Black Label. Néc
 **Onglet Maintenance complet** (=UI + MQTT HA Discovery) :
 - Auto-diagnostic combustion data-driven (=règles simples sur t_fumées, ratio puissances, alarmes)
 - Compteurs service (=heures + heures avant service) et nettoyage brasero (=démarrages) avec boutons reset
-- Table **Pr01-Pr30 lecture + écriture** en direct sur EEPROM Micronova (=mapping validé Micronova I023 aria)
+- Table **Pr01-Pr30 en lecture seule** sur EEPROM Micronova : l'écriture est désactivée tant que les adresses ne sont pas vérifiées sur un poêle
 - Édition Pr avec zones de safety (`SAFE` / `COMBUSTION` / `DANGER`) + double confirmation
 - Historique alarmes (=ring buffer 20 entrées NVS avec timestamps + durées + labels FR)
 - Rollback firmware 1-clic (=bouton UI + button HA + cmd MQTT `rollback_firmware`)

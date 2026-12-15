@@ -37,6 +37,11 @@ static const char *TAG = "MQTT";
 
 static esp_mqtt_client_handle_t client = NULL;
 static app_config_t local_cfg;
+/* Configuration en service, partagée avec la page : les enregistrements
+ * partent d'elle. local_cfg est la copie du démarrage (topics, intervalle) ;
+ * l'enregistrer écraserait ce que la page a changé depuis, comme le modèle de
+ * poêle (revue d'Olivier, PR #13). */
+static app_config_t *live_cfg = NULL;
 static char sub_topic_prefix[128] = "";
 
 static void handle_command(const char *topic, size_t tlen,
@@ -52,14 +57,16 @@ static void handle_command(const char *topic, size_t tlen,
     if (strstr(topic, "/cmd/reset_service")) {
         mn_stove_state_snapshot_t s; mn_get_snapshot(&s);
         local_cfg.maint_service_h_at_reset = s.hours_total;
-        config_nvs_save(&local_cfg);
+        live_cfg->maint_service_h_at_reset = s.hours_total;
+        config_nvs_save(live_cfg);
         ESP_LOGI(TAG, "reset_service : h_at_reset=%d", s.hours_total);
         return;
     }
     if (strstr(topic, "/cmd/reset_cleaning")) {
         mn_stove_state_snapshot_t s; mn_get_snapshot(&s);
         local_cfg.maint_cleaning_starts_at_reset = s.starts_total;
-        config_nvs_save(&local_cfg);
+        live_cfg->maint_cleaning_starts_at_reset = s.starts_total;
+        config_nvs_save(live_cfg);
         ESP_LOGI(TAG, "reset_cleaning : starts_at_reset=%d", s.starts_total);
         return;
     }
@@ -85,7 +92,8 @@ static void handle_command(const char *topic, size_t tlen,
         }
         if (local_cfg.cloud_enabled == on) return;
         local_cfg.cloud_enabled = on;
-        config_nvs_save(&local_cfg);
+        live_cfg->cloud_enabled = on;
+        config_nvs_save(live_cfg);
         ESP_LOGI(TAG, "cloud_enabled = %s → reboot pour appliquer", on ? "ON" : "OFF");
         vTaskDelay(pdMS_TO_TICKS(200));
         esp_restart();
@@ -120,15 +128,14 @@ static void handle_command(const char *topic, size_t tlen,
             MN_EEP_CHRONO1_START, MN_EEP_CHRONO2_START,
             MN_EEP_CHRONO3_START, MN_EEP_CHRONO4_START
         };
-        static const uint16_t en_addr[4] = {
-            MN_EEP_CHRONO_EN1, MN_EEP_CHRONO_EN2, MN_EEP_CHRONO_EN3, MN_EEP_CHRONO_EN4
-        };
+        /* Activation : adresse propre au type de poêle choisi. */
+        const uint16_t *en_addr = mn_stove_map()->chrono_en;
         char buf[16] = {0};
         if (dlen >= sizeof(buf)) return;
         memcpy(buf, data, dlen);
         if (strstr(cp, "_enable")) {
             uint8_t v = (strstr(buf, "ON") || buf[0]=='1' || strstr(buf, "true")) ? 1 : 0;
-            mn_write_register(en_addr[idx], v);
+            if (en_addr[idx] != SM_NA) mn_write_register(en_addr[idx], v);
         } else if (strstr(cp, "_start") || strstr(cp, "_stop")) {
             int h = 0, m2 = 0;
             if (sscanf(buf, "%d:%d", &h, &m2) == 2) {
@@ -144,6 +151,12 @@ static void handle_command(const char *topic, size_t tlen,
     ESP_LOGW(TAG, "Unhandled command topic (len %d)", (int)tlen);
 }
 
+/* Table de registres pour laquelle la discovery Home Assistant a été publiée.
+ * Le type de poêle se change dans la page sans redémarrage : publish_task
+ * republie la discovery quand la table en service n'est plus celle-ci
+ * (entités eau, bornes des consignes ; revue Codex, PR #13). */
+static const stove_map_t *volatile disco_map = NULL;
+
 static void mqtt_event_handler(void *arg, esp_event_base_t base,
                                 int32_t id, void *data)
 {
@@ -156,6 +169,7 @@ static void mqtt_event_handler(void *arg, esp_event_base_t base,
         snprintf(topic, sizeof(topic), "%s/cmd/#", sub_topic_prefix);
         esp_mqtt_client_subscribe(client, topic, 1);
         if (local_cfg.ha_discovery_enabled) {
+            disco_map = mn_stove_map();
             mqtt_bridge_publish_discovery();
         }
         break;
@@ -177,14 +191,21 @@ static void publish_task(void *arg)
 {
     for (;;) {
         if ((xEventGroupGetBits(app_event_group) & MQTT_CONNECTED_BIT) != 0) {
+            const stove_map_t *m = mn_stove_map();
+            if (local_cfg.ha_discovery_enabled && disco_map != NULL && m != disco_map) {
+                ESP_LOGI(TAG, "stove type changed to %s: republishing discovery", m->name);
+                disco_map = m;
+                mqtt_bridge_publish_discovery();
+            }
             mqtt_bridge_publish_state();
         }
         vTaskDelay(pdMS_TO_TICKS(local_cfg.publish_interval_ms));
     }
 }
 
-esp_err_t mqtt_bridge_start(const app_config_t *cfg)
+esp_err_t mqtt_bridge_start(app_config_t *cfg)
 {
+    live_cfg = cfg;
     memcpy(&local_cfg, cfg, sizeof(local_cfg));
     snprintf(sub_topic_prefix, sizeof(sub_topic_prefix),
              "%s/%s", cfg->mqtt_topic_prefix, cfg->stove_name);
@@ -216,7 +237,8 @@ esp_err_t mqtt_bridge_start(const app_config_t *cfg)
     esp_mqtt_client_register_event(client, ESP_EVENT_ANY_ID, mqtt_event_handler, NULL);
     esp_mqtt_client_start(client);
 
-    xTaskCreate(publish_task, "mqtt_pub", 4096, NULL, 4, NULL);
+    /* 6144 : la tâche peut republier la discovery (cJSON, gros tampons). */
+    xTaskCreate(publish_task, "mqtt_pub", 6144, NULL, 4, NULL);
     /* Diagnostic: prints the exact username the client will send to the
      * broker (=so users can catch cases where NVS is silently empty even
      * though the UI form had something in it) and the length of the
@@ -243,11 +265,9 @@ esp_err_t mqtt_bridge_publish_state(void)
     /* t_water only if stove is a hydro model (=I_CALD/I_IDRO). On the
      * ventilated I_VENT models the register 0x03 is absent and returns 0,
      * so publishing it produces a confusing constant 0 in HA. */
-    /* Use auto-detected type (=Phase 3) - s.stove_type reflects real hardware */
-    stove_type_t st = s.stove_type;
-    if (st == STOVE_TYPE_I_CALD ||
-        st == STOVE_TYPE_I_IDRO ||
-        st == STOVE_TYPE_I_IDRO_2) {
+    /* Table du type de poêle (choisi par l'utilisateur sur external). */
+    const stove_map_t *smap = stove_map_get(s.stove_type);
+    if (smap->th20 != SM_NA) {
         cJSON_AddNumberToObject(o, "t_water", s.t_water);
     }
     cJSON_AddNumberToObject(o, "t_smoke",   s.t_smoke);
@@ -333,8 +353,15 @@ esp_err_t mqtt_bridge_publish_state(void)
     }
 
     /* Params tech UT04 : lecture directe des 32 registres 0x40-0x5F.
-     * On expose que les non-zéro pour rester compact. */
-    {
+     * On expose que les non-zéro pour rester compact.
+     * Table Pr valable seulement pour I_VENT (smap->pr_table) : ailleurs ces
+     * adresses portent d'autres réglages, on publie une liste vide. */
+    if (!smap->pr_table) {
+        static const char empty[] = "{\"params\":[],\"divergent_count\":0,\"pr_table\":false}";
+        char t_topic[160];
+        snprintf(t_topic, sizeof(t_topic), "%s/params_tech", sub_topic_prefix);
+        esp_mqtt_client_publish(client, t_topic, empty, sizeof(empty) - 1, 1, 1);
+    } else {
         struct { uint8_t pr; uint8_t addr; uint16_t factory; } TABLE[] = {
             {1,0x40,15},{2,0x41,6},{3,0x42,60},{4,0x43,19},{5,0x44,20},
             {6,0x45,19},{7,0x46,22},{8,0x47,29},{9,0x48,35},{10,0x49,45},
@@ -372,6 +399,8 @@ esp_err_t mqtt_bridge_publish_state(void)
             off += sprintf(diag+off, "{\"diagnostics\":[");
             int first = 1;
 
+            /* Règles Pr : seulement si la table Pr vaut pour ce type. */
+            if (smap->pr_table) {
             /* Nettoyage brasero fréquent */
             uint8_t pr03 = mn_get_ram(0x100 + 0x42);
             if (pr03 && pr03 < 40) {
@@ -395,6 +424,7 @@ esp_err_t mqtt_bridge_publish_state(void)
                 first = 0;
                 sev_max = 3;
             }
+            } /* smap->pr_table */
             /* T fumees */
             mn_stove_state_snapshot_t sc; mn_get_snapshot(&sc);
             if (sc.t_smoke > 280) {
@@ -625,10 +655,7 @@ esp_err_t mqtt_bridge_publish_discovery(void)
     /* Use auto-detected type (=Phase 3) - reflects real hardware, not user config.
      * Si non-hydro : publish EMPTY retained message pour supprimer la sensor t_water
      * précédemment retained côté HA (=nettoyage discovery). */
-    stove_type_t st_disco = mn_detected_stove_type();
-    if (st_disco == STOVE_TYPE_I_CALD ||
-        st_disco == STOVE_TYPE_I_IDRO ||
-        st_disco == STOVE_TYPE_I_IDRO_2) {
+    if (mn_stove_map()->th20 != SM_NA) {
         publish_disco("sensor", "t_water",
                       sensor("Température eau",  "t_water",   "°C", "temperature"));
     } else {
@@ -792,8 +819,10 @@ esp_err_t mqtt_bridge_publish_discovery(void)
             cJSON_AddStringToObject(p, "name", name);
             cJSON_AddStringToObject(p, "state_topic", chrono_topic);
             cJSON_AddStringToObject(p, "value_template", tpl);
-            cJSON_AddNumberToObject(p, "min", MN_SETPOINT_MIN_C);
-            cJSON_AddNumberToObject(p, "max", MN_SETPOINT_MAX_C);
+            /* Mêmes bornes que mn_set_chrono_setpoint (propres au type). */
+            const stove_map_t *sm = mn_stove_map();
+            cJSON_AddNumberToObject(p, "min", sm->chrono_min);
+            cJSON_AddNumberToObject(p, "max", sm->chrono_max);
             cJSON_AddNumberToObject(p, "step", 1);
             cJSON_AddStringToObject(p, "unit_of_measurement", "°C");
             cJSON_AddStringToObject(p, "mode", "box");
@@ -1140,8 +1169,14 @@ esp_err_t mqtt_bridge_publish_discovery(void)
         publish_disco("button", "reset_alarm", p);
     }
 
-    /* --- Number Setpoint T° --- */
-    {
+    /* --- Number Setpoint T° ---
+     * Seulement si le type a une consigne réglable (amb_max != 0) : sinon
+     * mn_set_setpoint refuse, et l'entité retenue est retirée de HA. */
+    if (mn_stove_map()->amb_max == 0) {
+        char t[192];
+        snprintf(t, sizeof(t), "homeassistant/number/%s/setpoint/config", device_id);
+        esp_mqtt_client_publish(client, t, "", 0, 1, 1);  /* retained empty = delete */
+    } else {
         cJSON *p = cJSON_CreateObject();
         cJSON_AddStringToObject(p, "name", "Consigne température");
         cJSON_AddStringToObject(p, "state_topic", state_topic);
@@ -1149,8 +1184,9 @@ esp_err_t mqtt_bridge_publish_discovery(void)
         char cmd[160];
         snprintf(cmd, sizeof(cmd), "%s/cmd/setpoint", sub_topic_prefix);
         cJSON_AddStringToObject(p, "command_topic", cmd);
-        cJSON_AddNumberToObject(p, "min", MN_SETPOINT_MIN_C);
-        cJSON_AddNumberToObject(p, "max", MN_SETPOINT_MAX_C);
+        const stove_map_t *sm = mn_stove_map();
+        cJSON_AddNumberToObject(p, "min", sm->amb_min);
+        cJSON_AddNumberToObject(p, "max", sm->amb_max);
         cJSON_AddNumberToObject(p, "step", 1);
         cJSON_AddStringToObject(p, "unit_of_measurement", "°C");
         cJSON_AddStringToObject(p, "mode", "slider");

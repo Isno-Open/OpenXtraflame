@@ -14,7 +14,10 @@
         <div class="logo">OX</div>
         <div>
             <h1>OpenXtraflame</h1>
-            <p class="tagline">Contrôle local Extraflame &middot; <span id="version">v1.0</span></p>
+            <p class="tagline" id="header-clock" style="font-variant-numeric:tabular-nums">
+                <span id="m-clock">--:--</span> &middot; <span id="m-clock-date"></span>
+                <span id="m-stove-clock"></span>
+            </p>
         </div>
     </div>
     <div class="theme-toggle" style="display:flex;gap:6px;align-items:center">
@@ -115,10 +118,12 @@
             <div class="card actions-card">
                 <h3>Actions rapides</h3>
                 <div class="button-row">
-                    <button class="btn btn-primary" id="stove-on">⏻ Allumer</button>
-                    <button class="btn btn-secondary" id="stove-off">⏹ Éteindre</button>
-                    <button class="btn btn-warning" id="stove-reset">↺ Reset alarme</button>
+                    <button class="btn btn-primary" id="stove-on">🔥 Allumer</button>
+                    <button class="btn btn-secondary" id="stove-off">⏹️ Éteindre</button>
+                    <button class="btn btn-warning" id="stove-reset">🔁 Reset alarme</button>
                 </div>
+                <p class="hint">Chaque bouton n'est actif que dans les états où le poêle l'accepte (comme le module d'origine).</p>
+                <p class="hint" id="stove-alarm-note" hidden style="color:var(--warning)">⚠️ Alarme : à acquitter sur l'écran du poêle, après avoir contrôlé le brasier.</p>
             </div>
         </div>
 
@@ -274,6 +279,14 @@
             </div>
 
             <div class="card">
+                <h3>🔎 Registres du modèle</h3>
+                <p class="hint">Valeurs lues dans les registres propres au type choisi (<span id="mx-type">-</span>). « brut » = valeur du registre, échelle non confirmée.</p>
+                <table style="width:100%;border-collapse:collapse;font-size:13px">
+                    <tbody id="mx-tbody"><tr><td style="padding:8px;color:var(--text-muted)">Chargement...</td></tr></tbody>
+                </table>
+            </div>
+
+            <div class="card">
                 <h3>📊 Compteurs maintenance</h3>
                 <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px">
                     <div class="card metric-card"><div class="metric-label">Heures depuis service</div><div class="metric-value" id="m-h-since">-</div><div class="metric-unit">h</div></div>
@@ -295,6 +308,9 @@
                     Comparaison à la valeur factory de la carte I023 aria (=carte Teodora Evo I_VENT).
                     <br><strong>⚠️ La modification via l'écran nécessite d'entrer le menu tech : code <code>A0</code> (Extraflame) ou <code>A9</code> (Micronova natif).</strong>
                 </p>
+                <div id="m-pr-notice" style="display:none;border-left:4px solid var(--warning);background:var(--surface-2);padding:10px 12px;border-radius:4px;margin-bottom:8px;font-size:13px">
+                    La table Pr01-Pr30 n'est vérifiée que pour I_VENT (Teodora Evo). Pour ton type, ces adresses portent d'autres réglages : valeurs brutes affichées en lecture seule, aucune écriture possible.
+                </div>
                 <div class="button-row" style="margin-bottom:8px">
                     <button class="btn btn-secondary" id="m-snap-eeprom">📸 Snapshot EEPROM complet</button>
                     <button class="btn btn-secondary" id="m-refresh-params">🔄 Rafraîchir valeurs</button>
@@ -341,6 +357,22 @@
 
         <!-- Sub-tab: Configuration -->
         <div id="subtab-config" class="subtab-content" style="display:none">
+            <div class="card" id="stove-model-card">
+                <h3>Modèle de poêle</h3>
+                <p class="hint">Choisis ton modèle : le module lit alors la table d'adresses de son type (consigne, compteurs, programmes, alarmes). Le choix n'écrit rien dans le poêle.</p>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Modèle</label>
+                        <select id="stove-model-select"></select>
+                    </div>
+                </div>
+                <div class="button-row">
+                    <button class="btn btn-primary" id="stove-model-save">Enregistrer le modèle</button>
+                    <span id="stove-model-result" class="hint" style="align-self:center"></span>
+                </div>
+                <p class="hint" id="stove-model-current"></p>
+            </div>
+
             <div class="card">
                 <h3>Consommation pellets</h3>
                 <p class="hint">La consommation par niveau se calcule automatiquement à partir des specs poêle : <code>kg/h = puissance / (rendement × pouvoir_calorifique)</code></p>
@@ -571,10 +603,11 @@
             <h3>Identité du poêle</h3>
             <div id="stove-type-info" style="font-family:monospace;background:var(--surface-2);padding:12px;border-radius:4px;font-size:13px;line-height:2">
                 <div><strong>stove_type</strong> : <span id="info-stove-type">-</span></div>
-                <div><strong>stove_model</strong> : <span id="info-stove-model">-</span></div>
-                <div><strong>matricola</strong> : <span id="info-matricola">-</span></div>
+                <div><strong>table</strong> : <span id="info-stove-verified">-</span></div>
+                <div class="bl-only"><strong>stove_model</strong> : <span id="info-stove-model">-</span></div>
+                <div class="bl-only"><strong>matricola</strong> : <span id="info-matricola">-</span></div>
             </div>
-            <p class="hint">Détecté auto depuis la partition <code>secret1</code> préservée à la fabrication Extraflame. Si le type ne correspond pas → <a href="https://github.com/Isno-Open/OpenXtraflame/issues" target="_blank" rel="noopener">issue GitHub</a> avec matricola + modèle commercial pour enrichir la table.</p>
+            <p class="hint">Module externe : le type est <strong>choisi</strong> dans Poêle → Configuration → Modèle de poêle (sans choix : I_VENT). Black Label : détecté depuis la partition <code>secret1</code>.</p>
         </div>
 
         <div class="card">
@@ -591,7 +624,7 @@
 </main>
 
 <footer class="app-footer">
-    <p>OpenXtraflame · <a href="https://www.isno.fr">isno.fr</a></p>
+    <p>OpenXtraflame <span id="version">v1.0</span> · <a href="https://www.isno.fr">isno.fr</a></p>
 </footer>
 
 <!-- Toast + confirm dialog containers -->
