@@ -271,7 +271,7 @@ describe('programmations', () => {
   it('lit le chrono, et ecrit les 4 programmes modifies', async () => {
     await go('chrono');
     expect(got('/api/chrono').length).toBeGreaterThan(0);
-    const sunday = app.findAll('button.op-chip').filter(b => b.text() === 'dim');
+    const sunday = app.findAll('.program button.op-chip').filter(b => b.text() === 'dim');
     await sunday[0]!.trigger('click');
     await click('Enregistrer chrono');
     const body = posted('/api/chrono').at(-1)?.body;
@@ -317,6 +317,33 @@ describe('programmations', () => {
     const body = posted('/api/chrono').at(-1)?.body;
     expect(body).toMatchObject({ programs: [{ id: 1 }, { id: 2, start: '10:10', stop: '08:50' }, { id: 3 }, { id: 4 }] });
   });
+  it('le cadran dessine les programmes du jour et regle le programme choisi, au pas de 10 minutes', async () => {
+    await go('chrono');
+    const dayChip = (name: string) => app.findAll('.dial-box button.op-chip').find(b => b.text() === name)!;
+    await dayChip('lun').trigger('click');
+    expect(app.findAll('.dial .prog.on')).toHaveLength(1);           // P1, actif du lundi au vendredi
+    await dayChip('sam').trigger('click');                             // (le premier essai coche le dimanche du P1)
+    expect(app.findAll('.dial .prog.on')).toHaveLength(0);
+    expect(app.find('.dial .c-warn').exists()).toBe(true);           // P1 choisi, mais pas le samedi
+    await dayChip('lun').trigger('click');
+    // Clavier : fleche = 10 minutes, la liste suit.
+    await app.find('.dial .handle.start').trigger('keydown', { key: 'ArrowUp' });
+    expect((app.find('#chrono-1-start-min').element as HTMLSelectElement).value).toBe('40');
+    // Pointeur : 00 en haut, 06 a droite, arrondi au pas de 10.
+    const svg = app.find('svg.dial');
+    (svg.element as SVGSVGElement).getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 300, right: 300, bottom: 300, x: 0, y: 0, toJSON: () => ({}) });
+    await app.find('.dial .handle.stop').trigger('pointerdown', { pointerId: 1 });
+    await svg.trigger('pointermove', { clientX: 290, clientY: 152 });
+    await svg.trigger('pointerup');
+    expect((app.find('#chrono-1-stop').element as HTMLSelectElement).value).toBe('06');
+    expect((app.find('#chrono-1-stop-min').element as HTMLSelectElement).value).toBe('00');
+    // Un autre programme se choisit par son nom ; ses poignees le reglent.
+    await app.find('.program:nth-of-type(3) button.name').trigger('click');
+    expect(app.find('.dial .handle.start').attributes('aria-label')).toContain('P2');
+    await click('Enregistrer chrono');
+    const body = posted('/api/chrono').at(-1)?.body;
+    expect(body).toMatchObject({ programs: [{ id: 1, start: '06:40', stop: '06:00' }, { id: 2 }, { id: 3 }, { id: 4 }] });
+  });
   it('des ecritures refusees par le module sont dites, et les modifs restent dans la page', async () => {
     box.chronoFailed = 4;
     await go('chrono');
@@ -330,7 +357,7 @@ describe('programmations', () => {
   });
   it('une modification non enregistree survit a un changement d\'onglet', async () => {
     await go('chrono');
-    const monday = app.findAll('button.op-chip').filter(b => b.text() === 'lun');
+    const monday = app.findAll('.program button.op-chip').filter(b => b.text() === 'lun');
     await monday[1]!.trigger('click');   // programme 2, lundi : retire
     await go('about');
     await settle(15000);

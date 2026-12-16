@@ -16,6 +16,7 @@ import OpButton from '#isno-ui/components/OpButton.vue';
 import OpSwitch from '#isno-ui/components/OpSwitch.vue';
 import OpChip from '#isno-ui/components/OpChip.vue';
 import OpField from '#isno-ui/components/OpField.vue';
+import ChronoDial from '../components/domain/ChronoDial.vue';
 
 const REFRESH_MS = 10000;
 const RELOAD_AFTER_SAVE_MS = 2000;
@@ -27,11 +28,21 @@ const result = ref('');
 let dirty = false, edits = 0;
 const edited = (): void => { dirty = true; edits++; };
 
+/* Cadran : le jour affiche (aujourd'hui au depart, lundi = 0 comme days[]) et le programme qu'on regle (le premier
+   actif au chargement). Ses poignees changent les memes heures que les listes. */
+const day = ref((new Date().getDay() + 6) % 7);
+const selected = ref<number | null>(null);
+
 async function load(): Promise<void> {
   if (dirty) return;
   const d = await api.chrono().catch(() => null);
   if (!d || dirty) return;   // une modif pendant la lecture
   programs.value = d.programs;
+  if (selected.value === null) selected.value = (d.programs.find(p => p.enabled) ?? d.programs[0])?.id ?? null;
+}
+function dialChange(id: number, field: TimeField, value: string): void {
+  const p = programs.value?.find(x => x.id === id);
+  if (p) setTime(p, field, value);
 }
 function reload(): void { dirty = false; load(); }
 
@@ -99,9 +110,15 @@ onUnmounted(stop);
   <OpCard :title="t('Chrono programmateur hebdo')" :sub="t('Modifs sauvegardées écrivent dans EEPROM du poêle via {0}.', 'POST /api/chrono')">
     <div class="form">
       <p v-if="!programs" class="hint">{{ t('Chargement...') }}</p>
-      <div v-for="p in programs ?? []" :key="p.id" class="program">
+      <div v-if="programs?.length" class="dial-box">
+        <div class="row days" role="group" :aria-label="t('Jour affiché')">
+          <OpChip v-for="(d, i) in programs[0]!.days" :key="i" :on="day === i" @click="day = i">{{ firmwareText(d.name) }}</OpChip>
+        </div>
+        <ChronoDial :programs="programs" :day="day" :selected="selected" @select="selected = $event" @change="dialChange" />
+      </div>
+      <div v-for="p in programs ?? []" :key="p.id" class="program" :class="{ chosen: selected === p.id }">
         <div class="row">
-          <strong class="name">P{{ p.id }}</strong>
+          <button type="button" class="name" :aria-pressed="selected === p.id" :title="t('Régler sur le cadran')" @click="selected = p.id">P{{ p.id }}</button>
           <OpSwitch v-model="p.enabled" @update:model-value="edited">{{ t('Actif') }}</OpSwitch>
         </div>
         <div class="grid" :class="p.power === undefined ? 'three' : 'four'">
@@ -149,7 +166,11 @@ onUnmounted(stop);
 <style scoped>
 .form{display:grid;gap:14px}
 .program{display:grid;gap:10px;padding:14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2)}
-.name{font-size:1.05rem;margin-right:6px}
+.program.chosen{border-color:var(--accent-line);box-shadow:0 0 0 1px var(--accent-line)}
+.name{font-size:1.05rem;font-weight:700;margin-right:6px;padding:4px 10px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer}
+.program.chosen .name{background:var(--accent-weak);border-color:var(--accent);color:var(--accent)}
+.dial-box{display:grid;gap:12px;justify-items:center;padding:14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2)}
+.dial-box .days{justify-content:center}
 @media (min-width:620px){.grid.three{grid-template-columns:repeat(3,1fr)}.grid.four{grid-template-columns:repeat(4,1fr)}}
 .days{gap:6px}
 .time{display:flex;align-items:center;gap:4px}
