@@ -1430,7 +1430,25 @@ esp_err_t web_ui_start(app_config_t *cfg)
      *   fermé pour accepter le nouveau ;
      * - keep-alive TCP : un client disparu est détecté et fermé en ~25 s
      *   (10 s sans trafic, puis 3 sondes à 5 s).
-     * Black Label inchangée (voir ci-dessus), faute d'essai sur ce module. */
+     * Black Label inchangée (voir ci-dessus), faute d'essai sur ce module.
+     *
+     * La purge LRU n'agit qu'à sessions pleines : il faut que les sockets
+     * lwIP ne s'épuisent pas avant. Sessions = sockets lwIP moins ceux des
+     * autres : 3 internes au httpd (écoute + 2 de contrôle), 1 par client
+     * MQTT permanent (broker local, mqtt_bridge.c, et cloud, cloud_bridge.c),
+     * 1 pour le client ponctuel (OTA par URL, cloud_rest.c, /mqtt/test : un
+     * à la fois). Avec les 7 par défaut, six sessions plus MQTT prenaient
+     * les 10 sockets et accept() échouait (ENFILE) avant la purge (relecture
+     * PR #25, même cas qu'OpenProfalux). Une carte qui monte
+     * CONFIG_LWIP_MAX_SOCKETS gagne des sessions d'elle-même. */
+#define HTTPD_INTERNAL_SOCKETS 3
+#define MQTT_SOCKETS           2   /* broker local + broker cloud */
+#define CLIENT_SOCKETS         1   /* OTA par URL, cloud_rest, /mqtt/test */
+#define RESERVED_SOCKETS (HTTPD_INTERNAL_SOCKETS + MQTT_SOCKETS + CLIENT_SOCKETS)
+#if CONFIG_LWIP_MAX_SOCKETS < RESERVED_SOCKETS + 2
+#error "CONFIG_LWIP_MAX_SOCKETS trop bas : il faut au moins 2 sessions web en plus des sockets réservés"
+#endif
+    hd.max_open_sockets    = CONFIG_LWIP_MAX_SOCKETS - RESERVED_SOCKETS;
     hd.lru_purge_enable    = true;
     hd.keep_alive_enable   = true;
     hd.keep_alive_idle     = 10;
