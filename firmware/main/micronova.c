@@ -19,6 +19,7 @@
  */
 
 #include <string.h>
+#include <strings.h>
 #include <ctype.h>
 #include <stdlib.h>
 #include <time.h>
@@ -1821,8 +1822,8 @@ char *mn_chrono_json(void)
             uint8_t sraw = mn_ram_shadow[base + 0];
             uint8_t praw = mn_ram_shadow[base + 1];
             char sfmt[8], pfmt[8];
-            snprintf(sfmt, sizeof(sfmt), "%02d:%02d", (sraw*10)/60, (sraw*10)%60);
-            snprintf(pfmt, sizeof(pfmt), "%02d:%02d", (praw*10)/60, (praw*10)%60);
+            mn_chrono_time_fmt(sraw, sfmt, sizeof(sfmt));   /* 144 = "OFF" */
+            mn_chrono_time_fmt(praw, pfmt, sizeof(pfmt));
             cJSON_AddStringToObject(p, "start",     sfmt);
             cJSON_AddStringToObject(p, "stop",      pfmt);
             cJSON_AddNumberToObject(p, "start_raw", sraw);
@@ -1844,6 +1845,23 @@ char *mn_chrono_json(void)
     char *s = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     return s;
+}
+
+void mn_chrono_time_fmt(uint8_t raw, char *out, size_t len)
+{
+    if (raw >= MN_CHRONO_TIME_OFF) snprintf(out, len, "OFF");
+    else snprintf(out, len, "%02d:%02d", (raw * 10) / 60, (raw * 10) % 60);
+}
+
+int mn_chrono_time_raw(const char *s)
+{
+    if (!s) return -1;
+    while (*s == ' ') s++;
+    if (strncasecmp(s, "OFF", 3) == 0) return MN_CHRONO_TIME_OFF;
+    int h = -1, m = -1;
+    if (sscanf(s, "%d:%d", &h, &m) != 2) return -1;
+    if (h < 0 || h > 23 || m < 0 || m > 59) return -1;
+    return (h * 60 + m) / 10;   /* 0..143 */
 }
 
 char *mn_stats_json(void)

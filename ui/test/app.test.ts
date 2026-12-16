@@ -287,6 +287,22 @@ describe('programmations', () => {
     const body = posted('/api/chrono').at(-1)?.body;
     expect(body).toMatchObject({ programs: [{ id: 1, power: 3 }, { id: 2, power: 5 }, { id: 3 }, { id: 4 }] });
   });
+  it('OFF a la place d\'une heure : lu, garde a l\'envoi, et decoche rend une heure', async () => {
+    await go('chrono');
+    const off = app.find('#chrono-3-start-off');
+    expect((off.element as HTMLInputElement).checked).toBe(true);
+    expect(app.find('#chrono-3-start').attributes('disabled')).toBeDefined();
+    expect((app.find('#chrono-1-start-off').element as HTMLInputElement).checked).toBe(false);
+    await app.find('#chrono-1-stop-off').setValue(true);
+    await click('Enregistrer chrono');
+    let body = posted('/api/chrono').at(-1)?.body;
+    expect(body).toMatchObject({ programs: [{ id: 1, start: '06:30', stop: 'OFF' }, { id: 2 }, { id: 3, start: 'OFF' }, { id: 4 }] });
+    await app.find('#chrono-1-stop-off').setValue(false);
+    await off.setValue(false);
+    await click('Enregistrer chrono');
+    body = posted('/api/chrono').at(-1)?.body;
+    expect(body).toMatchObject({ programs: [{ id: 1, stop: '08:00' }, { id: 2 }, { id: 3, start: '00:00' }, { id: 4 }] });
+  });
   it('des ecritures refusees par le module sont dites, et les modifs restent dans la page', async () => {
     box.chronoFailed = 4;
     await go('chrono');

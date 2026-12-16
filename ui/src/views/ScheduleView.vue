@@ -34,6 +34,18 @@ async function load(): Promise<void> {
 }
 function reload(): void { dirty = false; load(); }
 
+/* « OFF » a la place d'une heure, comme sur la telecommande (apres 23:50) : le firmware le rend et l'accepte
+   tel quel (octet 144). Decocher OFF rend l'heure qu'avait le champ avant, ou 00:00. */
+const OFF = 'OFF';
+type TimeField = 'start' | 'stop';
+const lastTime = new Map<string, string>();
+function setTime(p: ChronoProgram, field: TimeField, value: string): void { p[field] = value; edited(); }
+function toggleOff(p: ChronoProgram, field: TimeField, off: boolean): void {
+  const key = `${p.id}-${field}`;
+  if (off) { if (p[field] !== OFF) lastTime.set(key, p[field]); setTime(p, field, OFF); }
+  else setTime(p, field, lastTime.get(key) ?? '00:00');
+}
+
 /* Les puissances proposees : les bornes du statut (power_min / power_max), 1 a 5 tant qu'il n'est pas arrive. */
 function powerLevels(): number[] {
   const lo = state.status?.stove.power_min ?? 1, hi = state.status?.stove.power_max ?? 5;
@@ -79,8 +91,22 @@ onUnmounted(stop);
           <OpSwitch v-model="p.enabled" @update:model-value="edited">{{ t('Actif') }}</OpSwitch>
         </div>
         <div class="grid" :class="p.power === undefined ? 'three' : 'four'">
-          <OpField :label="t('Début')" :control="`chrono-${p.id}-start`"><input :id="`chrono-${p.id}-start`" v-model="p.start" class="op-input" type="time" @input="edited"></OpField>
-          <OpField :label="t('Fin')" :control="`chrono-${p.id}-stop`"><input :id="`chrono-${p.id}-stop`" v-model="p.stop" class="op-input" type="time" @input="edited"></OpField>
+          <OpField :label="t('Début')" :control="`chrono-${p.id}-start`">
+            <div class="time">
+              <input :id="`chrono-${p.id}-start`" :value="p.start === OFF ? '' : p.start" :disabled="p.start === OFF" class="op-input" type="time"
+                     @input="setTime(p, 'start', ($event.target as HTMLInputElement).value)">
+              <label class="off"><input :id="`chrono-${p.id}-start-off`" type="checkbox" :checked="p.start === OFF"
+                     @change="toggleOff(p, 'start', ($event.target as HTMLInputElement).checked)">OFF</label>
+            </div>
+          </OpField>
+          <OpField :label="t('Fin')" :control="`chrono-${p.id}-stop`">
+            <div class="time">
+              <input :id="`chrono-${p.id}-stop`" :value="p.stop === OFF ? '' : p.stop" :disabled="p.stop === OFF" class="op-input" type="time"
+                     @input="setTime(p, 'stop', ($event.target as HTMLInputElement).value)">
+              <label class="off"><input :id="`chrono-${p.id}-stop-off`" type="checkbox" :checked="p.stop === OFF"
+                     @change="toggleOff(p, 'stop', ($event.target as HTMLInputElement).checked)">OFF</label>
+            </div>
+          </OpField>
           <OpField :label="t('Consigne (°C)')" :control="`chrono-${p.id}-temp`">
             <input :id="`chrono-${p.id}-temp`" v-model.number="p.temp_c" class="op-input" type="number" step="1"
                    :min="state.status?.stove.chrono_temp_min" :max="state.status?.stove.chrono_temp_max" @input="edited">
@@ -111,4 +137,7 @@ onUnmounted(stop);
 .name{font-size:1.05rem;margin-right:6px}
 @media (min-width:620px){.grid.three{grid-template-columns:repeat(3,1fr)}.grid.four{grid-template-columns:repeat(4,1fr)}}
 .days{gap:6px}
+.time{display:flex;align-items:center;gap:8px}
+.time .op-input{flex:1;min-width:0}
+.off{display:flex;align-items:center;gap:4px;font-size:.85rem;white-space:nowrap}
 </style>

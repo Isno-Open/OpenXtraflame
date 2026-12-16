@@ -137,11 +137,11 @@ static void handle_command(const char *topic, size_t tlen,
             uint8_t v = (strstr(buf, "ON") || buf[0]=='1' || strstr(buf, "true")) ? 1 : 0;
             if (en_addr[idx] != SM_NA) mn_write_register(en_addr[idx], v);
         } else if (strstr(cp, "_start") || strstr(cp, "_stop")) {
-            int h = 0, m2 = 0;
-            if (sscanf(buf, "%d:%d", &h, &m2) == 2) {
-                uint8_t raw = (uint8_t)((h * 60 + m2) / 10);
+            /* "HH:MM[:SS]" (sélecteur d'heure de Home Assistant) ou "OFF". */
+            int raw = mn_chrono_time_raw(buf);
+            if (raw >= 0) {
                 uint16_t addr = base_addr[idx] + (strstr(cp, "_start") ? 0 : 1);
-                mn_write_register(addr, raw);
+                mn_write_register(addr, (uint8_t)raw);
             }
         } else if (strstr(cp, "_temp")) {
             mn_set_chrono_setpoint(base_addr[idx] + 9, atoi(buf));
@@ -870,8 +870,12 @@ esp_err_t mqtt_bridge_publish_discovery(void)
             char name[32], obj[32], tpl[128];
             snprintf(name, sizeof(name), "Chrono P%d %s", n, field_fr);
             snprintf(obj,  sizeof(obj),  "chrono_prog%d_%s", n, field);
-            /* Ajoute ":00" pour format HH:MM:SS attendu par datetime mode time */
-            snprintf(tpl, sizeof(tpl), "{{ value_json.programs[%d].%s ~ ':00' }}", i, field);
+            /* Ajoute ":00" pour format HH:MM:SS attendu par datetime mode time.
+             * "OFF" (144) n'est pas une heure : rendu None, l'entité passe
+             * à « inconnu » au lieu de lire une heure invalide. */
+            snprintf(tpl, sizeof(tpl),
+                "{%% set v = value_json.programs[%d].%s %%}{{ None if v == 'OFF' else v ~ ':00' }}",
+                i, field);
             cJSON_AddStringToObject(p, "name", name);
             cJSON_AddStringToObject(p, "state_topic", chrono_topic);
             cJSON_AddStringToObject(p, "value_template", tpl);
