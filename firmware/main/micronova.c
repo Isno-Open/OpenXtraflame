@@ -952,6 +952,17 @@ static void mn_slave_task(void *arg)
         while (mn_dequeue_write(&w)) {
             mn_do_transaction(0x80 | w.addr, w.addr, w.value);
             vTaskDelay(pdMS_TO_TICKS(50));
+            /* Relecture de l'EEPROM écrite : la seule confirmation que le poêle
+             * a pris la valeur (la « réponse » d'une écriture est l'écho de nos
+             * octets). Sans elle, la valeur restait non confirmée jusqu'au
+             * passage de la liste froide (~30 s) et un nouvel enregistrement
+             * dans l'intervalle la renvoyait. Une lecture par écriture, et les
+             * écritures ne partent que sur action de l'utilisateur. Pas pour la
+             * RAM : 0x21 et 0xE8 sont des commandes (stove_command.c). */
+            if (w.addr >= 0x100) {
+                mn_do_transaction(0x00, w.addr, 0);
+                vTaskDelay(pdMS_TO_TICKS(50));
+            }
         }
 
         /* Modèle changé dans la config : listes reconstruites pour son type,
