@@ -303,6 +303,20 @@ describe('programmations', () => {
     body = posted('/api/chrono').at(-1)?.body;
     expect(body).toMatchObject({ programs: [{ id: 1, stop: '08:00' }, { id: 2 }, { id: 3, start: '00:00' }, { id: 4 }] });
   });
+  it('une heure se choisit en heures et en minutes de 10 en 10, le pas du poele', async () => {
+    await go('chrono');
+    const hour = app.find('#chrono-2-start'), min = app.find('#chrono-2-start-min');
+    expect(hour.findAll('option')).toHaveLength(24);
+    expect(min.findAll('option').map(o => o.text())).toEqual(['00', '10', '20', '30', '40', '50']);
+    expect((hour.element as HTMLSelectElement).value).toBe('06');
+    expect((min.element as HTMLSelectElement).value).toBe('30');
+    await hour.setValue('10');
+    await min.setValue('10');
+    await app.find('#chrono-2-stop-min').setValue('50');
+    await click('Enregistrer chrono');
+    const body = posted('/api/chrono').at(-1)?.body;
+    expect(body).toMatchObject({ programs: [{ id: 1 }, { id: 2, start: '10:10', stop: '08:50' }, { id: 3 }, { id: 4 }] });
+  });
   it('des ecritures refusees par le module sont dites, et les modifs restent dans la page', async () => {
     box.chronoFailed = 4;
     await go('chrono');

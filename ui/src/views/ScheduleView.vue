@@ -9,6 +9,7 @@ import api from '../api/index';
 import type { ChronoProgram, ChronoProgramUpdate } from '../api/types';
 import { failureText, state } from '../store';
 import { firmwareText, t } from '../i18n/index';
+import type { Message } from '../i18n/dict';
 import { BUTTON } from '../domain';
 import OpCard from '#isno-ui/components/OpCard.vue';
 import OpButton from '#isno-ui/components/OpButton.vue';
@@ -38,8 +39,21 @@ function reload(): void { dirty = false; load(); }
    tel quel (octet 144). Decocher OFF rend l'heure qu'avait le champ avant, ou 00:00. */
 const OFF = 'OFF';
 type TimeField = 'start' | 'stop';
+const TIME_FIELDS: { field: TimeField; label: Message }[] = [{ field: 'start', label: 'Début' }, { field: 'stop', label: 'Fin' }];
 const lastTime = new Map<string, string>();
 function setTime(p: ChronoProgram, field: TimeField, value: string): void { p[field] = value; edited(); }
+
+/* Le poele garde une heure de programme sur un octet, en dizaines de minutes depuis minuit (0..143, 144 = OFF) :
+   aucun type n'accepte la minute (bornes 0 a 144 dans la table du module d'origine). Heure et minutes se choisissent
+   donc dans deux listes, minutes de 10 en 10 : la page ne peut pas proposer une heure que le poele arrondirait. */
+const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+const MINUTES = ['00', '10', '20', '30', '40', '50'];
+const hourOf = (v: string): string => (v === OFF ? '' : v.slice(0, 2));
+const minuteOf = (v: string): string => (v === OFF ? '' : String(Math.floor(Number(v.slice(3, 5)) / 10) * 10).padStart(2, '0'));
+function setPart(p: ChronoProgram, field: TimeField, part: 'h' | 'm', value: string): void {
+  const cur = p[field] === OFF ? '00:00' : p[field];
+  setTime(p, field, `${part === 'h' ? value : hourOf(cur)}:${part === 'm' ? value : minuteOf(cur)}`);
+}
 function toggleOff(p: ChronoProgram, field: TimeField, off: boolean): void {
   const key = `${p.id}-${field}`;
   if (off) { if (p[field] !== OFF) lastTime.set(key, p[field]); setTime(p, field, OFF); }
@@ -91,20 +105,21 @@ onUnmounted(stop);
           <OpSwitch v-model="p.enabled" @update:model-value="edited">{{ t('Actif') }}</OpSwitch>
         </div>
         <div class="grid" :class="p.power === undefined ? 'three' : 'four'">
-          <OpField :label="t('Début')" :control="`chrono-${p.id}-start`">
+          <OpField v-for="f in TIME_FIELDS" :key="f.field" :label="t(f.label)" :control="`chrono-${p.id}-${f.field}`">
             <div class="time">
-              <input :id="`chrono-${p.id}-start`" :value="p.start === OFF ? '' : p.start" :disabled="p.start === OFF" class="op-input" type="time"
-                     @input="setTime(p, 'start', ($event.target as HTMLInputElement).value)">
-              <label class="off"><input :id="`chrono-${p.id}-start-off`" type="checkbox" :checked="p.start === OFF"
-                     @change="toggleOff(p, 'start', ($event.target as HTMLInputElement).checked)">OFF</label>
-            </div>
-          </OpField>
-          <OpField :label="t('Fin')" :control="`chrono-${p.id}-stop`">
-            <div class="time">
-              <input :id="`chrono-${p.id}-stop`" :value="p.stop === OFF ? '' : p.stop" :disabled="p.stop === OFF" class="op-input" type="time"
-                     @input="setTime(p, 'stop', ($event.target as HTMLInputElement).value)">
-              <label class="off"><input :id="`chrono-${p.id}-stop-off`" type="checkbox" :checked="p.stop === OFF"
-                     @change="toggleOff(p, 'stop', ($event.target as HTMLInputElement).checked)">OFF</label>
+              <select :id="`chrono-${p.id}-${f.field}`" :value="hourOf(p[f.field])" :disabled="p[f.field] === OFF" class="op-input"
+                      @change="setPart(p, f.field, 'h', ($event.target as HTMLSelectElement).value)">
+                <option v-if="p[f.field] === OFF" value="">--</option>
+                <option v-for="h in HOURS" :key="h" :value="h">{{ h }}</option>
+              </select>
+              <span class="colon">:</span>
+              <select :id="`chrono-${p.id}-${f.field}-min`" :aria-label="t(f.label)" :value="minuteOf(p[f.field])" :disabled="p[f.field] === OFF" class="op-input"
+                      @change="setPart(p, f.field, 'm', ($event.target as HTMLSelectElement).value)">
+                <option v-if="p[f.field] === OFF" value="">--</option>
+                <option v-for="m in MINUTES" :key="m" :value="m">{{ m }}</option>
+              </select>
+              <label class="off"><input :id="`chrono-${p.id}-${f.field}-off`" type="checkbox" :checked="p[f.field] === OFF"
+                     @change="toggleOff(p, f.field, ($event.target as HTMLInputElement).checked)">OFF</label>
             </div>
           </OpField>
           <OpField :label="t('Consigne (°C)')" :control="`chrono-${p.id}-temp`">
@@ -137,7 +152,9 @@ onUnmounted(stop);
 .name{font-size:1.05rem;margin-right:6px}
 @media (min-width:620px){.grid.three{grid-template-columns:repeat(3,1fr)}.grid.four{grid-template-columns:repeat(4,1fr)}}
 .days{gap:6px}
-.time{display:flex;align-items:center;gap:8px}
+.time{display:flex;align-items:center;gap:4px}
 .time .op-input{flex:1;min-width:0}
+.colon{font-weight:600}
+.off{margin-left:4px}
 .off{display:flex;align-items:center;gap:4px;font-size:.85rem;white-space:nowrap}
 </style>
