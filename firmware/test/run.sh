@@ -37,6 +37,9 @@ need "if (plan.writes[i].reg == STOVE_REG_STATE) mn_state_read = false;" "l'écr
 need "mn_pending = request == STOVE_REQUEST_ON ? STOVE_PENDING_ON" "la commande en attente n'est plus retenue"
 need "const esp_err_t r = mn_run_request_locked(request);" "mn_run_request n'est plus sérialisé"
 need "return ESP_ERR_NO_MEM;   /* jamais un succès pour une écriture perdue */" "une écriture jetée par la file passe pour un succès"
+need "mn_ram_known_flag[addr] = 0;" "une valeur seulement mise en file passe pour lue"
+need "superseded = mn_write_pending[reg_addr] != 0;" "une lecture croisant une écriture en file n'est plus écartée"
+need "mn_ram_known_flag[reg_addr] = (!is_write && cksum_ok && !superseded) ? 1 : 0;" "une lecture périmée rend la valeur connue"
 grep -A1 "mn_snapshot.online = false;" "$mc" | grep -q "mn_state_read = false;" \
     || { echo "ÉCHEC : le poêle muet ne rend pas l'état inconnu"; fail=1; }
 

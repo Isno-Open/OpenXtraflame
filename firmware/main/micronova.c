@@ -207,6 +207,14 @@ static bool mn_enqueue_write(uint16_t addr, uint8_t value);
  * écriture d'octet ne peut pas effacer le drapeau d'une adresse voisine. */
 static volatile uint8_t mn_ram_known_flag[MN_RAM_MAX];
 
+/* Écritures encore en file, par adresse (compté sous write_q_lock : +1 à
+ * l'entrée, -1 quand la tâche du bus la prend). Tant qu'il en reste une, une
+ * lecture de cette adresse déjà partie sur le bus rapporte l'ANCIENNE valeur :
+ * elle ne doit ni remplacer la valeur voulue dans la mémoire, ni la déclarer
+ * lue. Sinon un second enregistrement qui remet l'ancienne valeur serait sauté
+ * comme « inchangé » et l'écriture en file l'emporterait (relecture PR #22). */
+static uint8_t mn_write_pending[MN_RAM_MAX];
+
 esp_err_t mn_write_register(mn_ram_addr_t addr, uint8_t value)
 {
     if (addr >= MN_RAM_MAX) return ESP_ERR_INVALID_ARG;
@@ -682,6 +690,7 @@ static bool mn_enqueue_write(uint16_t addr, uint8_t value)
         write_q[write_q_head].addr  = addr;
         write_q[write_q_head].value = value;
         write_q_head = next;
+        if (addr < MN_RAM_MAX) mn_write_pending[addr]++;   /* < WRITE_Q_SIZE */
         queued = true;
     }
     taskEXIT_CRITICAL(&write_q_lock);
@@ -695,6 +704,9 @@ static bool mn_dequeue_write(mn_write_cmd_t *out)
     if (write_q_head != write_q_tail) {
         *out = write_q[write_q_tail];
         write_q_tail = (write_q_tail + 1) % WRITE_Q_SIZE;
+        /* Seule la tâche du bus vide la file et c'est elle qui envoie cette
+         * écriture tout de suite : aucune lecture ne peut plus la croiser. */
+        if (out->addr < MN_RAM_MAX && mn_write_pending[out->addr]) mn_write_pending[out->addr]--;
         got = true;
     }
     taskEXIT_CRITICAL(&write_q_lock);
@@ -851,15 +863,26 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
      * la somme fausse n'y entre pas, ni dans la mémoire ni comme état connu.
      * Une seule réponse bruitée donnant 0 au lieu de 8 aurait levé la garde
      * d'alarme (relecture du 2026-12-13). Les autres registres gardent la valeur. */
-    const bool state_reg = !is_write && reg_addr == MN_RAM_STOVE_STATE;
+    /* Lecture partie avant qu'une écriture de la même adresse entre en file :
+     * sa valeur est périmée, la mémoire garde la valeur voulue, non confirmée
+     * (ni comme registre lu, ni comme état lu pour 0x21). */
+    bool superseded = false;
+    if (!is_write && reg_addr < MN_RAM_MAX) {
+        taskENTER_CRITICAL(&write_q_lock);
+        superseded = mn_write_pending[reg_addr] != 0;
+        taskEXIT_CRITICAL(&write_q_lock);
+    }
+    const bool state_reg = !is_write && !superseded && reg_addr == MN_RAM_STOVE_STATE;
     const bool cksum_ok = cksum == expected_cksum;
-    if (reg_addr < MN_RAM_MAX && !(state_reg && !cksum_ok)) {
+    if (superseded) {
+        ESP_LOGI(TAG, "read reg=0x%03X superseded by a queued write, ignored", reg_addr);
+    } else if (reg_addr < MN_RAM_MAX && !(state_reg && !cksum_ok)) {
         mn_set_ram((mn_ram_addr_t)reg_addr, is_write ? value_to_write : value);
     }
     if (state_reg && cksum_ok) mn_state_read = true;
     if (!is_write && reg_addr == MN_RAM_ALLARM) mn_alarm_seen = true;
     if (reg_addr < MN_RAM_MAX)
-        mn_ram_known_flag[reg_addr] = (!is_write && cksum_ok) ? 1 : 0;
+        mn_ram_known_flag[reg_addr] = (!is_write && cksum_ok && !superseded) ? 1 : 0;
     mn_debug_push(MN_DIR_TX_REPLY, addr, is_write ? value_to_write : value);
 
     if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
