@@ -6,16 +6,13 @@
 import { computed, ref } from 'vue';
 import type { ChronoProgram } from '../../api/types';
 import { t } from '../../i18n/index';
+import { DAY_MIN, STEP_MIN, fmtMin, fmtSpan, spanMin, toMin } from '../../chrono';
 
-const props = defineProps<{ programs: ChronoProgram[]; day: number; selected: number | null }>();
+const props = defineProps<{ programs: ChronoProgram[]; day: number; dayName: string; selected: number | null }>();
 const emit = defineEmits<{ select: [id: number]; change: [id: number, field: 'start' | 'stop', value: string] }>();
 
-const OFF = 'OFF';
-const DAY_MIN = 1440, STEP = 10;
-const C = 150, R = 112;   // centre et rayon de la couronne (viewBox 300 x 300)
+const V = 320, C = V / 2, R = 108;   // viewBox, centre, rayon de la couronne
 
-const toMin = (v: string): number | null => (v === OFF || !/^\d{2}:\d{2}$/.test(v) ? null : Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5)));
-const fmt = (m: number): string => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 function pos(min: number, r: number): { x: number; y: number } {
   const a = (min / DAY_MIN) * 2 * Math.PI - Math.PI / 2;
   return { x: C + r * Math.cos(a), y: C + r * Math.sin(a) };
@@ -27,10 +24,6 @@ function arc(start: number, stop: number, r: number): string {
   const a = pos(start, r), b = pos(stop, r);
   return `M ${a.x.toFixed(2)} ${a.y.toFixed(2)} A ${r} ${r} 0 ${len > DAY_MIN / 2 ? 1 : 0} 1 ${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
 }
-const duration = (start: number, stop: number): string => {
-  const len = (stop - start + DAY_MIN) % DAY_MIN;
-  return `${Math.floor(len / 60)} h ${String(len % 60).padStart(2, '0')}`;
-};
 
 /* Un programme tourne ce jour s'il est actif et coche pour ce jour. Le programme choisi est dessine meme sinon
    (en pointille), pour pouvoir le regler. */
@@ -40,10 +33,11 @@ const arcs = computed(() => props.programs.flatMap(p => {
   if (s === null || e === null) return [];
   const on = runs(p), chosen = p.id === props.selected;
   if (!on && !chosen) return [];
-  const mid = pos((s + ((e - s + DAY_MIN) % DAY_MIN) / 2) % DAY_MIN, R - 24);
+  const mid = pos((s + ((e - s + DAY_MIN) % DAY_MIN) / 2) % DAY_MIN, R);
   return [{ id: p.id, d: arc(s, e, R), on, chosen, label: mid }];
 }));
 const current = computed(() => props.programs.find(p => p.id === props.selected) ?? null);
+const span = computed(() => (current.value ? spanMin(current.value.start, current.value.stop) : null));
 const handles = computed(() => {
   const p = current.value;
   if (!p) return [];
@@ -54,7 +48,8 @@ const handles = computed(() => {
 });
 const runningToday = computed(() => props.programs.filter(runs).length);
 
-const HOURS = Array.from({ length: 24 }, (_, h) => h);
+const TICKS = Array.from({ length: 48 }, (_, i) => i * 30);   // une graduation par demi-heure
+const LABELS = Array.from({ length: 12 }, (_, i) => i * 2);  // une heure sur deux
 
 /* Tirer une poignee : le pointeur est capture, la poignee suit meme hors du cadran. */
 const svg = ref<SVGSVGElement | null>(null);
@@ -62,14 +57,15 @@ const dragging = ref<'start' | 'stop' | null>(null);
 function minutesAt(ev: PointerEvent): number | null {
   const box = svg.value?.getBoundingClientRect();
   if (!box || !box.width) return null;
-  const x = ((ev.clientX - box.left) / box.width) * 300 - C, y = ((ev.clientY - box.top) / box.height) * 300 - C;
+  const x = ((ev.clientX - box.left) / box.width) * V - C, y = ((ev.clientY - box.top) / box.height) * V - C;
   let a = Math.atan2(y, x) + Math.PI / 2;
   if (a < 0) a += 2 * Math.PI;
-  return (Math.round((a / (2 * Math.PI)) * (DAY_MIN / STEP)) % (DAY_MIN / STEP)) * STEP;
+  const steps = DAY_MIN / STEP_MIN;
+  return (Math.round((a / (2 * Math.PI)) * steps) % steps) * STEP_MIN;
 }
 function move(field: 'start' | 'stop', m: number): void {
   const p = current.value;
-  if (p && toMin(p[field]) !== m) emit('change', p.id, field, fmt(m));
+  if (p && toMin(p[field]) !== m) emit('change', p.id, field, fmtMin(m));
 }
 function down(field: 'start' | 'stop', ev: PointerEvent): void {
   dragging.value = field;
@@ -82,7 +78,7 @@ function drag(ev: PointerEvent): void {
 }
 function up(): void { dragging.value = null; }
 function key(field: 'start' | 'stop', m: number, ev: KeyboardEvent): void {
-  const step = { ArrowUp: STEP, ArrowRight: STEP, ArrowDown: -STEP, ArrowLeft: -STEP, PageUp: 60, PageDown: -60 }[ev.key];
+  const step = { ArrowUp: STEP_MIN, ArrowRight: STEP_MIN, ArrowDown: -STEP_MIN, ArrowLeft: -STEP_MIN, PageUp: 60, PageDown: -60 }[ev.key];
   if (step === undefined) return;
   ev.preventDefault();
   move(field, (m + step + DAY_MIN) % DAY_MIN);
@@ -90,70 +86,98 @@ function key(field: 'start' | 'stop', m: number, ev: KeyboardEvent): void {
 </script>
 
 <template>
-  <svg ref="svg" class="dial" viewBox="0 0 300 300" role="group" :aria-label="t('Cadran 24 h des programmes')"
+  <div class="chrono-dial">
+  <svg ref="svg" class="dial" :viewBox="`0 0 ${V} ${V}`" role="group" :aria-label="t('Cadran 24 h des programmes')"
        @pointermove="drag" @pointerup="up" @pointercancel="up">
-    <circle class="track" :cx="C" :cy="C" :r="R" />
-    <g v-for="h in HOURS" :key="h">
-      <line class="tick" :class="{ major: h % 6 === 0 }"
-            :x1="pos(h * 60, R + 13).x" :y1="pos(h * 60, R + 13).y" :x2="pos(h * 60, R + (h % 6 === 0 ? 22 : 18)).x" :y2="pos(h * 60, R + (h % 6 === 0 ? 22 : 18)).y" />
-      <text v-if="h % 3 === 0" class="hour" :class="{ major: h % 6 === 0 }" :x="pos(h * 60, R - 30).x" :y="pos(h * 60, R - 30).y">{{ String(h).padStart(2, '0') }}</text>
-    </g>
+    <defs>
+      <filter id="chrono-glow" x="-50%" y="-50%" width="200%" height="200%">
+        <feGaussianBlur stdDeviation="5" result="blur" />
+        <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+      </filter>
+    </defs>
 
+    <!-- Couronne, graduations, heures a l'exterieur -->
+    <circle class="track" :cx="C" :cy="C" :r="R" />
+    <line v-for="m in TICKS" :key="m" class="tick" :class="{ hour: m % 60 === 0, major: m % 360 === 0 }"
+          :x1="pos(m, R + 15).x" :y1="pos(m, R + 15).y"
+          :x2="pos(m, R + (m % 360 === 0 ? 25 : m % 60 === 0 ? 21 : 18)).x" :y2="pos(m, R + (m % 360 === 0 ? 25 : m % 60 === 0 ? 21 : 18)).y" />
+    <text v-for="h in LABELS" :key="h" class="hour-label" :class="{ major: h % 6 === 0 }"
+          :x="pos(h * 60, R + 38).x" :y="pos(h * 60, R + 38).y">{{ String(h).padStart(2, '0') }}</text>
+
+    <!-- Programmes du jour -->
     <g v-for="a in arcs" :key="a.id" class="prog" :class="{ on: a.on, chosen: a.chosen }" @click="emit('select', a.id)">
       <path class="hit" :d="a.d" />
-      <path class="arc" :d="a.d" />
+      <path class="arc" :d="a.d" :filter="a.chosen && a.on ? 'url(#chrono-glow)' : undefined" />
       <text class="tag" :x="a.label.x" :y="a.label.y">P{{ a.id }}</text>
     </g>
 
+    <!-- Disque central -->
+    <circle class="disc" :cx="C" :cy="C" r="80" filter="url(#chrono-glow)" />
     <g class="center">
       <template v-if="current">
-        <text class="c-name" :x="C" :y="C - 30">P{{ current.id }}</text>
-        <text class="c-time" :x="C" :y="C - 4">{{ current.start }} → {{ current.stop }}</text>
-        <text v-if="toMin(current.start) !== null && toMin(current.stop) !== null" class="c-sub" :x="C" :y="C + 18">
-          {{ duration(toMin(current.start)!, toMin(current.stop)!) }}
-        </text>
-        <text class="c-sub" :x="C" :y="C + 38">
-          {{ current.temp_c }} °C<tspan v-if="current.power !== undefined"> · {{ t('Puissance') }} {{ current.power }}</tspan>
-        </text>
-        <text v-if="!runs(current)" class="c-warn" :x="C" :y="C + 58">{{ t('Ne tourne pas ce jour') }}</text>
+        <text class="c-head" :x="C" :y="C - 46">P{{ current.id }} · {{ dayName }}</text>
+        <g class="c-temp">
+          <path class="flame" :transform="`translate(${C - 54} ${C - 28}) scale(1.1)`"
+                d="M10 1c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3 0-3-1-5 1-9z" />
+          <text class="c-big" :x="C + 8" :y="C - 14">{{ current.temp_c }}<tspan class="c-unit" dx="3">°C</tspan></text>
+        </g>
+        <g v-if="current.power !== undefined">
+          <rect class="pill" :x="C - 38" :y="C + 8" width="76" height="20" rx="10" />
+          <text class="pill-text" :x="C" :y="C + 18">{{ t('Puissance') }} {{ current.power }}</text>
+        </g>
+        <text class="c-sub" :x="C" :y="C + 44">{{ current.start }} → {{ current.stop }}</text>
+        <text v-if="span !== null" class="c-sub small" :x="C" :y="C + 59">{{ fmtSpan(span) }}</text>
       </template>
-      <text v-else class="c-sub" :x="C" :y="C + 4">{{ runningToday ? t('{0} programmes ce jour', runningToday) : t('Aucun programme ce jour') }}</text>
+      <template v-else>
+        <text class="c-head" :x="C" :y="C - 10">{{ dayName }}</text>
+        <text class="c-sub" :x="C" :y="C + 12">{{ runningToday ? t('{0} programmes ce jour', runningToday) : t('Aucun programme ce jour') }}</text>
+      </template>
     </g>
 
+    <!-- Poignees du programme choisi -->
     <g v-for="h in handles" :key="h.field" class="handle" :class="[h.field, { dragging: dragging === h.field }]"
        role="slider" tabindex="0" :aria-label="`${t(h.field === 'start' ? 'Début' : 'Fin')} P${current?.id}`"
-       aria-valuemin="0" aria-valuemax="1430" :aria-valuenow="h.m" :aria-valuetext="fmt(h.m)"
+       aria-valuemin="0" aria-valuemax="1430" :aria-valuenow="h.m" :aria-valuetext="fmtMin(h.m)"
        @pointerdown.prevent="down(h.field, $event)" @keydown="key(h.field, h.m, $event)">
-      <circle class="grab" :cx="h.at.x" :cy="h.at.y" r="22" />
-      <circle class="knob" :cx="h.at.x" :cy="h.at.y" r="10" />
+      <circle class="grab" :cx="h.at.x" :cy="h.at.y" r="24" />
+      <circle class="knob" :cx="h.at.x" :cy="h.at.y" r="11" filter="url(#chrono-glow)" />
     </g>
   </svg>
+  <p v-if="current && !runs(current)" class="c-warn">{{ t('Ne tourne pas ce jour') }}</p>
+  </div>
 </template>
 
 <style scoped>
-.dial{width:100%;max-width:340px;aspect-ratio:1;display:block;margin:0 auto;touch-action:none;user-select:none}
-.track{fill:none;stroke:var(--surface-2);stroke-width:22}
-.tick{stroke:var(--muted);stroke-width:1;opacity:.5}
-.tick.major{stroke-width:2;opacity:.9}
-.hour{fill:var(--muted);font-size:11px;text-anchor:middle;dominant-baseline:central}
-.hour.major{fill:var(--text);font-weight:600;font-size:12px}
+.dial{width:100%;max-width:400px;aspect-ratio:1;display:block;margin:0 auto;touch-action:none;user-select:none;-webkit-user-select:none}
+.track{fill:none;stroke:var(--accent-weak);stroke-width:22}
+.chrono-dial{display:grid;gap:4px;justify-items:center;width:100%}
+.tick{stroke:var(--muted);stroke-width:1;opacity:.35}
+.tick.hour{opacity:.6}
+.tick.major{stroke:var(--text);stroke-width:2;opacity:.85}
+.hour-label{fill:var(--muted);font-size:11px;text-anchor:middle;dominant-baseline:central;font-variant-numeric:tabular-nums}
+.hour-label.major{fill:var(--text);font-weight:650;font-size:12.5px}
 .prog{cursor:pointer}
-.prog .hit{fill:none;stroke:transparent;stroke-width:30}
-.prog .arc{fill:none;stroke:var(--muted);stroke-width:14;stroke-linecap:round;opacity:.55}
-.prog.on .arc{stroke:var(--accent);opacity:.55}
+.prog .hit{fill:none;stroke:transparent;stroke-width:32}
+.prog .arc{fill:none;stroke:var(--accent);stroke-width:14;stroke-linecap:round;opacity:.45;transition:opacity .15s}
 .prog.chosen .arc{opacity:1}
-.prog.chosen:not(.on) .arc{stroke:var(--muted);stroke-dasharray:3 6}
-.prog .tag{fill:var(--muted);font-size:10px;font-weight:700;text-anchor:middle;dominant-baseline:central}
-.prog.chosen .tag{fill:var(--accent)}
+.prog.chosen:not(.on) .arc{stroke:var(--muted);stroke-dasharray:2 7;opacity:.9}
+.prog .tag{fill:var(--bg);font-size:8.5px;font-weight:800;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.prog.chosen:not(.on) .tag{fill:var(--text)}
+.disc{fill:var(--surface);stroke:var(--accent);stroke-width:2.5;stroke-opacity:.85}
 .center text{text-anchor:middle;dominant-baseline:central}
-.c-name{fill:var(--accent);font-weight:700;font-size:13px}
-.c-time{fill:var(--text);font-weight:650;font-size:20px}
-.c-sub{fill:var(--muted);font-size:12px}
-.c-warn{fill:var(--warn);font-size:11px;font-weight:600}
+.c-head{fill:var(--text);font-weight:650;font-size:13px}
+.flame{fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linejoin:round}
+.c-big{fill:var(--text);font-weight:700;font-size:36px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.c-unit{fill:var(--accent);font-size:14px;font-weight:600}
+.pill{fill:var(--accent-weak);stroke:var(--accent-line)}
+.pill-text{fill:var(--accent);font-size:11px;font-weight:650}
+.c-sub{fill:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.c-sub.small{font-size:11px}
+.c-warn{margin:0;color:var(--warn);font-size:.85rem;font-weight:600}
 .handle{cursor:grab;outline:none}
 .handle.dragging{cursor:grabbing}
 .handle .grab{fill:transparent}
-.handle .knob{fill:var(--accent);stroke:var(--surface);stroke-width:3;transition:r .1s}
-.handle.stop .knob{fill:var(--surface);stroke:var(--accent)}
-.handle:focus-visible .knob,.handle.dragging .knob{r:13}
+.handle .knob{fill:var(--accent);stroke:var(--text);stroke-width:2.5;transition:r .1s}
+.handle.stop .knob{fill:var(--surface);stroke:var(--accent);stroke-width:4}
+.handle:focus-visible .knob,.handle.dragging .knob{r:14}
 </style>
