@@ -39,6 +39,8 @@ int main(void)
     /* Les codes de lecture sont ceux de Micronova, bit d'écriture baissé. */
     CHECK(bus_scan_read_loc(BUS_SCAN_RAM) == 0x00, "code de lecture RAM différent de 0x00");
     CHECK(bus_scan_read_loc(BUS_SCAN_EEPROM) == 0x20, "code de lecture EEPROM différent de 0x20");
+    CHECK(bus_scan_read_loc(BUS_SCAN_EEPROM_BANK1) == 0x21, "code de lecture EEPROM banque 1 différent de 0x21");
+    CHECK(strcmp(bus_scan_space_name(BUS_SCAN_EEPROM_BANK1), "eeprom_bank1") == 0, "nom de l'espace banque 1");
     for (int sp = 0; sp <= BUS_SCAN_SPACE_COUNT; sp++) {
         CHECK((bus_scan_read_loc((bus_scan_space_t)sp) & MN_LOC_WRITE_BIT) == 0,
               "un code du balayage porte le bit d'écriture");
