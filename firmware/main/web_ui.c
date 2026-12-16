@@ -1358,6 +1358,8 @@ esp_err_t web_ui_start(app_config_t *cfg)
         { .uri = "/api/eeprom/snapshot",  .method = HTTP_GET,  .handler = handle_eeprom_snapshot, },
         { .uri = "/api/eeprom/scan",      .method = HTTP_GET,  .handler = handle_bus_scan,
           .user_ctx = (void *)(uintptr_t)BUS_SCAN_EEPROM, },
+        { .uri = "/api/eeprom1/scan",     .method = HTTP_GET,  .handler = handle_bus_scan,
+          .user_ctx = (void *)(uintptr_t)BUS_SCAN_EEPROM_BANK1, },
         { .uri = "/api/ram/scan",         .method = HTTP_GET,  .handler = handle_bus_scan,
           .user_ctx = (void *)(uintptr_t)BUS_SCAN_RAM, },
         { .uri = "/api/params/tech",      .method = HTTP_GET,  .handler = handle_params_tech, },

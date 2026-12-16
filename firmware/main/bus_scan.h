@@ -19,12 +19,12 @@
 #define MN_LOC_EEPROM_READ  0x20
 /* EEPROM banque 1 (adresses 0x2xx du firmware, Extraflame 0x100-0x1FF) :
  * compteurs d'heures et d'allumages de plusieurs types (stove_map.c). Le
- * balayage ne la parcourt pas. */
+ * balayage la parcourt comme un espace à part (BUS_SCAN_EEPROM_BANK1). */
 #define MN_LOC_EEPROM_BANK1_READ 0x21
 #define MN_LOC_WRITE_BIT    0x80
 
-/* Nombre d'adresses d'un espace : 0x00..0xFF. Les adresses étendues de
- * l'EEPROM (compteurs 0x1EA..) n'en font pas partie. */
+/* Nombre d'adresses d'un espace : 0x00..0xFF. En banque 1, l'adresse lue sur
+ * le bus est l'octet bas : 0x1EA se lit à 0xEA avec le code 0x21. */
 #define BUS_SCAN_ADDR_COUNT 256
 /* Après autant d'adresses consécutives sans réponse, le poêle est tenu pour
  * muet et le balayage s'arrête : chaque silence coûte une seconde d'attente. */
@@ -33,6 +33,7 @@
 typedef enum {
     BUS_SCAN_RAM = 0,
     BUS_SCAN_EEPROM,
+    BUS_SCAN_EEPROM_BANK1,   /* 0x100..0x1FF : programmes des canaux et menu 55 y sont peut-être (Terry Plus) */
     BUS_SCAN_SPACE_COUNT,
 } bus_scan_space_t;
 
@@ -65,7 +66,7 @@ typedef struct {
     bus_scan_cell_t  cells[BUS_SCAN_ADDR_COUNT];
 } bus_scan_t;
 
-/* Code de lecture d'un espace : MN_LOC_RAM_READ ou MN_LOC_EEPROM_READ. */
+/* Code de lecture d'un espace : MN_LOC_RAM_READ, MN_LOC_EEPROM_READ ou MN_LOC_EEPROM_BANK1_READ. */
 uint8_t bus_scan_read_loc(bus_scan_space_t space);
 const char *bus_scan_space_name(bus_scan_space_t space);
 const char *bus_cell_status_name(bus_cell_status_t status);
