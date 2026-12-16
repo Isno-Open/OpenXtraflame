@@ -49,7 +49,7 @@ Poêle de code modèle `001282800-002`, relié par une interface à optocoupleur
 | thermocouple de la chambre | `0x5A` | °C sans conversion. « Sonde K courbe en chambre » de la vue éclatée : retiré de son logement poêle éteint, il descend à 28 °C, remis il remonte (76) (2026-12-13). Les ventilateurs des canaux démarrent quand elle dépasse 150 °C (relevé du 2026-12-13, sonde de la chambre corrigée) ; les 115-116 notés avant étaient la sonde des fumées (0x15) au même moment, pas le seuil. Ce n'est pas la température des fumées sur ce poêle, à l'inverse de la Teodora Evo ; le relevé « 59 comme l'écran » est retiré, les premières lignes de l'écran de la télécommande sont abîmées |
 | extracteur de fumées, consigne | `0x36` | tr/min = valeur × 10 + 250 : 140 = 1650 en allumage (état 2), exactement « fumées allumage » du menu 55 ; 210 = 2350 en état 3 |
 | extracteur de fumées, vitesse mesurée | `0x37` | même formule, suit la consigne à 10 ou 20 tr/min près (de 1660 à 1670, puis de 2360 à 2370) |
-| température des fumées | `0x15` | °C sans conversion. Sonde à la sortie vers le conduit, juste après l'extracteur ; poêle froid 25 pour 18,5 °C ambiants ; 89-121 en marche (2026-12-13). Le firmware la lit pour ce type (`t_fumes`), et la chambre dans `t_chamber_k` |
+| température des fumées | `0x15` | °C sans conversion. Sonde à la sortie vers le conduit, juste après l'extracteur ; poêle froid 25 pour 18,5 °C ambiants ; 89-121 en marche (2026-12-13). Le menu technicien `F1` (décalage de la sonde des fumées) affichait 26 °C quand `0x15` valait 26, poêle froid : comme pour `F2`, la valeur lue inclut déjà le décalage (2026-12-16). Le firmware la lit pour ce type (`t_fumes`), et la chambre dans `t_chamber_k` |
 | `RAM_T_FUMI_ADDR` | `0x02` | la même sonde des fumées que `0x15`, stockée en valeur moins 30 : trois balayages complets de la RAM, poêle en marche, donnent `0x02` = 113, 119, 109 pour `0x15` = 143, 146, 139 (2026-12-14). C'est l'adresse que lit le module d'origine ; l'écart observé de 27 à 30 vient des quelques secondes entre les deux lectures |
 | `RAM_POT_REALE_ADDR` | `0x34` | 4 en marche à la puissance 2 : (octet ÷ 4) + 1 = 2 |
 | `EEPROM_SET_POWER_ADDR` | `0x7F` | 2 quand l'écran affiche 2 |
@@ -58,6 +58,7 @@ Poêle de code modèle `001282800-002`, relié par une interface à optocoupleur
 | `EEPROM_SET_CAN1_VEL_ADDR`, `_CAN2_` | `0xAB`, `0xAC` | des **modes** : 0 = OFF, 1 = COMFORT, 2 = AUTO, comme les trois choix de la télécommande pour chaque canal |
 | `EEPROM_SET_CAN1_TEMP_ADDR`, `_CAN2_` | `0x80`, `0x81` | 37 et 37 : des **consignes** (6 à 38), pas des mesures ; les entrées Z1 et Z2 (sonde NTC 10k ou contact) sont pontées d'usine, la canalisation est alors toujours demandée |
 | `EEPROM_SET_CHRONO_ENABLE1_ADDR` à `4` | `0xAF` à `0xB2` | 0, programmes désactivés comme à l'écran |
+| heures des programmes horaires | `0x4D`, `0x4E`... | N × 10 min depuis minuit, de 0 à 143 (23:50), et **144 = OFF** : sur la télécommande, l'heure passe de 23:50 à OFF puis à 00:00. P1 début mis à OFF depuis la télécommande : `0x4D` = 144 (2026-12-16). Même codage dans les programmes des canaux (banque 1, ci-dessous) |
 | `COUNTERS_H_TOT` | `0x1EA`, `0x1EB` | 8238 h (banque EEPROM 1, lecture `loc 0x21`) |
 | `COUNTERS_STARTS` | `0x1EE`, `0x1EF` | 1935, puis 1936 après une tentative d'allumage |
 | horloge du poêle | `0xF8` à `0xFD` | BCD : jour de semaine (1 = lundi), heure, minute, jour, mois, année ; `06 16 48 12 12 26` = samedi 12/12/26 16:48 |
@@ -68,7 +69,9 @@ Poêle de code modèle `001282800-002`, relié par une interface à optocoupleur
 | minuterie du soufflage | `0x99` | TIM SOFFIO, en minutes, de 0 à 14 : le soufflage automatique a lieu toutes les 15 minutes, quand `0x99` revient à 0. Pendant le soufflage, `0x93` descend de 26 à 17 pendant un cycle (2026-12-15) |
 | (dérivé) | `0xBC` | `0x99` modulo 5. Ce n'est pas TIM MINU, que la télécommande affiche toujours à 00' (2026-12-15) |
 | sorties des ventilateurs des canaux | `0x51`, `0x52` | canal 1 et canal 2 : 18 au niveau 2, 0 à l'arrêt. `0x53` et `0x54` les suivent : 54 en marche, 0 à l'arrêt. Prouvé en activant puis en désactivant CRONO CAN 1, puis CRONO CAN 2 depuis la télécommande : chaque ventilateur s'arrête et repart avec ses registres (2026-12-15) |
-| texte du menu de la télécommande | `0xCD` à `0xDA` | la ligne de menu que la télécommande affiche, par exemple « TIM PUL 140' » ou « ASS COCLEA 000 », chiffres stockés en valeur brute de 0 à 9. La carte compose le menu, la télécommande ne fait que l'afficher (2026-12-15) |
+| texte du menu de la télécommande | `0xCD` à `0xDA` | la ligne de menu que la télécommande affiche, par exemple « TIM PUL 140' » ou « ASS COCLEA 000 », chiffres stockés en valeur brute de 0 à 9. La carte compose le menu, la télécommande ne fait que l'afficher (2026-12-15). Les valeurs en texte des lignes d'état (« ON », « OFF ») suivent en `0xDB` à `0xDD`. Le tampon peut passer d'une ligne voisine à l'autre : lire le libellé et la valeur ensemble, pas la valeur seule (2026-12-16) |
+| minuterie de phase | `0x32` | TIM MINU du menu état, minutes restantes de la phase : 0 en marche (la télécommande affiche 00'), compte à rebours pendant l'allumage (de 15 : la bougie travaille de 15' à 10') et pendant le nettoyage final (9, 8... 6 quand la télécommande affiche 06', puis 0 à l'arrêt) (2026-12-16) |
+| brasero en position zéro | `0x79` | PUL ZERO du menu état : 1 brasero fermé (ON), 0 dès qu'il s'ouvre (OFF). Pendant le nettoyage final, repasse à 1 à la lecture même où `0x7D` revient à 0 (2026-12-16, lu chaque seconde). `0x0E` revient à 1 au même moment mais prend 2 et 6 pendant le mouvement : pas un simple contact |
 
 Codes du menu technicien de la télécommande sur ce poêle (2026-12-14) : `A9` est refusé ; `F1` (décalage de la sonde des fumées), `F2` (décalage de la sonde de la chambre), `F5` (décalage de la sonde de la télécommande) et `55` (paramètres) sont acceptés. Les deux sondes distinctes confirment `0x15` et `0x5A`. Ces menus règlent la combustion : on n'y fait que lire, et les trois décalages se cherchent par le balayage en lecture seule de l'EEPROM. `F2` affichait 182 quand `0x5A` valait 182 : la valeur lue sur le bus inclut déjà le décalage (2026-12-15).
 
@@ -76,7 +79,24 @@ Les adresses à trois chiffres de la table (`0x1EA`...) sont dans la **banque EE
 
 **Paramètres du menu 55 (« Parametri default ») : pas lisibles sur le bus.** Le menu technique de l'écran montre 15 paramètres (vis P1 15, fumées allumage 1650 et P1 1300, ventilation P1 120 V, P5 150 V, extinction 150 V, préchargement 80 s, Var vis 0, Var extracteur 0, canaux Z1 et Z2 : P1 150 V, P5 165 V, extinction 160 V). Aucune de ces valeurs ne se trouve dans les banques EEPROM 0 et 1 ni dans la RAM, lues en entier le 2026-12-12 ; `loc 0x22` ne répond pas. Passer Var vis et Var extracteur de 0 à 2 et 5 depuis l'écran ne change que l'EEPROM `0xEE`, qui ne contient pas les valeurs : 3 au départ, 44, 38, puis 36 une fois les deux remises à 0. Ces paramètres restent sans doute dans le panneau de l'écran ou dans le programme de la carte.
 
-**Pas encore trouvés (2026-12-15).** Les programmes horaires des canaux : CRONO CAN 1 et CAN 2 ont quatre programmes chacun. Avec CAN 1 P1 réglé de 01:10 à 02:20 (7 et 14 en pas de 10 minutes), ces valeurs n'apparaissent nulle part dans la RAM ni dans la banque EEPROM 0 (`0x00` à `0xFF`). Elles vivent pourtant sur la carte du poêle, puisqu'un programme actif arrête le canal hors de sa plage. La banque EEPROM 1 (`0x100` à `0x1FF`, lecture `loc 0x21`) reste à balayer pour elles comme pour les paramètres du menu 55. La télécommande, elle, ne passe pas par ce bus : une écoute passive de 15 s pendant qu'on entre dans le menu 55 et qu'on le parcourt n'a montré que la réponse au ping d'état.
+**Programmes horaires des canaux (2026-12-16) : banque EEPROM 1.** Trouvés avec le balayage de la banque 1 (`/api/eeprom1/scan`). Chaque valeur a été changée depuis la télécommande puis relue, sauf celles marquées « par le schéma ». Même structure que le chrono principal : 10 octets par programme (début, fin, 7 jours, puis un octet), heures en N × 10 min avec 144 = OFF, jours 1 = actif, 0 ou 255 = inactif (255 : jour jamais réglé, affiché OFF). Le bloc de CRONO CAN 2 est celui de CAN 1 décalé de `0x30`.
+
+| Programme | Début | Fin | Jours (lun à dim) | Actif |
+|---|---|---|---|---|
+| CAN 1 P1 | `0x11D` | `0x11E` | `0x11F` à `0x125` | `0x17F` |
+| CAN 1 P2 | `0x127` | `0x128` | `0x129` à `0x12F` (par le schéma) | `0x180` |
+| CAN 1 P3 | `0x131` | `0x132` | `0x133` à `0x139` (par le schéma) | `0x181` (par le schéma) |
+| CAN 1 P4 | `0x13B` | `0x13C` | `0x13D` à `0x143` (par le schéma) | `0x182` (par le schéma) |
+| CAN 2 P1 | `0x14D` | `0x14E` | `0x14F` à `0x155` | `0x1AF` |
+| CAN 2 P2 | `0x157` | `0x158` | `0x159` à `0x15F` (par le schéma) | `0x1B0` (par le schéma) |
+| CAN 2 P3 | `0x161` (par le schéma) | `0x162` (par le schéma) | `0x163` à `0x169` (par le schéma) | `0x1B1` (par le schéma) |
+| CAN 2 P4 | `0x16B` (par le schéma) | `0x16C` (par le schéma) | `0x16D` à `0x173` (par le schéma) | `0x1B2` (par le schéma) |
+
+Relevés : CAN 1 P1 de 01:10 à 02:20 le lundi, `0x11D` = 7, `0x11E` = 14, `0x11F` = 1, puis début mis à 01:30 : `0x11D` = 9 ; CAN 1 P2 de 03:10 à 04:20 : 19 et 26 en `0x127`, `0x128` ; CAN 1 P3 de 05:10 à 06:20 : 31 et 38 en `0x131`, `0x132`, puis début mis à OFF : `0x131` = 144 ; CAN 1 P4 de 07:10 à 08:20 : 43 et 50 en `0x13B`, `0x13C` ; CAN 2 P1 de 00:00 à 00:20 le lundi : 0, 2, 1 en `0x14D` à `0x14F` ; CAN 2 P2 de 09:10 à 09:20 : 55 et 56 en `0x157`, `0x158`. Activer puis désactiver CAN 1 P1 fait passer `0x17F` de 0 à 1 puis à 0 ; de même `0x1AF` pour CAN 2 P1 ; activer CAN 1 P2 met `0x180` à 1. Les jours d'un programme ne sont enregistrés qu'une fois réglés : un programme neuf a ses 7 jours à 255.
+
+**La télécommande ne passe pas par ce bus** : une écoute passive de 15 s pendant qu'on entre dans le menu 55 et qu'on le parcourt n'a montré que la réponse au ping d'état (2026-12-15).
+
+**Bougie d'allumage : à confirmer (2026-12-16).** STATO CANDELA du menu état passe de ON à OFF et inversement pendant l'allumage, de TIM MINU 15' à 10'. Sur deux allumages, `0x20` (son bit `0x80` passe à 0 : 208 devient 80) et `0x5C` (15 devient 80) changent ensemble au début de l'allumage et reviennent au moment où TIM MINU arrive à 10' : ils semblent dire « phase bougie », pas chaque impulsion. La bougie elle-même n'est pas encore trouvée.
 
 **Commandes, par `RAM_STATO_GESTITO` (`0xE8`), comme le module d'origine :**
 
