@@ -11,11 +11,13 @@
 static const char *const space_names[BUS_SCAN_SPACE_COUNT] = {
     [BUS_SCAN_RAM]    = "ram",
     [BUS_SCAN_EEPROM] = "eeprom",
+    [BUS_SCAN_EEPROM_BANK1] = "eeprom_bank1",
 };
 
 static const uint8_t space_locs[BUS_SCAN_SPACE_COUNT] = {
     [BUS_SCAN_RAM]    = MN_LOC_RAM_READ,
     [BUS_SCAN_EEPROM] = MN_LOC_EEPROM_READ,
+    [BUS_SCAN_EEPROM_BANK1] = MN_LOC_EEPROM_BANK1_READ,
 };
 
 static const char *const status_names[BUS_CELL_STATUS_COUNT] = {
