@@ -815,6 +815,12 @@ esp_err_t mqtt_bridge_publish_discovery(void)
             cJSON_AddStringToObject(p, "command_topic", cmd_t);
             cJSON_AddStringToObject(p, "entity_category", "config");
             publish_disco("number", obj, p);
+        } else {
+            /* Type sans puissance par programme : retirer l'entité qu'un type
+             * précédent a pu laisser (message retenu vide), comme t_water. */
+            char t[192];
+            snprintf(t, sizeof(t), "homeassistant/number/%s/chrono_prog%d_power/config", device_id, n);
+            esp_mqtt_client_publish(client, t, "", 0, 1, 1);  /* retained empty = delete */
         }
         /* Enable switch */
         {

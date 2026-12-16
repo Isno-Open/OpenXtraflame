@@ -200,6 +200,13 @@ esp_err_t mn_set_ram(mn_ram_addr_t addr, uint8_t value)
 /* Forward decl - defined below in the master-task block. */
 static bool mn_enqueue_write(uint16_t addr, uint8_t value);
 
+/* Adresses dont la mémoire vaut une vraie lecture du poêle (réponse à la
+ * bonne somme), et pas le zéro du démarrage ni une valeur seulement écrite
+ * (pas encore relue). Un octet par adresse, pas un bit : la tâche du bus et
+ * celles qui mettent une écriture en file y touchent sans verrou, et une
+ * écriture d'octet ne peut pas effacer le drapeau d'une adresse voisine. */
+static volatile uint8_t mn_ram_known_flag[MN_RAM_MAX];
+
 esp_err_t mn_write_register(mn_ram_addr_t addr, uint8_t value)
 {
     if (addr >= MN_RAM_MAX) return ESP_ERR_INVALID_ARG;
@@ -208,6 +215,11 @@ esp_err_t mn_write_register(mn_ram_addr_t addr, uint8_t value)
         return ESP_ERR_NO_MEM;   /* jamais un succès pour une écriture perdue */
     }
     mn_set_ram(addr, value);
+    /* La mémoire tient maintenant la valeur VOULUE, pas une lecture : si
+     * l'écriture échoue sur le bus (pas de réponse), un nouvel envoi de la
+     * même valeur doit repartir au lieu d'être sauté comme « inchangé »
+     * (relecture de la PR #22). La prochaine lecture réussie la confirme. */
+    mn_ram_known_flag[addr] = 0;
     ESP_LOGI(TAG, "queued write [0x%02x] = 0x%02x", addr, value);
     return ESP_OK;
 }
@@ -350,15 +362,10 @@ esp_err_t mn_set_chrono_setpoint(mn_ram_addr_t addr, int celsius)
     return mn_write_bounded(addr, celsius, m->chrono_min, m->chrono_max);
 }
 
-/* Adresses dont la mémoire vaut une vraie lecture du poêle (réponse à la
- * bonne somme), et pas le zéro du démarrage ni une valeur seulement écrite
- * (pas encore relue). */
-static uint8_t mn_ram_known_bits[MN_RAM_MAX / 8];
-
 bool mn_ram_known(mn_ram_addr_t addr)
 {
     if (addr >= MN_RAM_MAX) return false;
-    return (mn_ram_known_bits[addr / 8] >> (addr % 8)) & 1;
+    return mn_ram_known_flag[addr] != 0;
 }
 
 uint8_t mn_get_ram(mn_ram_addr_t addr)
@@ -851,11 +858,8 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
     }
     if (state_reg && cksum_ok) mn_state_read = true;
     if (!is_write && reg_addr == MN_RAM_ALLARM) mn_alarm_seen = true;
-    if (reg_addr < MN_RAM_MAX) {
-        const uint8_t bit = (uint8_t)(1u << (reg_addr % 8));
-        if (!is_write && cksum_ok) mn_ram_known_bits[reg_addr / 8] |= bit;
-        else                       mn_ram_known_bits[reg_addr / 8] &= (uint8_t)~bit;
-    }
+    if (reg_addr < MN_RAM_MAX)
+        mn_ram_known_flag[reg_addr] = (!is_write && cksum_ok) ? 1 : 0;
     mn_debug_push(MN_DIR_TX_REPLY, addr, is_write ? value_to_write : value);
 
     if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
