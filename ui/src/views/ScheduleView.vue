@@ -180,7 +180,7 @@ onUnmounted(stop);
 </script>
 
 <template>
-  <OpCard :title="t('Chrono programmateur hebdo')" :sub="t('Modifs sauvegardées écrivent dans EEPROM du poêle via {0}.', 'POST /api/chrono')">
+  <OpCard :title="t('Chrono programmateur hebdo')" :sub="t('Les programmes enregistrés sont écrits dans le poêle.')">
     <p v-if="!programs" class="hint">{{ t('Chargement...') }}</p>
     <div v-else class="layout">
       <section class="dial-box">

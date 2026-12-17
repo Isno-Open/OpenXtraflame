@@ -216,7 +216,7 @@ export const DICT = {
   'MIT License. Reverse engineering communautaire, non affilié à Extraflame ou La Nordica.': ['Licenza MIT. Reverse engineering della comunità, non affiliato a Extraflame o La Nordica.', 'MIT License. Community reverse engineering, not affiliated with Extraflame or La Nordica.'],
   'Modifier': ['Modifica', 'Edit'],
   'Modifier {0}': ['Modifica {0}', 'Edit {0}'],
-  'Modifs sauvegardées écrivent dans EEPROM du poêle via {0}.': ['Le modifiche salvate vengono scritte nella EEPROM della stufa tramite {0}.', 'Saved changes are written to the stove EEPROM via {0}.'],
+  'Les programmes enregistrés sont écrits dans le poêle.': ['I programmi salvati vengono scritti nella stufa.', 'Saved programs are written to the stove.'],
   'Modulation': ['Modulazione', 'Modulation'],
   'Module en reboot, page rechargée bientôt': ['Modulo in riavvio, la pagina si ricarica a breve', 'Module rebooting, page will reload shortly'],
   'Module externe : le type est choisi dans Poêle › Configuration › Modèle de poêle (sans choix : {0}). Black Label : détecté depuis la partition {1}.': ['Modulo esterno: il tipo si sceglie in Stufa › Configurazione › Modello di stufa (senza scelta: {0}). Black Label: rilevato dalla partizione {1}.', 'External module: the type is chosen in Stove › Settings › Stove model (no choice: {0}). Black Label: detected from the {1} partition.'],

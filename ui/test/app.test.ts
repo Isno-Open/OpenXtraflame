@@ -325,7 +325,9 @@ describe('programmations', () => {
     await dayChip('sam').trigger('click');                             // (le premier essai coche le dimanche du P1)
     expect(app.findAll('.dial .prog.on')).toHaveLength(0);
     expect(app.find('.chrono-dial .c-warn').exists()).toBe(true);           // P1 choisi, mais pas le samedi
+    expect(app.findAll('.dial .handle.idle')).toHaveLength(2);              // poignees grisees, toujours reglables
     await dayChip('lun').trigger('click');
+    expect(app.findAll('.dial .handle.idle')).toHaveLength(0);
     // Clavier : fleche = 10 minutes, la liste suit.
     await app.find('.dial .handle.start').trigger('keydown', { key: 'ArrowUp' });
     expect((app.find('#chrono-1-start-min').element as HTMLSelectElement).value).toBe('40');

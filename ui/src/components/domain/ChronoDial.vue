@@ -135,7 +135,7 @@ function key(field: 'start' | 'stop', m: number, ev: KeyboardEvent): void {
     </g>
 
     <!-- Poignees du programme choisi -->
-    <g v-for="h in handles" :key="h.field" class="handle" :class="[h.field, { dragging: dragging === h.field }]"
+    <g v-for="h in handles" :key="h.field" class="handle" :class="[h.field, { dragging: dragging === h.field, idle: !runs(current!) }]"
        role="slider" tabindex="0" :aria-label="`${t(h.field === 'start' ? 'Début' : 'Fin')} P${current?.id}`"
        aria-valuemin="0" aria-valuemax="1430" :aria-valuenow="h.m" :aria-valuetext="fmtMin(h.m)"
        @pointerdown.prevent="down(h.field, $event)" @keydown="key(h.field, h.m, $event)">
@@ -160,7 +160,7 @@ function key(field: 'start' | 'stop', m: number, ev: KeyboardEvent): void {
 .prog .hit{fill:none;stroke:transparent;stroke-width:32}
 .prog .arc{fill:none;stroke:var(--accent);stroke-width:14;stroke-linecap:round;opacity:.45;transition:opacity .15s}
 .prog.chosen .arc{opacity:1}
-.prog.chosen:not(.on) .arc{stroke:var(--muted);stroke-dasharray:2 7;opacity:.9}
+.prog.chosen:not(.on) .arc{stroke:var(--muted);stroke-dasharray:2 7;opacity:.55}
 .prog .tag{fill:var(--bg);font-size:8.5px;font-weight:800;text-anchor:middle;dominant-baseline:central;pointer-events:none}
 .prog.chosen:not(.on) .tag{fill:var(--text)}
 .disc{fill:var(--surface);stroke:var(--accent);stroke-width:2.5;stroke-opacity:.85}
@@ -179,5 +179,6 @@ function key(field: 'start' | 'stop', m: number, ev: KeyboardEvent): void {
 .handle .grab{fill:transparent}
 .handle .knob{fill:var(--accent);stroke:var(--text);stroke-width:2.5;transition:r .1s}
 .handle.stop .knob{fill:var(--surface);stroke:var(--accent);stroke-width:4}
+.handle.idle .knob{fill:var(--surface-2);stroke:var(--muted);stroke-width:2.5}
 .handle:focus-visible .knob,.handle.dragging .knob{r:14}
 </style>
