@@ -2,7 +2,7 @@
 // l'auto-diagnostic de la combustion. Repris tels quels de l'ancienne page (script.js), en valeurs nommees.
 import { SAFETY, SEVERITY, STOVE_STATE, TONE, type Safety, type Severity, type Tone } from './domain';
 import type { StoveStatus, TechParam } from './api/types';
-import { UNIT, alarmText, type Unit } from './model';
+import { UNIT, alarmHelp, alarmText, type Unit } from './model';
 import { t, type Message } from './i18n/index';
 
 /* Table Pr01-Pr30 factory Micronova I023 aria (carte Teodora Evo I_VENT). Sources : PDF Sercatec MANUAL-AIRE-LED +
@@ -101,7 +101,7 @@ export function diagnose(stove: StoveStatus, params: readonly TechParam[], prTab
   if (stove.alarm_code) {
     out.push({ severity: SEVERITY.critical, title: 'Alarme active',
       detail: ['Code alarme actuel: {0} ({1}).', `0x${stove.alarm_code.toString(16)}`, alarmText(stove.alarm_code, stove.model)],
-      advice: 'Voir historique + résoudre cause avant modifications.' });
+      advice: alarmHelp(stove.alarm_code, stove.model)?.fix ?? 'Voir historique + résoudre cause avant modifications.' });
   }
   return out;
 }

@@ -14,7 +14,7 @@ import OpStatline from '#isno-ui/components/OpStatline.vue';
 import OpSelect, { type SelectOption } from '#isno-ui/components/OpSelect.vue';
 import MetricTile from '../components/domain/MetricTile.vue';
 import MetricGrid from '../components/domain/MetricGrid.vue';
-import { alarmText } from '../model';
+import { alarmHelp, alarmText } from '../model';
 
 const REFRESH_AFTER_SETTING_MS = 500;   // le module relit le poele avant de repondre au statut suivant
 const stove = computed(() => state.status?.stove ?? null);
@@ -82,6 +82,8 @@ const alarmName = computed(() => {
   if (!online.value || !s?.alarm_code || (s.state !== STOVE_STATE.alarm && s.state !== STOVE_STATE.memoryAlarm)) return '';
   return alarmText(s.alarm_code, s.model);
 });
+/* Cause et solution du manuel pour l'alarme en cours, s'il en donne. */
+const help = computed(() => (alarmName.value && stove.value ? alarmHelp(stove.value.alarm_code, stove.value.model) : null));
 const stateText = computed(() => (stove.value ? firmwareText(stove.value.state_label) || t('état {0}', stove.value.state) : '-'));
 </script>
 
@@ -96,6 +98,9 @@ const stateText = computed(() => (stove.value ? firmwareText(stove.value.state_l
     </template>
     <div class="dash">
       <OpStatline :tone="online ? TONE.ok : TONE.danger"><b>{{ online ? t('En ligne') : t('Hors ligne') }}</b> · {{ stateText }}</OpStatline>
+      <OpStatline v-if="help" :tone="TONE.warning">
+        <span class="help"><b>{{ alarmName }}</b> · {{ t('Cause :') }} {{ t(help.cause) }}<br><b>{{ t('Que faire :') }}</b> {{ t(help.fix) }}</span>
+      </OpStatline>
       <OpStatline v-if="alarmOnDisplay" :tone="TONE.warning">{{ t('Alarme : à acquitter sur l\'écran du poêle, après avoir contrôlé le brasier.') }}</OpStatline>
       <p class="hint">{{ t('Chaque bouton n\'est actif que dans les états où le poêle l\'accepte (comme le module d\'origine).') }}</p>
       <MetricGrid>

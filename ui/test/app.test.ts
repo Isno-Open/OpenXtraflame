@@ -83,6 +83,7 @@ describe('tableau de bord, selon le poele', () => {
     box.stove = { state: STOVE_STATE.alarm, alarm_code: 144 };
     await settle(5000);
     expect(app.text()).toContain('Porte ouverte (réservoir, foyer ou tiroir à cendres)');
+    expect(app.text()).toContain('Bien fermer le réservoir, la porte et le tiroir à cendres');   // la solution du manuel
     box.stove = { state: 1, alarm_code: 4 };
     await settle(5000);
     expect(app.text()).not.toContain('code 4');
@@ -227,6 +228,7 @@ describe('poele', () => {
     box.stove = { alarm_code: 144 };
     await settle(5000);
     expect(app.text()).toContain('Code alarme actuel: 0x90 (Porte ouverte (réservoir, foyer ou tiroir à cendres)).');
+    expect(app.text()).toContain('vérifier l\'entrée d\'air.');   // le conseil vient du manuel
     box.stove = {};
     await settle(5000);
   });
