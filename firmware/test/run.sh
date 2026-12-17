@@ -40,6 +40,12 @@ need "return ESP_ERR_NO_MEM;   /* jamais un succès pour une écriture perdue */
 need "mn_ram_known_flag[addr] = 0;" "une valeur seulement mise en file passe pour lue"
 need "superseded = mn_write_pending[reg_addr] != 0;" "une lecture croisant une écriture en file n'est plus écartée"
 need "mn_ram_known_flag[reg_addr] = (!is_write && cksum_ok && !superseded) ? 1 : 0;" "une lecture périmée rend la valeur connue"
+# La confirmation se décide sous le verrou de la file, avec un dernier contrôle des écritures en file.
+grep -B2 -A3 -F "if (!is_write && mn_write_pending[reg_addr] != 0) { superseded = true; state_reg = false; }" "$mc" \
+    | grep -q "taskENTER_CRITICAL(&write_q_lock);" \
+    && grep -A3 -F "if (!is_write && mn_write_pending[reg_addr] != 0) { superseded = true; state_reg = false; }" "$mc" \
+    | grep -q "taskEXIT_CRITICAL(&write_q_lock);" \
+    || { echo "ÉCHEC : la confirmation d'une lecture n'est plus décidée sous le verrou de la file"; fail=1; }
 grep -A1 "mn_snapshot.online = false;" "$mc" | grep -q "mn_state_read = false;" \
     || { echo "ÉCHEC : le poêle muet ne rend pas l'état inconnu"; fail=1; }
 

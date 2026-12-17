@@ -873,17 +873,28 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
         superseded = mn_write_pending[reg_addr] != 0;
         taskEXIT_CRITICAL(&write_q_lock);
     }
-    const bool state_reg = !is_write && !superseded && reg_addr == MN_RAM_STOVE_STATE;
+    bool state_reg = !is_write && !superseded && reg_addr == MN_RAM_STOVE_STATE;
     const bool cksum_ok = cksum == expected_cksum;
     if (superseded) {
         ESP_LOGI(TAG, "read reg=0x%03X superseded by a queued write, ignored", reg_addr);
     } else if (reg_addr < MN_RAM_MAX && !(state_reg && !cksum_ok)) {
         mn_set_ram((mn_ram_addr_t)reg_addr, is_write ? value_to_write : value);
     }
-    if (state_reg && cksum_ok) mn_state_read = true;
     if (!is_write && reg_addr == MN_RAM_ALLARM) mn_alarm_seen = true;
-    if (reg_addr < MN_RAM_MAX)
+    /* La confirmation se décide sous le verrou de la file, APRÈS la mise en
+     * mémoire : une écriture mise en file entre le premier contrôle et ici
+     * laisserait sinon l'ancienne valeur marquée lue, et un enregistrement
+     * qui la remet serait sauté (relecture PR #27). Seule cette tâche vide la
+     * file : une écriture entrée pendant la lecture y est encore. La mémoire
+     * peut alors tenir l'ancienne valeur, non confirmée ; l'écriture en file
+     * la remplace en partant, et sa relecture la confirme. */
+    if (reg_addr < MN_RAM_MAX) {
+        taskENTER_CRITICAL(&write_q_lock);
+        if (!is_write && mn_write_pending[reg_addr] != 0) { superseded = true; state_reg = false; }
+        if (state_reg && cksum_ok) mn_state_read = true;
         mn_ram_known_flag[reg_addr] = (!is_write && cksum_ok && !superseded) ? 1 : 0;
+        taskEXIT_CRITICAL(&write_q_lock);
+    }
     mn_debug_push(MN_DIR_TX_REPLY, addr, is_write ? value_to_write : value);
 
     if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
