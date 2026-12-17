@@ -86,7 +86,7 @@ function key(field: 'start' | 'stop', m: number, ev: KeyboardEvent): void {
 </script>
 
 <template>
-  <div class="chrono-dial">
+  <div class="chrono-dial" :style="current ? { '--p': `var(--prog-${current.id})` } : undefined">
   <svg ref="svg" class="dial" :viewBox="`0 0 ${V} ${V}`" role="group" :aria-label="t('Cadran 24 h des programmes')"
        @pointermove="drag" @pointerup="up" @pointercancel="up">
     <defs>
@@ -105,7 +105,7 @@ function key(field: 'start' | 'stop', m: number, ev: KeyboardEvent): void {
           :x="pos(h * 60, R + 38).x" :y="pos(h * 60, R + 38).y">{{ String(h).padStart(2, '0') }}</text>
 
     <!-- Programmes du jour -->
-    <g v-for="a in arcs" :key="a.id" class="prog" :class="{ on: a.on, chosen: a.chosen }" @click="emit('select', a.id)">
+    <g v-for="a in arcs" :key="a.id" class="prog" :class="{ on: a.on, chosen: a.chosen }" :style="{ '--p': `var(--prog-${a.id})` }" @click="emit('select', a.id)">
       <path class="hit" :d="a.d" />
       <path class="arc" :d="a.d" :filter="a.chosen && a.on ? 'url(#chrono-glow)' : undefined" />
       <text class="tag" :x="a.label.x" :y="a.label.y">P{{ a.id }}</text>
@@ -158,27 +158,27 @@ function key(field: 'start' | 'stop', m: number, ev: KeyboardEvent): void {
 .hour-label.major{fill:var(--text);font-weight:650;font-size:12.5px}
 .prog{cursor:pointer}
 .prog .hit{fill:none;stroke:transparent;stroke-width:32}
-.prog .arc{fill:none;stroke:var(--accent);stroke-width:14;stroke-linecap:round;opacity:.45;transition:opacity .15s}
+.prog .arc{fill:none;stroke:var(--p,var(--accent));stroke-width:14;stroke-linecap:round;opacity:.45;transition:opacity .15s}
 .prog.chosen .arc{opacity:1}
 .prog.chosen:not(.on) .arc{stroke:var(--muted);stroke-dasharray:2 7;opacity:.55}
 .prog .tag{fill:var(--bg);font-size:8.5px;font-weight:800;text-anchor:middle;dominant-baseline:central;pointer-events:none}
 .prog.chosen:not(.on) .tag{fill:var(--text)}
-.disc{fill:var(--surface);stroke:var(--accent);stroke-width:2.5;stroke-opacity:.85}
+.disc{fill:var(--surface);stroke:var(--p,var(--accent));stroke-width:2.5;stroke-opacity:.85}
 .center text{text-anchor:middle;dominant-baseline:central}
 .c-head{fill:var(--text);font-weight:650;font-size:13px}
-.flame{fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linejoin:round}
+.flame{fill:none;stroke:var(--p,var(--accent));stroke-width:1.8;stroke-linejoin:round}
 .c-big{fill:var(--text);font-weight:700;font-size:36px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
-.c-unit{fill:var(--accent);font-size:14px;font-weight:600}
-.pill{fill:var(--accent-weak);stroke:var(--accent-line)}
-.pill-text{fill:var(--accent);font-size:11px;font-weight:650}
+.c-unit{fill:var(--p,var(--accent));font-size:14px;font-weight:600}
+.pill{fill:color-mix(in srgb,var(--p,var(--accent)) 16%,transparent);stroke:color-mix(in srgb,var(--p,var(--accent)) 42%,transparent)}
+.pill-text{fill:var(--p,var(--accent));font-size:11px;font-weight:650}
 .c-sub{fill:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
 .c-sub.small{font-size:11px}
 .c-warn{margin:0;color:var(--warn);font-size:.85rem;font-weight:600}
 .handle{cursor:grab;outline:none}
 .handle.dragging{cursor:grabbing}
 .handle .grab{fill:transparent}
-.handle .knob{fill:var(--accent);stroke:var(--text);stroke-width:2.5;transition:r .1s}
-.handle.stop .knob{fill:var(--surface);stroke:var(--accent);stroke-width:4}
+.handle .knob{fill:var(--p,var(--accent));stroke:var(--text);stroke-width:2.5;transition:r .1s}
+.handle.stop .knob{fill:var(--surface);stroke:var(--p,var(--accent));stroke-width:4}
 .handle.idle .knob{fill:var(--surface-2);stroke:var(--muted);stroke-width:2.5}
 .handle:focus-visible .knob,.handle.dragging .knob{r:14}
 </style>

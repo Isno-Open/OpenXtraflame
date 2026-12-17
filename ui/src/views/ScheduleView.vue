@@ -192,7 +192,7 @@ onUnmounted(stop);
       </section>
 
       <section class="list">
-        <article v-for="p in programs" :key="p.id" class="program" :class="{ chosen: selected === p.id, off: !p.enabled }">
+        <article v-for="p in programs" :key="p.id" class="program" :class="{ chosen: selected === p.id, off: !p.enabled }" :style="{ '--p': `var(--prog-${p.id})` }">
           <header class="head">
             <button type="button" class="name" :aria-pressed="selected === p.id" :aria-expanded="selected === p.id"
                     :title="t('Régler sur le cadran')" @click="selected = p.id">P{{ p.id }}</button>
@@ -270,7 +270,9 @@ onUnmounted(stop);
 </template>
 
 <style scoped>
-.layout{display:grid;gap:var(--gap)}
+.layout{display:grid;gap:var(--gap);--prog-1:#3d8bff;--prog-2:#2ec4b6;--prog-3:#f472b6;--prog-4:#fb923c}
+/* Une couleur par programme, la meme sur le cadran et sur la fiche. */
+:root[data-theme="light"] .layout{--prog-1:#1d6fe0;--prog-2:#0e9488;--prog-3:#db2777;--prog-4:#ea580c}
 .layout>*,.program,.head{min-width:0}   /* un resume sur une ligne n'elargit pas la page */
 .days-bar .op-chip,.days .op-chip{flex:1 1 0;min-width:0;padding:6px 0;justify-content:center;font-size:.82rem}
 .days-bar,.days{flex-wrap:nowrap !important;gap:4px !important;max-width:420px;width:100%;margin:0 auto}
@@ -282,10 +284,10 @@ onUnmounted(stop);
 .days-bar{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
 .list{display:grid;gap:10px;align-content:start}
 .program{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2);transition:border-color .15s,box-shadow .15s}
-.program.chosen{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent-line),0 0 24px var(--accent-weak)}
+.program.chosen{border-color:var(--p);box-shadow:0 0 0 1px color-mix(in srgb,var(--p) 42%,transparent),0 0 24px color-mix(in srgb,var(--p) 16%,transparent)}
 .head{display:flex;align-items:center;gap:10px;padding:12px 14px;flex-wrap:wrap}
-.name{font-size:.95rem;font-weight:700;padding:4px 10px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer}
-.program.chosen .name{background:var(--accent-weak);border-color:var(--accent);color:var(--accent)}
+.name{font-size:.95rem;font-weight:700;padding:4px 10px;border-radius:8px;border:1px solid color-mix(in srgb,var(--p) 50%,transparent);background:var(--surface);color:var(--p);cursor:pointer}
+.program.chosen .name{background:color-mix(in srgb,var(--p) 16%,transparent);border-color:var(--p);color:var(--p)}
 .peek{flex:1 1 220px;display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0;background:none;border:0;color:var(--muted);font:inherit;font-size:.88rem;cursor:pointer;text-align:right;padding:0}
 .summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
 .program.off .summary{opacity:.75}
