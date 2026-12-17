@@ -440,7 +440,7 @@ export const FIRMWARE_TEXTS: Readonly<Record<string, Translation>> = {
   'Nettoyage final': ['Pulizia finale', 'Final cleaning'],
   'Standby': ['Standby', 'Standby'],
   'Alarme': ['Allarme', 'Alarm'],
-  'Alarme d\'allumage': ['Allarme di accensione', 'Ignition alarm'],
+  'Alarme, en attente de reset': ['Allarme, in attesa di reset', 'Alarm, waiting for reset'],
   'Inconnu': ['Sconosciuto', 'Unknown'],
   'lun': ['lun', 'Mon'],
   'mar': ['mar', 'Tue'],
