@@ -80,7 +80,7 @@ async function command(cmd: StoveCommand): Promise<void> {
 const alarmName = computed(() => {
   const s = stove.value;
   if (!online.value || !s?.alarm_code || (s.state !== STOVE_STATE.alarm && s.state !== STOVE_STATE.memoryAlarm)) return '';
-  return `${alarmText(s.alarm_code, s.model)} (${s.alarm_code})`;
+  return alarmText(s.alarm_code, s.model);
 });
 const stateText = computed(() => (stove.value ? firmwareText(stove.value.state_label) || t('état {0}', stove.value.state) : '-'));
 </script>
