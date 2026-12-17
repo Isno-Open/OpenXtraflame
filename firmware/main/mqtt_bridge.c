@@ -118,7 +118,7 @@ static void handle_command(const char *topic, size_t tlen,
         return;
     }
     /* Chrono commands */
-    /* /cmd/chrono_progN_field with N=1..4 and field=enable|start|stop|temp */
+    /* /cmd/chrono_progN_field with N=1..4 and field=enable|start|stop|temp|power */
     const char *cp = strstr(topic, "/cmd/chrono_prog");
     if (cp) {
         cp += strlen("/cmd/chrono_prog");
@@ -145,6 +145,12 @@ static void handle_command(const char *topic, size_t tlen,
             }
         } else if (strstr(cp, "_temp")) {
             mn_set_chrono_setpoint(base_addr[idx] + 9, atoi(buf));
+        } else if (strstr(cp, "_power")) {
+            /* Puissance du programme : adresse propre au type. */
+            const uint16_t pw_addr = mn_stove_map()->chrono_power[idx];
+            int v = atoi(buf);
+            if (pw_addr != SM_NA && v >= MN_POWER_MIN && v <= MN_POWER_MAX)
+                mn_write_register(pw_addr, (uint8_t)v);
         }
         return;
     }
@@ -788,9 +794,34 @@ esp_err_t mqtt_bridge_publish_discovery(void)
         cJSON_AddStringToObject(p, "value_template", tpl);
         publish_disco("sensor", obj, p);
     }
-    /* Enable switch + temp number + start/stop text per program */
+    /* Enable switch + temp number + power number + start/stop text per program */
     for (int i = 0; i < 4; i++) {
         int n = i + 1;
+        /* Power number (1-5), only when the type has a power per program */
+        if (mn_stove_map()->chrono_power[i] != SM_NA) {
+            cJSON *p = cJSON_CreateObject();
+            char name[32], obj[32], tpl[128], cmd_t[160];
+            snprintf(name, sizeof(name), "Chrono P%d puissance", n);
+            snprintf(obj,  sizeof(obj),  "chrono_prog%d_power", n);
+            snprintf(tpl, sizeof(tpl), "{{ value_json.programs[%d].power }}", i);
+            cJSON_AddStringToObject(p, "name", name);
+            cJSON_AddStringToObject(p, "state_topic", chrono_topic);
+            cJSON_AddStringToObject(p, "value_template", tpl);
+            cJSON_AddNumberToObject(p, "min", MN_POWER_MIN);
+            cJSON_AddNumberToObject(p, "max", MN_POWER_MAX);
+            cJSON_AddNumberToObject(p, "step", 1);
+            cJSON_AddStringToObject(p, "mode", "box");
+            snprintf(cmd_t, sizeof(cmd_t), "%s/cmd/chrono_prog%d_power", sub_topic_prefix, n);
+            cJSON_AddStringToObject(p, "command_topic", cmd_t);
+            cJSON_AddStringToObject(p, "entity_category", "config");
+            publish_disco("number", obj, p);
+        } else {
+            /* Type sans puissance par programme : retirer l'entité qu'un type
+             * précédent a pu laisser (message retenu vide), comme t_water. */
+            char t[192];
+            snprintf(t, sizeof(t), "homeassistant/number/%s/chrono_prog%d_power/config", device_id, n);
+            esp_mqtt_client_publish(client, t, "", 0, 1, 1);  /* retained empty = delete */
+        }
         /* Enable switch */
         {
             cJSON *p = cJSON_CreateObject();

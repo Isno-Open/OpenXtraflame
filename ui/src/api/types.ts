@@ -143,10 +143,13 @@ export interface MqttDiscovery { host: string; port?: number; message?: string }
 
 /* GET /api/chrono, POST /api/chrono */
 export interface ChronoDay { name: string; enabled: boolean }
-export interface ChronoProgram { id: number; enabled: boolean; start: string; stop: string; start_raw: number; stop_raw: number; temp_c: number; days: ChronoDay[] }
+/* power : puissance du programme (1 a 5), absente quand le type n'en a pas (chrono_power de la table). */
+export interface ChronoProgram { id: number; enabled: boolean; start: string; stop: string; start_raw: number; stop_raw: number; temp_c: number; power?: number; days: ChronoDay[] }
 export interface Chrono { programs: ChronoProgram[] }
-export interface ChronoProgramUpdate { id: number; enabled: boolean; start: string; stop: string; temp_c: number; days: boolean[] }
-export interface ChronoReply { ok: boolean; writes: number }
+export interface ChronoProgramUpdate { id: number; enabled: boolean; start: string; stop: string; temp_c: number; power?: number; days: boolean[] }
+/* failed : ecritures refusees (file pleine, valeur hors bornes), ok vaut alors faux. Seules les valeurs qui changent
+   partent au poele : writes peut valoir 0 quand rien n'a change. */
+export interface ChronoReply { ok: boolean; writes: number; failed?: number }
 
 /* GET /api/params/tech, POST /api/params/tech/write */
 export interface TechParam { eep_addr: number; value: number }

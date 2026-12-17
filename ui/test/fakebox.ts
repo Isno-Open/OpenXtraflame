@@ -4,7 +4,7 @@
 import { FRAME_DIR, GUARDIAN_ACTION, OTA_STATE, type OtaState } from '../src/domain';
 import { OTA_RELEASES_URL } from '../src/ota';
 import type {
-  AccessPoint, AlarmEvent, BusDump, Chrono, Config, EepromSnapshot, MqttDiscovery, MqttTestReply, OkReply, OtaStatus,
+  AccessPoint, AlarmEvent, BusDump, Chrono, ChronoReply, Config, EepromSnapshot, MqttDiscovery, MqttTestReply, OkReply, OtaStatus,
   Release, Status, StoveModel, TechParams, TechWriteReply,
 } from '../src/api/types';
 
@@ -61,7 +61,7 @@ export const config = (): Config => ({
 
 const chrono = (): Chrono => ({
   programs: [1, 2, 3, 4].map(id => ({
-    id, enabled: id === 1, start: '06:30', stop: '08:00', start_raw: 39, stop_raw: 48, temp_c: 21,
+    id, enabled: id === 1, start: '06:30', stop: '08:00', start_raw: 39, stop_raw: 48, temp_c: 21, power: 3,
     days: ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'].map((name, i) => ({ name, enabled: i < 5 })),
   })),
 } satisfies Chrono);
@@ -91,6 +91,7 @@ export interface FakeBox {
   prTable: boolean;              // /api/params/tech : la table Pr vaut pour le type
   prWrite: boolean;              // /api/params/tech : le firmware accepte l'ecriture (faux, comme le firmware actuel)
   alarms: AlarmEvent[] | null;   // l'historique que l'essai impose a /api/history/alarms
+  chronoFailed: number;          // POST /api/chrono : ecritures refusees par le module (file pleine)
   hit: (method: string, path: string) => Call[];
   fetch: typeof fetch;
 }
@@ -98,7 +99,7 @@ export interface FakeBox {
 export function fakeBox(): FakeBox {
   const box: FakeBox = {
     calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false, pullRefused: false, stovePower: null,
-    stove: {}, prTable: true, prWrite: false, alarms: null,
+    stove: {}, prTable: true, prWrite: false, alarms: null, chronoFailed: 0,
     routes: [],
     hit: (method, path) => box.calls.filter(c => c.method === method && c.path === path),
     fetch: async (input, init) => {
@@ -135,7 +136,7 @@ export function fakeBox(): FakeBox {
     { method: 'POST', path: '/mqtt/test', reply: () => ({ ok: false, message: 'Broker : refuse (CONNACK=5)' }) satisfies MqttTestReply },
     { method: 'GET', path: '/mqtt/discover', reply: () => ({ host: '192.168.1.20', port: 1884 }) satisfies MqttDiscovery },
     { method: 'GET', path: '/api/chrono', reply: chrono },
-    { method: 'POST', path: '/api/chrono', reply: () => ({ ok: true, writes: 3 }) },
+    { method: 'POST', path: '/api/chrono', reply: () => ({ ok: box.chronoFailed === 0, writes: 3, failed: box.chronoFailed }) satisfies ChronoReply },
     { method: 'GET', path: '/api/params/tech', reply: () => techParams(box.prTable, box.prWrite) },
     { method: 'POST', path: '/api/params/tech/write', reply: c => ({ ok: true, addr: field(c.body, 'addr'), value: field(c.body, 'value') }) satisfies TechWriteReply },
     { method: 'GET', path: '/api/eeprom/snapshot', reply: () => ({ count: 256, ts: 1, eeprom: new Array<number>(256).fill(0) }) satisfies EepromSnapshot },

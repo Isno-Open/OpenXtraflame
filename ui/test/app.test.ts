@@ -275,8 +275,28 @@ describe('programmations', () => {
     await sunday[0]!.trigger('click');
     await click('Enregistrer chrono');
     const body = posted('/api/chrono').at(-1)?.body;
-    expect(body).toMatchObject({ programs: [{ id: 1, enabled: true, start: '06:30', stop: '08:00', temp_c: 21, days: [true, true, true, true, true, false, true] }, { id: 2 }, { id: 3 }, { id: 4 }] });
+    expect(body).toMatchObject({ programs: [{ id: 1, enabled: true, start: '06:30', stop: '08:00', temp_c: 21, power: 3, days: [true, true, true, true, true, false, true] }, { id: 2 }, { id: 3 }, { id: 4 }] });
     expect(app.text()).toContain('3 écritures');
+  });
+  it('la puissance d\'un programme se choisit dans les bornes du statut et part avec le programme', async () => {
+    await go('chrono');
+    const power = app.find('#chrono-2-power');
+    expect(power.findAll('option').map(o => o.text())).toEqual(['1', '2', '3', '4', '5']);
+    await power.setValue('5');
+    await click('Enregistrer chrono');
+    const body = posted('/api/chrono').at(-1)?.body;
+    expect(body).toMatchObject({ programs: [{ id: 1, power: 3 }, { id: 2, power: 5 }, { id: 3 }, { id: 4 }] });
+  });
+  it('des ecritures refusees par le module sont dites, et les modifs restent dans la page', async () => {
+    box.chronoFailed = 4;
+    await go('chrono');
+    const power = app.find('#chrono-3-power');
+    await power.setValue('1');
+    await click('Enregistrer chrono');
+    expect(app.text()).toContain('4 écritures non envoyées au poêle : enregistre à nouveau');
+    await settle(15000);
+    expect((app.find('#chrono-3-power').element as HTMLSelectElement).value).toBe('1');
+    box.chronoFailed = 0;
   });
   it('une modification non enregistree survit a un changement d\'onglet', async () => {
     await go('chrono');

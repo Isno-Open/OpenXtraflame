@@ -200,6 +200,21 @@ esp_err_t mn_set_ram(mn_ram_addr_t addr, uint8_t value)
 /* Forward decl - defined below in the master-task block. */
 static bool mn_enqueue_write(uint16_t addr, uint8_t value);
 
+/* Adresses dont la mémoire vaut une vraie lecture du poêle (réponse à la
+ * bonne somme), et pas le zéro du démarrage ni une valeur seulement écrite
+ * (pas encore relue). Un octet par adresse, pas un bit : la tâche du bus et
+ * celles qui mettent une écriture en file y touchent sans verrou, et une
+ * écriture d'octet ne peut pas effacer le drapeau d'une adresse voisine. */
+static volatile uint8_t mn_ram_known_flag[MN_RAM_MAX];
+
+/* Écritures encore en file, par adresse (compté sous write_q_lock : +1 à
+ * l'entrée, -1 quand la tâche du bus la prend). Tant qu'il en reste une, une
+ * lecture de cette adresse déjà partie sur le bus rapporte l'ANCIENNE valeur :
+ * elle ne doit ni remplacer la valeur voulue dans la mémoire, ni la déclarer
+ * lue. Sinon un second enregistrement qui remet l'ancienne valeur serait sauté
+ * comme « inchangé » et l'écriture en file l'emporterait (relecture PR #22). */
+static uint8_t mn_write_pending[MN_RAM_MAX];
+
 esp_err_t mn_write_register(mn_ram_addr_t addr, uint8_t value)
 {
     if (addr >= MN_RAM_MAX) return ESP_ERR_INVALID_ARG;
@@ -208,6 +223,11 @@ esp_err_t mn_write_register(mn_ram_addr_t addr, uint8_t value)
         return ESP_ERR_NO_MEM;   /* jamais un succès pour une écriture perdue */
     }
     mn_set_ram(addr, value);
+    /* La mémoire tient maintenant la valeur VOULUE, pas une lecture : si
+     * l'écriture échoue sur le bus (pas de réponse), un nouvel envoi de la
+     * même valeur doit repartir au lieu d'être sauté comme « inchangé »
+     * (relecture de la PR #22). La prochaine lecture réussie la confirme. */
+    mn_ram_known_flag[addr] = 0;
     ESP_LOGI(TAG, "queued write [0x%02x] = 0x%02x", addr, value);
     return ESP_OK;
 }
@@ -350,15 +370,10 @@ esp_err_t mn_set_chrono_setpoint(mn_ram_addr_t addr, int celsius)
     return mn_write_bounded(addr, celsius, m->chrono_min, m->chrono_max);
 }
 
-/* Adresses dont la mémoire vaut une vraie lecture du poêle (réponse à la
- * bonne somme), et pas le zéro du démarrage ni une valeur seulement écrite
- * (pas encore relue). */
-static uint8_t mn_ram_known_bits[MN_RAM_MAX / 8];
-
 bool mn_ram_known(mn_ram_addr_t addr)
 {
     if (addr >= MN_RAM_MAX) return false;
-    return (mn_ram_known_bits[addr / 8] >> (addr % 8)) & 1;
+    return mn_ram_known_flag[addr] != 0;
 }
 
 uint8_t mn_get_ram(mn_ram_addr_t addr)
@@ -650,7 +665,12 @@ static int poll_interval_ms = 150;   /* delay between two polls */
 
 /* Pending write queue - mn_set_ram() enqueues, master task drains. */
 typedef struct { uint16_t addr; uint8_t value; } mn_write_cmd_t;
-#define WRITE_Q_SIZE 8
+/* 64 : un enregistrement du chrono depuis la page peut demander jusqu'à
+ * 48 écritures (4 programmes × activation, début, fin, consigne, puissance,
+ * 7 jours). Avec 8 places, la suite était jetée et le chrono n'arrivait
+ * qu'en partie au poêle. Les écritures ne partent que sur action de
+ * l'utilisateur. */
+#define WRITE_Q_SIZE 64
 static mn_write_cmd_t write_q[WRITE_Q_SIZE];
 static int write_q_head = 0;
 static int write_q_tail = 0;
@@ -670,6 +690,7 @@ static bool mn_enqueue_write(uint16_t addr, uint8_t value)
         write_q[write_q_head].addr  = addr;
         write_q[write_q_head].value = value;
         write_q_head = next;
+        if (addr < MN_RAM_MAX) mn_write_pending[addr]++;   /* < WRITE_Q_SIZE */
         queued = true;
     }
     taskEXIT_CRITICAL(&write_q_lock);
@@ -683,6 +704,9 @@ static bool mn_dequeue_write(mn_write_cmd_t *out)
     if (write_q_head != write_q_tail) {
         *out = write_q[write_q_tail];
         write_q_tail = (write_q_tail + 1) % WRITE_Q_SIZE;
+        /* Seule la tâche du bus vide la file et c'est elle qui envoie cette
+         * écriture tout de suite : aucune lecture ne peut plus la croiser. */
+        if (out->addr < MN_RAM_MAX && mn_write_pending[out->addr]) mn_write_pending[out->addr]--;
         got = true;
     }
     taskEXIT_CRITICAL(&write_q_lock);
@@ -839,18 +863,26 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
      * la somme fausse n'y entre pas, ni dans la mémoire ni comme état connu.
      * Une seule réponse bruitée donnant 0 au lieu de 8 aurait levé la garde
      * d'alarme (relecture du 2026-12-13). Les autres registres gardent la valeur. */
-    const bool state_reg = !is_write && reg_addr == MN_RAM_STOVE_STATE;
+    /* Lecture partie avant qu'une écriture de la même adresse entre en file :
+     * sa valeur est périmée, la mémoire garde la valeur voulue, non confirmée
+     * (ni comme registre lu, ni comme état lu pour 0x21). */
+    bool superseded = false;
+    if (!is_write && reg_addr < MN_RAM_MAX) {
+        taskENTER_CRITICAL(&write_q_lock);
+        superseded = mn_write_pending[reg_addr] != 0;
+        taskEXIT_CRITICAL(&write_q_lock);
+    }
+    const bool state_reg = !is_write && !superseded && reg_addr == MN_RAM_STOVE_STATE;
     const bool cksum_ok = cksum == expected_cksum;
-    if (reg_addr < MN_RAM_MAX && !(state_reg && !cksum_ok)) {
+    if (superseded) {
+        ESP_LOGI(TAG, "read reg=0x%03X superseded by a queued write, ignored", reg_addr);
+    } else if (reg_addr < MN_RAM_MAX && !(state_reg && !cksum_ok)) {
         mn_set_ram((mn_ram_addr_t)reg_addr, is_write ? value_to_write : value);
     }
     if (state_reg && cksum_ok) mn_state_read = true;
     if (!is_write && reg_addr == MN_RAM_ALLARM) mn_alarm_seen = true;
-    if (reg_addr < MN_RAM_MAX) {
-        const uint8_t bit = (uint8_t)(1u << (reg_addr % 8));
-        if (!is_write && cksum_ok) mn_ram_known_bits[reg_addr / 8] |= bit;
-        else                       mn_ram_known_bits[reg_addr / 8] &= (uint8_t)~bit;
-    }
+    if (reg_addr < MN_RAM_MAX)
+        mn_ram_known_flag[reg_addr] = (!is_write && cksum_ok && !superseded) ? 1 : 0;
     mn_debug_push(MN_DIR_TX_REPLY, addr, is_write ? value_to_write : value);
 
     if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
@@ -920,6 +952,17 @@ static void mn_slave_task(void *arg)
         while (mn_dequeue_write(&w)) {
             mn_do_transaction(0x80 | w.addr, w.addr, w.value);
             vTaskDelay(pdMS_TO_TICKS(50));
+            /* Relecture de l'EEPROM écrite : la seule confirmation que le poêle
+             * a pris la valeur (la « réponse » d'une écriture est l'écho de nos
+             * octets). Sans elle, la valeur restait non confirmée jusqu'au
+             * passage de la liste froide (~30 s) et un nouvel enregistrement
+             * dans l'intervalle la renvoyait. Une lecture par écriture, et les
+             * écritures ne partent que sur action de l'utilisateur. Pas pour la
+             * RAM : 0x21 et 0xE8 sont des commandes (stove_command.c). */
+            if (w.addr >= 0x100) {
+                mn_do_transaction(0x00, w.addr, 0);
+                vTaskDelay(pdMS_TO_TICKS(50));
+            }
         }
 
         /* Modèle changé dans la config : listes reconstruites pour son type,

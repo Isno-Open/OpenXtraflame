@@ -747,7 +747,21 @@ static esp_err_t handle_chrono(httpd_req_t *req)
     };
     /* Activation des programmes : adresse propre au type de poêle choisi. */
     const uint16_t *prog_en_addr = mn_stove_map()->chrono_en;
-    int writes = 0;
+    const uint16_t *prog_pw_addr = mn_stove_map()->chrono_power;
+    /* Seules les valeurs qui changent partent au poêle : une écriture est
+     * sautée quand la mémoire du bus a déjà LU cette valeur sur le poêle
+     * (mn_ram_known ; juste après le démarrage, rien n'est sauté). Moins
+     * d'écritures EEPROM, et la file d'écriture ne déborde pas. Une écriture
+     * refusée (file pleine, valeur hors bornes) est comptée et rend ok:false,
+     * la page le dit. */
+    int writes = 0, failed = 0;
+#define CHRONO_CHANGED(addr, val) \
+        (!mn_ram_known((mn_ram_addr_t)(addr)) || mn_get_ram((mn_ram_addr_t)(addr)) != (uint8_t)(val))
+#define CHRONO_WRITE(addr, val) do { \
+        uint16_t a_ = (addr); uint8_t v_ = (uint8_t)(val); \
+        if (CHRONO_CHANGED(a_, v_)) { \
+            if (mn_write_register((mn_ram_addr_t)a_, v_) == ESP_OK) writes++; else failed++; \
+        } } while (0)
     cJSON *progs = cJSON_GetObjectItem(root, "programs");
     if (cJSON_IsArray(progs)) {
         cJSON *pr;
@@ -759,29 +773,38 @@ static esp_err_t handle_chrono(httpd_req_t *req)
             uint16_t base = prog_start_addr[idx];
             cJSON *en = cJSON_GetObjectItem(pr, "enabled");
             if (cJSON_IsBool(en) && prog_en_addr[idx] != SM_NA) {
-                mn_write_register(prog_en_addr[idx], cJSON_IsTrue(en) ? 1 : 0);
-                writes++;
+                CHRONO_WRITE(prog_en_addr[idx], cJSON_IsTrue(en) ? 1 : 0);
             }
             /* HH:MM → raw × 10min : (H*60 + M) / 10 */
             cJSON *st = cJSON_GetObjectItem(pr, "start");
             if (cJSON_IsString(st)) {
                 int h = 0, m2 = 0;
                 if (sscanf(st->valuestring, "%d:%d", &h, &m2) == 2) {
-                    mn_write_register(base + 0, (uint8_t)((h * 60 + m2) / 10));
-                    writes++;
+                    CHRONO_WRITE(base + 0, (h * 60 + m2) / 10);
                 }
             }
             cJSON *sp = cJSON_GetObjectItem(pr, "stop");
             if (cJSON_IsString(sp)) {
                 int h = 0, m2 = 0;
                 if (sscanf(sp->valuestring, "%d:%d", &h, &m2) == 2) {
-                    mn_write_register(base + 1, (uint8_t)((h * 60 + m2) / 10));
-                    writes++;
+                    CHRONO_WRITE(base + 1, (h * 60 + m2) / 10);
                 }
             }
             cJSON *temp = cJSON_GetObjectItem(pr, "temp_c");
             if (cJSON_IsNumber(temp)) {
-                if (mn_set_chrono_setpoint(base + 9, temp->valueint) == ESP_OK) writes++;
+                if (CHRONO_CHANGED(base + 9, temp->valueint)) {
+                    if (mn_set_chrono_setpoint(base + 9, temp->valueint) == ESP_OK) writes++;
+                    else failed++;
+                }
+            }
+            /* Puissance du programme : adresse propre au type (vérifiée sur
+             * Terry Plus : EEPROM 0x9E pour P1, comme la télécommande). */
+            cJSON *pw = cJSON_GetObjectItem(pr, "power");
+            if (cJSON_IsNumber(pw) && prog_pw_addr[idx] != SM_NA) {
+                if (pw->valueint >= MN_POWER_MIN && pw->valueint <= MN_POWER_MAX)
+                    CHRONO_WRITE(prog_pw_addr[idx], pw->valueint);
+                else
+                    failed++;
             }
             cJSON *days = cJSON_GetObjectItem(pr, "days");
             if (cJSON_IsArray(days)) {
@@ -792,17 +815,19 @@ static esp_err_t handle_chrono(httpd_req_t *req)
                     bool v = false;
                     if (cJSON_IsBool(day))      v = cJSON_IsTrue(day);
                     else if (cJSON_IsNumber(day)) v = day->valueint != 0;
-                    mn_write_register(base + 2 + d, v ? 1 : 0);
-                    writes++;
+                    CHRONO_WRITE(base + 2 + d, v ? 1 : 0);
                     d++;
                 }
             }
         }
     }
+#undef CHRONO_WRITE
+#undef CHRONO_CHANGED
     cJSON_Delete(root);
 
     char resp[64];
-    snprintf(resp, sizeof(resp), "{\"ok\":true,\"writes\":%d}", writes);
+    snprintf(resp, sizeof(resp), "{\"ok\":%s,\"writes\":%d,\"failed\":%d}",
+             failed ? "false" : "true", writes, failed);
     httpd_resp_set_type(req, "application/json");
     httpd_resp_send(req, resp, strlen(resp));
     return ESP_OK;
