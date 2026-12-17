@@ -14,6 +14,7 @@ import OpStatline from '#isno-ui/components/OpStatline.vue';
 import OpSelect, { type SelectOption } from '#isno-ui/components/OpSelect.vue';
 import MetricTile from '../components/domain/MetricTile.vue';
 import MetricGrid from '../components/domain/MetricGrid.vue';
+import { alarmText } from '../model';
 
 const REFRESH_AFTER_SETTING_MS = 500;   // le module relit le poele avant de repondre au statut suivant
 const stove = computed(() => state.status?.stove ?? null);
@@ -74,6 +75,13 @@ async function command(cmd: StoveCommand): Promise<void> {
     toast(e === HTTP_CONFLICT ? t('Commande refusée : poêle en alarme, extinction en cours ou état inconnu.') : t('Commande poêle refusée ({0})', failureText(e)));
   }
 }
+/* Le nom de l'alarme, seulement quand le poele est vraiment en alarme (8, 9) : a l'allumage le registre d'alarme
+   peut valoir un instant 4 (extracteur) sans que le poele soit en alarme (Terry Plus). */
+const alarmName = computed(() => {
+  const s = stove.value;
+  if (!online.value || !s?.alarm_code || (s.state !== STOVE_STATE.alarm && s.state !== STOVE_STATE.memoryAlarm)) return '';
+  return `${alarmText(s.alarm_code, s.model)} (${s.alarm_code})`;
+});
 const stateText = computed(() => (stove.value ? firmwareText(stove.value.state_label) || t('état {0}', stove.value.state) : '-'));
 </script>
 
@@ -91,7 +99,7 @@ const stateText = computed(() => (stove.value ? firmwareText(stove.value.state_l
       <OpStatline v-if="alarmOnDisplay" :tone="TONE.warning">{{ t('Alarme : à acquitter sur l\'écran du poêle, après avoir contrôlé le brasier.') }}</OpStatline>
       <p class="hint">{{ t('Chaque bouton n\'est actif que dans les états où le poêle l\'accepte (comme le module d\'origine).') }}</p>
       <MetricGrid>
-        <MetricTile :label="t('État')" :value="stateText" />
+        <MetricTile :label="t('État')" :value="stateText" :unit="alarmName || undefined" />
         <MetricTile v-if="stove?.setpoint_settable !== false" :label="t('Consigne ambiance')">
           <input v-model.number="setpoint" class="op-input edit" type="number" step="1" :min="stove?.setpoint_min" :max="stove?.setpoint_max"
                  :aria-label="t('Consigne ambiance')" ref="setpointInput" @keydown.enter="sendSetpoint">

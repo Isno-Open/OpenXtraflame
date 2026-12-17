@@ -79,6 +79,16 @@ describe('tableau de bord, selon le poele', () => {
     box.stove = {};
     await settle(5000);
   });
+  it('en alarme, la case Etat nomme l\'alarme ; un code hors alarme (allumage) ne s\'affiche pas', async () => {
+    box.stove = { state: STOVE_STATE.alarm, alarm_code: 144 };
+    await settle(5000);
+    expect(app.text()).toContain('Porte ouverte (réservoir, foyer ou tiroir à cendres) (144)');
+    box.stove = { state: 1, alarm_code: 4 };
+    await settle(5000);
+    expect(app.text()).not.toContain('(4)');
+    box.stove = {};
+    await settle(5000);
+  });
   it('sans consigne reglable (I_CALD), la consigne disparait', async () => {
     expect(app.text()).toContain('Consigne ambiance');
     box.stove = { setpoint_settable: false };
