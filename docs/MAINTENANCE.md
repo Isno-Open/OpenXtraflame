@@ -81,21 +81,22 @@ Ring buffer 20 dernières alarmes, persisté NVS.
 - Début (=timestamp unix formaté)
 - Fin (=timestamp ou "-" si active)
 - Durée (=minutes)
-- Code (=hex du bit d'alarme)
-- Type (=label français depuis dictionnaire de bits)
+- Code (=hex du code d'alarme)
+- Type (=label depuis `stove_map_alarm_key()`)
 
-**Bits d'alarme** (=décomposition du registre `RAM_ALLARM`) :
+**Codes d'alarme** : le registre RAM 0x33 porte un code unique, pas des bits. Ces codes sont communs à tous les
+types ; les autres (vis sans fin, trappe, porte, eau, PWM...) dépendent du type de poêle (`stove_map.c`).
 
-| Bit | Hex | Label français |
+| Code | Clé | Label |
 |---|---|---|
-| 0 | 0x01 | Sonde fumées défectueuse |
-| 1 | 0x02 | Fumées trop chaudes |
-| 2 | 0x04 | Fumées court-circuit |
-| 3 | 0x08 | Aspirateur défectueux |
-| 4 | 0x10 | Échec allumage |
-| 5 | 0x20 | Perte de flamme |
-| 6 | 0x40 | Dépression insuffisante |
-| 7 | 0x80 | Commande vis sans fin |
+| 0x01 | `sonda_fumi` | Sonde fumées défectueuse |
+| 0x02 | `hot_fumi` | Fumées trop chaudes |
+| 0x03 | `sonda_fumi_corto` | Sonde fumées en court-circuit |
+| 0x04 | `aspiratore_guasto` | Extracteur de fumées en panne |
+| 0x08 | `mancata_accensione` | Échec allumage |
+| 0x10 | `mancata_fiamma` | Perte de flamme |
+| 0x20 | `all_depr` | Dépression insuffisante |
+| 0xFF | `accensione_blackout` | Coupure de courant pendant l'allumage |
 
 Exposé MQTT :
 - `sensor.<stove>_history_alarms` (=state = count, attrs = events)
