@@ -380,6 +380,40 @@ describe('programmations', () => {
     await click('Recharger depuis poêle');   // la page reprend le chrono du faux module pour les essais suivants
     await settle(100);
   });
+  it('un programme qui passe minuit se compare au lendemain', async () => {
+    await go('chrono');
+    await click('Recharger depuis poêle');
+    await settle(100);
+    const p2 = app.find('.program:nth-of-type(2)');
+    const time = async (field: string, h: string, m: string): Promise<void> => {
+      await app.find(`#chrono-2-${field}`).setValue(h);
+      await app.find(`#chrono-2-${field}-min`).setValue(m);
+    };
+    await p2.find('input[role="switch"]').setValue(true);
+    await time('start', '22', '00');
+    await time('stop', '07', '00');
+    // Week-end seulement : dimanche 22:00 -> lundi 07:00 croise P1 (lun-ven 06:30 -> 08:00), sans jour commun.
+    await p2.findAll('button.preset').find(b => b.text() === 'Week-end')!.trigger('click');
+    expect(p2.find('.warn').text()).toContain('P1');
+    await time('stop', '06', '00');   // lundi 06:00 : finit avant P1
+    expect(p2.find('.warn').exists()).toBe(false);
+    // Vendredi seulement : vendredi 22:00 -> samedi 07:00, P1 ne tourne pas le samedi.
+    await time('stop', '07', '00');
+    for (const chip of p2.findAll('.days button.op-chip')) if (chip.classes('on') !== (chip.text() === 'ven')) await chip.trigger('click');
+    expect(p2.find('.warn').exists()).toBe(false);
+    await click('Recharger depuis poêle');
+    await settle(100);
+  });
+  it('une modification apres un enregistrement efface son resultat', async () => {
+    await go('chrono');
+    await app.find('#chrono-1-power').setValue('4');
+    await click('Enregistrer chrono');
+    expect(app.find('.savebar .state').text()).toBe('3 écritures');
+    await app.find('#chrono-1-power').setValue('2');
+    expect(app.find('.savebar .state').text()).toBe('1 modifications non enregistrées');
+    await click('Recharger depuis poêle');
+    await settle(100);
+  });
   it('des ecritures refusees par le module sont dites, et les modifs restent dans la page', async () => {
     box.chronoFailed = 4;
     await go('chrono');

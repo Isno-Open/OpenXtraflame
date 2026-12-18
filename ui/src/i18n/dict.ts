@@ -59,7 +59,7 @@ export const DICT = {
   'Auto-scroll': ['Scorrimento automatico', 'Auto-scroll'],
   'Cadran 24 h des programmes': ['Quadrante 24 h dei programmi', '24 h dial of the programs'],
   'Copier sur': ['Copia su', 'Copy to'],
-  'Chevauche P{0} ({1} → {2}) un jour commun.': ['Si sovrappone a P{0} ({1} → {2}) in un giorno in comune.', 'Overlaps P{0} ({1} → {2}) on a shared day.'],
+  'Chevauche P{0} ({1} → {2}).': ['Si sovrappone a P{0} ({1} → {2}).', 'Overlaps P{0} ({1} → {2}).'],
   'Autre modèle {0}': ['Altro modello {0}', 'Other {0} model'],
   'Baisser Pr16-Pr22 (=vitesse aspiration) ou augmenter Pr04-Pr08 (=coclea).': ['Abbassa Pr16-Pr22 (velocità aspirazione) o aumenta Pr04-Pr08 (coclea).', 'Lower Pr16-Pr22 (exhaust fan speed) or raise Pr04-Pr08 (auger).'],
   'Ballon': ['Bollitore', 'Hot water tank'],

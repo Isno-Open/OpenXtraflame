@@ -31,7 +31,9 @@ const result = ref('');
    rechargement manuel (on abandonne les modifs) et des qu'un enregistrement reussit, sauf si une modif a ete faite
    pendant l'envoi (edits les compte). */
 let dirty = false, edits = 0;
-const edited = (): void => { dirty = true; edits++; };
+/* Une modif efface le resultat du dernier enregistrement : la barre recompte les modifs en attente au lieu de
+   laisser « 3 écritures » (ou une erreur) qui ne vaut plus pour ce qui est a l'ecran. */
+const edited = (): void => { dirty = true; edits++; result.value = ''; };
 
 /* Ce que le poele avait a la derniere lecture : la barre compte les valeurs qui en different. */
 const fields = (p: ChronoProgram): unknown[] => [p.enabled, p.start, p.stop, p.temp_c, p.power, ...p.days.map(d => d.enabled)];
@@ -115,20 +117,27 @@ function setDays(p: ChronoProgram, days: boolean[]): void {
 }
 
 /* Avertissements d'un programme actif : aucun jour coche (il ne tournerait jamais), ou un autre programme actif
-   qui tourne en meme temps un jour commun. Un programme qui passe minuit compte pour deux plages du meme jour
-   (debut -> 24:00 et 00:00 -> fin). Rien n'est bloque : le poele accepte ces reglages, la page les signale. */
+   qui tourne en meme temps. Les plages se comparent sur la semaine : un programme qui passe minuit commence le jour
+   coche et finit le lendemain (lundi 22:00 -> mardi 06:00, comme sur le cadran ; dimanche finit lundi). Rien n'est
+   bloque : le poele accepte ces reglages, la page les signale. */
+const WEEK_MIN = 7 * DAY_MIN;
 function ranges(p: ChronoProgram): [number, number][] {
   const s = toMin(p.start), e = toMin(p.stop);
   if (s === null || e === null || s === e) return [];
-  return e > s ? [[s, e]] : [[s, DAY_MIN], [0, e]];
+  const len = (e - s + DAY_MIN) % DAY_MIN;
+  return p.days.flatMap((d, i): [number, number][] => {
+    if (!d.enabled) return [];
+    const a = i * DAY_MIN + s, b = a + len;
+    return b <= WEEK_MIN ? [[a, b]] : [[a, WEEK_MIN], [0, b - WEEK_MIN]];
+  });
 }
 function warning(p: ChronoProgram): string {
   if (!p.enabled) return '';
   if (!p.days.some(d => d.enabled)) return t('Actif mais aucun jour coché : il ne démarrera pas.');
   for (const o of programs.value ?? []) {
-    if (o.id === p.id || !o.enabled || !p.days.some((d, i) => d.enabled && o.days[i]?.enabled)) continue;
+    if (o.id === p.id || !o.enabled) continue;
     if (ranges(p).some(([a, b]) => ranges(o).some(([c, d]) => a < d && c < b)))
-      return t('Chevauche P{0} ({1} → {2}) un jour commun.', o.id, o.start, o.stop);
+      return t('Chevauche P{0} ({1} → {2}).', o.id, o.start, o.stop);
   }
   return '';
 }
