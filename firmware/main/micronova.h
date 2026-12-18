@@ -255,6 +255,17 @@ char *mn_stats_json(void);
  * days[7] (=lundi-dimanche), temp_c. Caller frees. */
 char *mn_chrono_json(void);
 
+/* Heure d'un programme horaire : octet = N × 10 min depuis minuit (0..143),
+ * et 144 = « OFF », la valeur qui suit 23:50 sur la télécommande (vérifié sur
+ * Terry Plus, chrono principal banque 0 et chronos des canaux banque 1).
+ * MN_CHRONO_TIME_OFF : la valeur brute de OFF. */
+#define MN_CHRONO_TIME_OFF 144
+/* "HH:MM" pour 0..143, "OFF" pour 144 et au-delà (jamais un faux 24:00). */
+void mn_chrono_time_fmt(uint8_t raw, char *out, size_t len);
+/* "HH:MM" ou "HH:MM:SS" (heure 0..23, minutes 0..59, arrondies aux 10 min
+ * inférieures) ou "OFF" (casse ignorée) vers l'octet ; -1 si invalide. */
+int mn_chrono_time_raw(const char *s);
+
 /* Type de poêle choisi + registres propres à ce type (lecture de l'ombre,
  * aucun trafic bus). Chaîne JSON à libérer par free(). */
 char *mn_stove_extra_json(void);

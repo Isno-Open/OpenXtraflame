@@ -4,17 +4,24 @@
 // EEPROM et ecrit par POST /api/chrono. Relu toutes les 10 s pour voir un changement fait ailleurs (Home Assistant,
 // ecran du poele), sauf tant qu'une modification n'est pas enregistree. La consigne d'un programme a les bornes du
 // type en service (chrono_temp_min / chrono_temp_max : l'eau sur chaudiere et hydros, pas la consigne ambiante).
-import { onActivated, onDeactivated, onUnmounted, ref } from 'vue';
+//
+// Mise en page : le cadran 24 h (jour affiche, programme choisi) a cote de la liste sur grand ecran, au-dessus sur
+// telephone. Le programme choisi est deplie (heures, consigne, puissance, jours) ; les autres tiennent sur une ligne.
+// La barre d'enregistrement reste en bas de l'ecran et compte les modifications pas encore envoyees.
+import { computed, onActivated, onDeactivated, onUnmounted, ref } from 'vue';
 import api from '../api/index';
 import type { ChronoProgram, ChronoProgramUpdate } from '../api/types';
 import { failureText, state } from '../store';
 import { firmwareText, t } from '../i18n/index';
+import type { Message } from '../i18n/dict';
 import { BUTTON } from '../domain';
+import { DAY_MIN, OFF, fmtSpan, spanMin, toMin } from '../chrono';
 import OpCard from '#isno-ui/components/OpCard.vue';
 import OpButton from '#isno-ui/components/OpButton.vue';
 import OpSwitch from '#isno-ui/components/OpSwitch.vue';
 import OpChip from '#isno-ui/components/OpChip.vue';
 import OpField from '#isno-ui/components/OpField.vue';
+import ChronoDial from '../components/domain/ChronoDial.vue';
 
 const REFRESH_MS = 10000;
 const RELOAD_AFTER_SAVE_MS = 2000;
@@ -26,18 +33,121 @@ const result = ref('');
 let dirty = false, edits = 0;
 const edited = (): void => { dirty = true; edits++; };
 
+/* Ce que le poele avait a la derniere lecture : la barre compte les valeurs qui en different. */
+const fields = (p: ChronoProgram): unknown[] => [p.enabled, p.start, p.stop, p.temp_c, p.power, ...p.days.map(d => d.enabled)];
+const snapshot = ref(new Map<number, unknown[]>());
+const changes = computed(() => (programs.value ?? []).reduce((n, p) => {
+  const was = snapshot.value.get(p.id);
+  return n + (was ? fields(p).filter((v, i) => v !== was[i]).length : 0);
+}, 0));
+
+/* Cadran : le jour affiche (aujourd'hui au depart, lundi = 0 comme days[]) et le programme qu'on regle (le premier
+   actif au chargement). Ses poignees changent les memes heures que les listes. */
+const day = ref((new Date().getDay() + 6) % 7);
+const selected = ref<number | null>(null);
+
 async function load(): Promise<void> {
   if (dirty) return;
   const d = await api.chrono().catch(() => null);
   if (!d || dirty) return;   // une modif pendant la lecture
   programs.value = d.programs;
+  snapshot.value = new Map(d.programs.map(p => [p.id, fields(p)]));
+  if (selected.value === null) selected.value = (d.programs.find(p => p.enabled) ?? d.programs[0])?.id ?? null;
 }
-function reload(): void { dirty = false; load(); }
+function dialChange(id: number, field: TimeField, value: string): void {
+  const p = programs.value?.find(x => x.id === id);
+  if (p) setTime(p, field, value);
+}
+function reload(): void { dirty = false; result.value = ''; load(); }
+
+/* « OFF » a la place d'une heure, comme sur la telecommande (apres 23:50) : le firmware le rend et l'accepte
+   tel quel (octet 144). Decocher OFF rend l'heure qu'avait le champ avant, ou 00:00. */
+type TimeField = 'start' | 'stop';
+const TIME_FIELDS: { field: TimeField; label: Message }[] = [{ field: 'start', label: 'Début' }, { field: 'stop', label: 'Fin' }];
+const lastTime = new Map<string, string>();
+function setTime(p: ChronoProgram, field: TimeField, value: string): void { p[field] = value; edited(); }
+
+/* Le poele garde une heure de programme sur un octet, en dizaines de minutes depuis minuit (0..143, 144 = OFF) :
+   aucun type n'accepte la minute (bornes 0 a 144 dans la table du module d'origine). Heure et minutes se choisissent
+   donc dans deux listes, minutes de 10 en 10 : la page ne peut pas proposer une heure que le poele arrondirait. */
+const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+const MINUTES = ['00', '10', '20', '30', '40', '50'];
+const hourOf = (v: string): string => (v === OFF ? '' : v.slice(0, 2));
+const minuteOf = (v: string): string => (v === OFF ? '' : String(Math.floor(Number(v.slice(3, 5)) / 10) * 10).padStart(2, '0'));
+function setPart(p: ChronoProgram, field: TimeField, part: 'h' | 'm', value: string): void {
+  const cur = p[field] === OFF ? '00:00' : p[field];
+  setTime(p, field, `${part === 'h' ? value : hourOf(cur)}:${part === 'm' ? value : minuteOf(cur)}`);
+}
+function toggleOff(p: ChronoProgram, field: TimeField, off: boolean): void {
+  const key = `${p.id}-${field}`;
+  if (off) { if (p[field] !== OFF) lastTime.set(key, p[field]); setTime(p, field, OFF); }
+  else setTime(p, field, lastTime.get(key) ?? '00:00');
+}
 
 /* Les puissances proposees : les bornes du statut (power_min / power_max), 1 a 5 tant qu'il n'est pas arrive. */
 function powerLevels(): number[] {
   const lo = state.status?.stove.power_min ?? 1, hi = state.status?.stove.power_max ?? 5;
   return Array.from({ length: Math.max(0, hi - lo + 1) }, (_, i) => lo + i);
+}
+/* Boutons - / + : un degre, un niveau, dans les bornes du type. */
+function bumpTemp(p: ChronoProgram, d: number): void {
+  const lo = state.status?.stove.chrono_temp_min ?? -Infinity, hi = state.status?.stove.chrono_temp_max ?? Infinity;
+  const v = Math.min(hi, Math.max(lo, (Number(p.temp_c) || 0) + d));
+  if (v !== p.temp_c) { p.temp_c = v; edited(); }
+}
+function bumpPower(p: ChronoProgram, d: number): void {
+  const levels = powerLevels();
+  const v = Math.min(levels.at(-1) ?? 5, Math.max(levels[0] ?? 1, (p.power ?? 0) + d));
+  if (v !== p.power) { p.power = v; edited(); }
+}
+
+/* Jours d'un coup : tous, du lundi au vendredi, le week-end. */
+const PRESETS: { label: Message; days: boolean[] }[] = [
+  { label: 'Tous les jours', days: [true, true, true, true, true, true, true] },
+  { label: 'Lun-Ven', days: [true, true, true, true, true, false, false] },
+  { label: 'Week-end', days: [false, false, false, false, false, true, true] },
+];
+const isPreset = (p: ChronoProgram, days: boolean[]): boolean => p.days.every((d, i) => d.enabled === days[i]);
+function setDays(p: ChronoProgram, days: boolean[]): void {
+  if (isPreset(p, days)) return;
+  p.days.forEach((d, i) => { d.enabled = days[i] ?? false; });
+  edited();
+}
+
+/* Avertissements d'un programme actif : aucun jour coche (il ne tournerait jamais), ou un autre programme actif
+   qui tourne en meme temps un jour commun. Un programme qui passe minuit compte pour deux plages du meme jour
+   (debut -> 24:00 et 00:00 -> fin). Rien n'est bloque : le poele accepte ces reglages, la page les signale. */
+function ranges(p: ChronoProgram): [number, number][] {
+  const s = toMin(p.start), e = toMin(p.stop);
+  if (s === null || e === null || s === e) return [];
+  return e > s ? [[s, e]] : [[s, DAY_MIN], [0, e]];
+}
+function warning(p: ChronoProgram): string {
+  if (!p.enabled) return '';
+  if (!p.days.some(d => d.enabled)) return t('Actif mais aucun jour coché : il ne démarrera pas.');
+  for (const o of programs.value ?? []) {
+    if (o.id === p.id || !o.enabled || !p.days.some((d, i) => d.enabled && o.days[i]?.enabled)) continue;
+    if (ranges(p).some(([a, b]) => ranges(o).some(([c, d]) => a < d && c < b)))
+      return t('Chevauche P{0} ({1} → {2}) un jour commun.', o.id, o.start, o.stop);
+  }
+  return '';
+}
+
+/* Copier un programme sur un autre : heures, consigne, puissance, jours. L'activation de la cible ne change pas. */
+function copyTo(from: ChronoProgram, id: number): void {
+  const to = programs.value?.find(x => x.id === id);
+  if (!to) return;
+  to.start = from.start; to.stop = from.stop; to.temp_c = from.temp_c;
+  if (from.power !== undefined && to.power !== undefined) to.power = from.power;
+  to.days.forEach((d, i) => { d.enabled = from.days[i]?.enabled ?? false; });
+  edited();
+  selected.value = id;
+}
+
+function summary(p: ChronoProgram): string {
+  const len = spanMin(p.start, p.stop);
+  return [`${p.start} → ${p.stop}${len !== null ? ` (${fmtSpan(len)})` : ''}`, `${p.temp_c} °C`,
+    ...(p.power !== undefined ? [`${t('Puissance')} ${p.power}`] : [])].join(' · ');
 }
 
 async function save(): Promise<void> {
@@ -70,45 +180,143 @@ onUnmounted(stop);
 </script>
 
 <template>
-  <OpCard :title="t('Chrono programmateur hebdo')" :sub="t('Modifs sauvegardées écrivent dans EEPROM du poêle via {0}.', 'POST /api/chrono')">
-    <div class="form">
-      <p v-if="!programs" class="hint">{{ t('Chargement...') }}</p>
-      <div v-for="p in programs ?? []" :key="p.id" class="program">
-        <div class="row">
-          <strong class="name">P{{ p.id }}</strong>
-          <OpSwitch v-model="p.enabled" @update:model-value="edited">{{ t('Actif') }}</OpSwitch>
+  <OpCard :title="t('Chrono programmateur hebdo')" :sub="t('Les programmes enregistrés sont écrits dans le poêle.')">
+    <p v-if="!programs" class="hint">{{ t('Chargement...') }}</p>
+    <div v-else class="layout">
+      <section class="dial-box">
+        <div class="days-bar" role="group" :aria-label="t('Jour affiché')">
+          <OpChip v-for="(d, i) in programs[0]?.days ?? []" :key="i" :on="day === i" @click="day = i">{{ firmwareText(d.name) }}</OpChip>
         </div>
-        <div class="grid" :class="p.power === undefined ? 'three' : 'four'">
-          <OpField :label="t('Début')" :control="`chrono-${p.id}-start`"><input :id="`chrono-${p.id}-start`" v-model="p.start" class="op-input" type="time" @input="edited"></OpField>
-          <OpField :label="t('Fin')" :control="`chrono-${p.id}-stop`"><input :id="`chrono-${p.id}-stop`" v-model="p.stop" class="op-input" type="time" @input="edited"></OpField>
-          <OpField :label="t('Consigne (°C)')" :control="`chrono-${p.id}-temp`">
-            <input :id="`chrono-${p.id}-temp`" v-model.number="p.temp_c" class="op-input" type="number" step="1"
-                   :min="state.status?.stove.chrono_temp_min" :max="state.status?.stove.chrono_temp_max" @input="edited">
-          </OpField>
-          <!-- Puissance du programme, comme sur la telecommande : seulement quand le type en a une. -->
-          <OpField v-if="p.power !== undefined" :label="t('Puissance')" :control="`chrono-${p.id}-power`">
-            <select :id="`chrono-${p.id}-power`" v-model.number="p.power" class="op-input" @change="edited">
-              <option v-for="n in powerLevels()" :key="n" :value="n">{{ n }}</option>
-            </select>
-          </OpField>
-        </div>
-        <div class="row days">
-          <OpChip v-for="(d, i) in p.days" :key="i" :on="d.enabled" @click="d.enabled = !d.enabled; edited()">{{ firmwareText(d.name) }}</OpChip>
-        </div>
-      </div>
-      <div class="row end">
-        <span class="hint" role="status">{{ result }}</span>
-        <OpButton :variant="BUTTON.ghost" @click="reload">{{ t('Recharger depuis poêle') }}</OpButton>
-        <OpButton :variant="BUTTON.primary" :disabled="!programs" @click="save">{{ t('Enregistrer chrono') }}</OpButton>
-      </div>
+        <ChronoDial :programs="programs" :day="day" :day-name="firmwareText(programs[0]?.days[day]?.name ?? '')"
+                    :selected="selected" @select="selected = $event" @change="dialChange" />
+      </section>
+
+      <section class="list">
+        <article v-for="p in programs" :key="p.id" class="program" :class="{ chosen: selected === p.id, off: !p.enabled }" :style="{ '--p': `var(--prog-${p.id})` }">
+          <header class="head">
+            <button type="button" class="name" :aria-pressed="selected === p.id" :aria-expanded="selected === p.id"
+                    :title="t('Régler sur le cadran')" @click="selected = p.id">P{{ p.id }}</button>
+            <OpSwitch v-model="p.enabled" @update:model-value="edited">{{ p.enabled ? t('Actif') : t('Non actif') }}</OpSwitch>
+            <button v-if="selected !== p.id" type="button" class="peek" @click="selected = p.id">
+              <span class="summary">{{ summary(p) }}</span><span class="chev" aria-hidden="true" />
+            </button>
+          </header>
+          <p v-if="warning(p)" class="warn" role="note">{{ warning(p) }}</p>
+
+          <div v-show="selected === p.id" class="body">
+            <p class="range">{{ summary(p) }}</p>
+            <div class="grid" :class="p.power === undefined ? 'three' : 'four'">
+              <OpField v-for="f in TIME_FIELDS" :key="f.field" :label="t(f.label)" :control="`chrono-${p.id}-${f.field}`">
+                <div class="time">
+                  <select :id="`chrono-${p.id}-${f.field}`" :value="hourOf(p[f.field])" :disabled="p[f.field] === OFF" class="op-input"
+                          @change="setPart(p, f.field, 'h', ($event.target as HTMLSelectElement).value)">
+                    <option v-if="p[f.field] === OFF" value="">--</option>
+                    <option v-for="h in HOURS" :key="h" :value="h">{{ h }}</option>
+                  </select>
+                  <span class="colon">:</span>
+                  <select :id="`chrono-${p.id}-${f.field}-min`" :aria-label="t(f.label)" :value="minuteOf(p[f.field])" :disabled="p[f.field] === OFF" class="op-input"
+                          @change="setPart(p, f.field, 'm', ($event.target as HTMLSelectElement).value)">
+                    <option v-if="p[f.field] === OFF" value="">--</option>
+                    <option v-for="m in MINUTES" :key="m" :value="m">{{ m }}</option>
+                  </select>
+                  <label class="off-box"><input :id="`chrono-${p.id}-${f.field}-off`" type="checkbox" :checked="p[f.field] === OFF"
+                         @change="toggleOff(p, f.field, ($event.target as HTMLInputElement).checked)">OFF</label>
+                </div>
+              </OpField>
+              <OpField :label="t('Consigne (°C)')" :control="`chrono-${p.id}-temp`">
+                <div class="stepper">
+                  <button type="button" class="step" :aria-label="`${t('Consigne (°C)')} -1`" @click="bumpTemp(p, -1)">−</button>
+                  <input :id="`chrono-${p.id}-temp`" v-model.number="p.temp_c" class="op-input" type="number" step="1"
+                         :min="state.status?.stove.chrono_temp_min" :max="state.status?.stove.chrono_temp_max" @input="edited">
+                  <button type="button" class="step" :aria-label="`${t('Consigne (°C)')} +1`" @click="bumpTemp(p, 1)">+</button>
+                </div>
+              </OpField>
+              <!-- Puissance du programme, comme sur la telecommande : seulement quand le type en a une. -->
+              <OpField v-if="p.power !== undefined" :label="t('Puissance')" :control="`chrono-${p.id}-power`">
+                <div class="stepper">
+                  <button type="button" class="step" :aria-label="`${t('Puissance')} -1`" @click="bumpPower(p, -1)">−</button>
+                  <select :id="`chrono-${p.id}-power`" v-model.number="p.power" class="op-input" @change="edited">
+                    <option v-for="n in powerLevels()" :key="n" :value="n">{{ n }}</option>
+                  </select>
+                  <button type="button" class="step" :aria-label="`${t('Puissance')} +1`" @click="bumpPower(p, 1)">+</button>
+                </div>
+              </OpField>
+            </div>
+            <div class="days">
+              <OpChip v-for="(d, i) in p.days" :key="i" :on="d.enabled" @click="d.enabled = !d.enabled; edited()">{{ firmwareText(d.name) }}</OpChip>
+            </div>
+            <div class="presets">
+              <button v-for="pr in PRESETS" :key="pr.label" type="button" class="preset" :class="{ on: isPreset(p, pr.days) }"
+                      @click="setDays(p, pr.days)">{{ t(pr.label) }}</button>
+            </div>
+            <div class="copy">
+              <span>{{ t('Copier sur') }}</span>
+              <button v-for="o in programs.filter(x => x.id !== p.id)" :key="o.id" type="button" class="preset"
+                      @click="copyTo(p, o.id)">P{{ o.id }}</button>
+            </div>
+          </div>
+        </article>
+      </section>
     </div>
+
+    <footer class="savebar">
+      <span class="state" :class="{ pending: changes > 0 }" role="status">
+        {{ result || (changes > 0 ? t('{0} modifications non enregistrées', changes) : t('Aucune modification')) }}
+      </span>
+      <OpButton :variant="BUTTON.ghost" @click="reload">{{ t('Recharger depuis poêle') }}</OpButton>
+      <OpButton :variant="BUTTON.primary" :disabled="!programs" @click="save">{{ t('Enregistrer chrono') }}</OpButton>
+    </footer>
   </OpCard>
 </template>
 
 <style scoped>
-.form{display:grid;gap:14px}
-.program{display:grid;gap:10px;padding:14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2)}
-.name{font-size:1.05rem;margin-right:6px}
-@media (min-width:620px){.grid.three{grid-template-columns:repeat(3,1fr)}.grid.four{grid-template-columns:repeat(4,1fr)}}
-.days{gap:6px}
+.layout{display:grid;gap:var(--gap);--prog-1:#3d8bff;--prog-2:#2ec4b6;--prog-3:#f472b6;--prog-4:#fb923c}
+/* Une couleur par programme, la meme sur le cadran et sur la fiche. */
+:root[data-theme="light"] .layout{--prog-1:#1d6fe0;--prog-2:#0e9488;--prog-3:#db2777;--prog-4:#ea580c}
+.layout>*,.program,.head{min-width:0}   /* un resume sur une ligne n'elargit pas la page */
+.days-bar .op-chip,.days .op-chip{flex:1 1 0;min-width:0;padding:6px 0;justify-content:center;font-size:.82rem}
+.days-bar,.days{flex-wrap:nowrap !important;gap:4px !important;max-width:420px;width:100%;margin:0 auto}
+.days{margin:0}
+.body,.grid{grid-template-columns:minmax(0,1fr)}
+.body :deep(.op-field){min-width:0}
+@media (min-width:900px){.layout{grid-template-columns:minmax(320px,1fr) minmax(0,1.15fr);align-items:start}.dial-box{position:sticky;top:12px}}
+.dial-box{display:grid;gap:12px;padding:16px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-2)}
+.days-bar{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+.list{display:grid;gap:10px;align-content:start}
+.program{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2);transition:border-color .15s,box-shadow .15s}
+.program.chosen{border-color:var(--p);box-shadow:0 0 0 1px color-mix(in srgb,var(--p) 42%,transparent),0 0 24px color-mix(in srgb,var(--p) 16%,transparent)}
+.head{display:flex;align-items:center;gap:10px;padding:12px 14px;flex-wrap:wrap}
+.name{font-size:.95rem;font-weight:700;padding:4px 10px;border-radius:8px;border:1px solid color-mix(in srgb,var(--p) 50%,transparent);background:var(--surface);color:var(--p);cursor:pointer}
+.program.chosen .name{background:color-mix(in srgb,var(--p) 16%,transparent);border-color:var(--p);color:var(--p)}
+.peek{flex:1 1 220px;display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0;background:none;border:0;color:var(--muted);font:inherit;font-size:.88rem;cursor:pointer;text-align:right;padding:0}
+.summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
+.program.off .summary{opacity:.75}
+.chev{width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translateY(-2px);flex:none}
+.body{display:grid;gap:12px;padding:0 14px 14px}
+.range{margin:0;font-size:1.05rem;font-weight:650;font-variant-numeric:tabular-nums}
+.grid{display:grid;gap:10px}
+@media (min-width:620px){.grid.three,.grid.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.time{display:flex;align-items:center;gap:4px}
+.time .op-input{flex:1;min-width:0}
+.colon{font-weight:600}
+.off-box{display:flex;align-items:center;gap:4px;margin-left:4px;font-size:.85rem;white-space:nowrap}
+.stepper{display:flex;align-items:center;gap:6px}
+.stepper .op-input{flex:1;min-width:0;text-align:center}
+.step{flex:none;width:34px;height:34px;border-radius:50%;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:1.1rem;line-height:1;cursor:pointer}
+.step:hover{border-color:var(--accent-line);color:var(--accent)}
+.days{display:flex;flex-wrap:wrap;gap:6px}
+.presets{display:flex;flex-wrap:wrap;gap:6px}
+.preset{padding:4px 12px;border-radius:999px;border:1px dashed var(--border);background:none;color:var(--muted);font:inherit;font-size:.8rem;cursor:pointer}
+.preset.on{border-style:solid;border-color:var(--accent-line);color:var(--accent)}
+.copy{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:.8rem;color:var(--muted)}
+.warn{margin:0 14px 12px;padding:8px 12px;border-radius:var(--radius-sm);border:1px solid color-mix(in srgb,var(--warn) 40%,transparent);background:color-mix(in srgb,var(--warn) 12%,transparent);color:var(--warn);font-size:.82rem;font-weight:550}
+.savebar{position:sticky;bottom:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:10px;margin:var(--gap) calc(-1 * var(--pad)) calc(-1 * var(--pad));padding:12px var(--pad);border-top:1px solid var(--border);background:var(--surface);border-radius:0 0 var(--radius) var(--radius)}
+.state{margin-right:auto;font-size:.88rem;color:var(--muted)}
+/* Telephone : la barre d'onglets est fixee en bas (OpTabs), la barre d'enregistrement se pose juste au-dessus. */
+@media (max-width:640px){
+  .savebar{bottom:82px;border-radius:var(--radius-sm);margin:var(--gap) 0 0;border:1px solid var(--border);box-shadow:var(--shadow);padding:10px 12px}
+  .state{flex:1 1 100%;text-align:center}
+  .savebar :deep(.op-btn){flex:1 1 0}
+}
+.state.pending{color:var(--warn);font-weight:600}
 </style>

@@ -61,7 +61,7 @@ export const config = (): Config => ({
 
 const chrono = (): Chrono => ({
   programs: [1, 2, 3, 4].map(id => ({
-    id, enabled: id === 1, start: '06:30', stop: '08:00', start_raw: 39, stop_raw: 48, temp_c: 21, power: 3,
+    id, enabled: id === 1, start: id === 3 ? 'OFF' : '06:30', stop: '08:00', start_raw: 39, stop_raw: 48, temp_c: 21, power: 3,
     days: ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'].map((name, i) => ({ name, enabled: i < 5 })),
   })),
 } satisfies Chrono);
