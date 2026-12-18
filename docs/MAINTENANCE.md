@@ -41,6 +41,10 @@ Exposés en MQTT :
 
 Table live des 32 premiers registres EEPROM `0x40-0x5F` du menu UT04 Micronova.
 
+**Seulement pour un type dont la table est vérifiée** (`pr_table` dans `/api/params/tech` et `stove.model`, aujourd'hui I_VENT seul). Sur les autres types, ces adresses portent d'autres réglages : la carte n'est pas affichée, plutôt que des octets bruts sous des noms qui ne valent pas pour le poêle. Le diagnostic ne donne alors aucun conseil Pr.
+
+Le bouton **Snapshot EEPROM complet** (télécharge toute l'EEPROM en JSON, lecture seule) est dans sa propre carte « Snapshot EEPROM », pour tous les types : utile au diagnostic et pour comparer avant et après un réglage.
+
 **Colonnes** :
 - **Pr** : numéro Micronova I023 aria (=Pr01→Pr30 approx)
 - **EEPROM** : adresse hex physique (=0x40+N)

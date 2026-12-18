@@ -177,15 +177,18 @@ describe('poele', () => {
     expect(toastState.text).toContain('Valeur invalide');
     await click('Annuler');
   });
-  it('maintenance : sans table Pr pour le type, octets bruts en lecture seule et diagnostic sans conseil Pr', async () => {
+  it('maintenance : sans table Pr pour le type, pas de parametres techniciens, diagnostic sans conseil Pr, instantane toujours la', async () => {
     box.prTable = false;
     await click('Rafraîchir valeurs');
     const text = app.text();
-    expect(text).toContain('La table Pr01-Pr30 n\'est vérifiée que pour I_VENT');
-    expect(text).toContain('(non identifié pour ce type)');
+    expect(text).not.toContain('Paramètres techniciens (UT04)');
     expect(text).not.toContain('Coclea (vis pellet) fortement sous factory');
     expect(app.findAll('button').filter(x => x.attributes('aria-label')?.startsWith('Modifier'))).toHaveLength(0);
+    expect(text).toContain('Snapshot EEPROM complet');
     box.prTable = true;
+    await go('stove/conso');   // la carte a disparu avec son bouton : la page se relit en revenant
+    await go('stove/maint');
+    expect(app.text()).toContain('Paramètres techniciens (UT04)');
   });
   it('maintenance : sans ecriture acceptee par le firmware, aucun parametre ne se modifie', async () => {
     box.prWrite = false;

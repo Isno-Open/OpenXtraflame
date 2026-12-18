@@ -65,10 +65,6 @@ export function deviation(raw: number | undefined, def: TechParamDef): Deviation
 export const editable = (raw: number | undefined, def: TechParamDef, writable: boolean): boolean =>
   writable && raw != null && def.safety !== SAFETY.danger;
 
-/* Sans table Pr pour le type en service, les octets bruts de la zone Pr (0x40 a 0x5F) se montrent sans libelle, sans
-   valeur factory et sans ecriture : ces adresses y portent d'autres reglages. */
-export const PR_RAW_FIRST = 0x40, PR_RAW_LAST = 0x5F;
-
 /* Une conclusion du diagnostic : son titre, son detail (texte et valeurs), et ce qu'il recommande. */
 export interface Diagnosis { severity: Severity; title: Message; detail: [Message, ...(string | number)[]]; advice: Message }
 
