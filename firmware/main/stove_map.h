@@ -64,6 +64,13 @@ typedef struct {
      * 7=dim), heure, minute, jour, mois, année (2 chiffres). Seulement là où
      * elle a été vérifiée ; SM_NA ailleurs. */
     uint16_t clock;
+    /* Les 5 dernières alarmes gardées par le poêle, la plus récente d'abord.
+     * Codes en EEPROM 0xE0-0xE4 (banque 0 pour tous les types) ; minute, heure
+     * et jour du mois (octets simples, pas du BCD) à al_hist +0..4, +5..9 et
+     * +10..14. al_hist suit la banque du compteur d'heures : 0xC0 en banque 0
+     * (Teodora Evo, I_VENT), 0x1C0 en banque 1 (Terry Plus, I_CANAL_2), les
+     * deux vérifiés en 2026-12 ; les autres types suivent la même règle. */
+    uint16_t al_hist;
 
     /* RAM */
     uint16_t tamb, th20, mod, causa_st7, serbatoio_vuoto, t_camera;

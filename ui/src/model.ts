@@ -139,6 +139,29 @@ export function alarmText(code: number, model: StoveModel | undefined): string {
   return isAlarmKey(key) ? t(ALARM_KEY_LABEL[key]) : key;
 }
 
+/* L'historique d'alarmes du poele, date. Le poele ne garde que le jour du mois, l'heure et la minute : le mois et
+   l'annee sont deduits de son horloge en remontant le temps, de la plus recente a la plus ancienne. Une ligne plus
+   « tard dans le mois » que celle qui la suit (ou que l'horloge, pour la premiere) est du mois d'avant. Un mois sans
+   aucune alarme ne se voit pas : la date reste une estimation, d'ou month null sans horloge. */
+export interface StoveAlarmLine { code: number; day: number; hour: number; minute: number; month: number | null; year: number | null }
+export function stoveAlarmLog(model: StoveModel | undefined): StoveAlarmLine[] | null {
+  if (!model?.alarm_log) return null;
+  const at = (d: number, h: number, m: number): number => (d * 24 + h) * 60 + m;
+  const clock = model.clock;
+  let month = clock?.month ?? null;
+  let year = clock?.year ?? null;
+  let next = clock ? at(clock.day, clock.hour, clock.minute) : null;
+  return model.alarm_log.map(e => {
+    const here = at(e.day, e.hour, e.minute);
+    if (month !== null && year !== null && next !== null && here > next) {
+      month -= 1;
+      if (month === 0) { month = 12; year -= 1; }
+    }
+    next = here;
+    return { ...e, month, year };
+  });
+}
+
 /* Un choix de la liste « Modele de poele » : le type ecrit dans la configuration (0 = aucun choix), et le modele
    commercial, garde dans le navigateur pour l'affichage. */
 export interface ModelChoice { type: number; model: string; label: string }

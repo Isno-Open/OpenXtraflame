@@ -17,7 +17,7 @@ import {
   PR_RAW_FIRST, PR_RAW_LAST, PR_TABLE, RAW_MAX, RAW_MIN, allClearText, byAddress, deviation, diagnose, editable, scaled,
   type Diagnosis, type TechParamDef,
 } from '../../maintenance';
-import { alarmText, registerRows, withUnit } from '../../model';
+import { alarmText, registerRows, stoveAlarmLog, withUnit } from '../../model';
 import { ask } from '#isno-ui/ask';
 import OpCard from '#isno-ui/components/OpCard.vue';
 import OpButton from '#isno-ui/components/OpButton.vue';
@@ -143,6 +143,20 @@ const alarmRows = computed(() => (alarms.value ?? []).slice().reverse().map(e =>
   duration: e.ts_start && e.ts_end && e.ts_end > e.ts_start ? `${Math.round((e.ts_end - e.ts_start) / SECONDS_PER_MINUTE)} min` : '-',
   code: `0x${e.code.toString(16).padStart(2, '0')}`, type: alarmText(e.code, model.value),
 })));
+
+/* L'historique garde par le poele lui-meme (5 lignes, la plus recente d'abord) : absent tant qu'il n'est pas lu, et
+   pour un type qui ne l'a pas. */
+const stoveLogColumns = computed<Column[]>(() => [
+  { key: 'date', label: t('Date') }, { key: 'code', label: t('Code'), mono: true }, { key: 'type', label: t('Type') },
+]);
+const hhmm = (h: number, m: number): string => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+const stoveLogRows = computed(() => stoveAlarmLog(model.value)?.map((e, i) => ({
+  key: i,
+  date: e.month !== null && e.year !== null
+    ? new Date(e.year, e.month - 1, e.day, e.hour, e.minute).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+    : t('le {0} à {1}', e.day, hhmm(e.hour, e.minute)),
+  code: `0x${e.code.toString(16).padStart(2, '0')}`, type: alarmText(e.code, model.value),
+})) ?? null);
 </script>
 
 <template>
@@ -208,6 +222,11 @@ const alarmRows = computed(() => (alarms.value ?? []).slice().reverse().map(e =>
           </div>
         </div>
       </div>
+    </OpCard>
+
+    <OpCard v-if="stoveLogRows" :title="t('Historique du poêle')"
+            :sub="t('Les 5 dernières alarmes gardées par le poêle lui-même, relues à chaque alarme. Le poêle ne garde que le jour et l\'heure : le mois est déduit de son horloge.')">
+      <OpTable :columns="stoveLogColumns" :rows="stoveLogRows" :row-key="r => r.key" :empty="t('Aucune alarme gardée par le poêle')" />
     </OpCard>
 
     <OpCard :title="t('Historique alarmes')" :sub="t('20 dernières alarmes avec durée. Persisté en NVS.')">
