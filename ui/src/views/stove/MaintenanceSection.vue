@@ -143,7 +143,10 @@ const alarmRows = computed(() => (alarms.value ?? []).slice().reverse().map(e =>
   <div class="grid">
     <OpCard :title="t('Auto-diagnostic combustion')" :sub="t('Analyse basée sur les métriques live du poêle. Recommandations data-driven.')">
       <div class="list">
-        <OpStatline v-if="loadError" :tone="TONE.danger">{{ t('Erreur chargement : {0}', loadError) }}</OpStatline>
+        <!-- Le bouton « Rafraîchir valeurs » est dans une carte qui n'existe qu'une fois les parametres lus : sans lui,
+             un premier chargement en echec ne se relancerait qu'en quittant l'onglet. -->
+        <OpStatline v-if="loadError" :tone="TONE.danger">{{ t('Erreur chargement : {0}', loadError) }}
+          <OpButton small @click="load">{{ t('Réessayer') }}</OpButton></OpStatline>
         <OpStatline v-else-if="!stove || !techRead" :tone="TONE.neutral">{{ t('Chargement...') }}</OpStatline>
         <OpStatline v-else-if="!diagnoses.length" :tone="TONE.ok">{{ allClearText(prTable) }}</OpStatline>
         <OpStatline v-for="d in diagnoses" :key="d.title" :tone="TONE_OF[d.severity]">

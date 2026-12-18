@@ -190,6 +190,17 @@ describe('poele', () => {
     await go('stove/maint');
     expect(app.text()).toContain('Paramètres techniciens (UT04)');
   });
+  it('maintenance : un premier chargement en echec se relance sur place', async () => {
+    box.techFails = true;
+    await go('stove/conso');
+    await go('stove/maint');
+    expect(app.text()).toContain('Erreur chargement');
+    expect(app.text()).not.toContain('Paramètres techniciens (UT04)');
+    box.techFails = false;
+    await click('Réessayer');
+    expect(app.text()).not.toContain('Erreur chargement');
+    expect(app.text()).toContain('Paramètres techniciens (UT04)');
+  });
   it('maintenance : sans ecriture acceptee par le firmware, aucun parametre ne se modifie', async () => {
     box.prWrite = false;
     await click('Rafraîchir valeurs');
