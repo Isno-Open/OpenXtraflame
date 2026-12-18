@@ -71,11 +71,22 @@ describe('tableau de bord, selon le poele', () => {
     box.stove = {};
     await settle(5000);
   });
-  it('en alarme, la note dit de l\'acquitter sur l\'ecran du poele', async () => {
-    expect(app.text()).not.toContain('à acquitter sur l\'écran du poêle');
-    box.stove = { state: STOVE_STATE.alarm };
+  it('en alarme, la case Etat dit seulement Alarme et son nom ; elle mene a Maintenance, avec l\'aide du manuel', async () => {
+    box.stove = { state: STOVE_STATE.alarm, alarm_code: 144 };
     await settle(5000);
-    expect(app.text()).toContain('à acquitter sur l\'écran du poêle');
+    expect(app.text()).toContain('Porte ouverte (réservoir, foyer ou tiroir à cendres)');
+    expect(app.text()).not.toContain('Bien fermer le réservoir');               // l'aide reste dans Maintenance
+    expect(app.text()).not.toContain('Chaque bouton n\'est actif');
+    await app.find('button.alarm').trigger('click');
+    await settle();
+    expect(location.hash).toBe('#stove/maint');
+    await settle(5000);
+    expect(app.text()).toContain('à acquitter sur l\'écran du poêle');          // etat 8 : sur l'ecran du poele
+    expect(app.text()).toContain('Bien fermer le réservoir, la porte et le tiroir à cendres');
+    await go('dashboard');
+    box.stove = { state: 1, alarm_code: 4 };                                    // allumage : le registre vaut 4 un instant
+    await settle(5000);
+    expect(app.find('button.alarm').exists()).toBe(false);
     box.stove = {};
     await settle(5000);
   });
@@ -214,9 +225,10 @@ describe('poele', () => {
     await settle(5000);
   });
   it('maintenance : alarme active, nommee selon le type', async () => {
-    box.stove = { alarm_code: 144 };
+    box.stove = { state: STOVE_STATE.alarm, alarm_code: 144 };
     await settle(5000);
-    expect(app.text()).toContain('Code alarme actuel: 0x90 (Porte ouverte (réservoir, foyer ou tiroir à cendres)).');
+    expect(app.text()).toContain('Code alarme actuel: 0x90 (Porte ouverte (réservoir, foyer ou tiroir à cendres)). Réservoir, porte ou tiroir à cendres ouverts');
+    expect(app.text()).toContain('vérifier l\'entrée d\'air.');   // le conseil vient du manuel
     box.stove = {};
     await settle(5000);
   });
