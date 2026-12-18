@@ -395,6 +395,9 @@ void mn_get_snapshot(mn_stove_state_snapshot_t *out)
     }
 }
 
+/* Défini avec la tâche du bus : relecture de l'historique d'alarmes du poêle. */
+static volatile bool mn_hist_pending;
+
 /* Mise à jour snapshot depuis shadow RAM après chaque frame reçue */
 static void update_snapshot_from_shadow(void)
 {
@@ -417,6 +420,17 @@ static void update_snapshot_from_shadow(void)
     mn_snapshot.stove_type      = mn_detected_stove_type();
     {
         mn_snapshot.alarm_code = mn_ram_shadow[MN_RAM_ALLARM];
+        /* Une alarme qui commence ou finit : le poêle a pu ajouter une ligne
+         * à son historique, il est relu (20 lectures, une seule fois). */
+        {
+            static bool hist_code_seen = false;
+            static uint8_t hist_code = 0;
+            if (mn_alarm_seen) {
+                if (hist_code_seen && mn_snapshot.alarm_code != hist_code) mn_hist_pending = true;
+                hist_code = mn_snapshot.alarm_code;
+                hist_code_seen = true;
+            }
+        }
         /* Historique : seulement une fois le registre d'alarme vraiment lu
          * (au boot l'ombre vaut 0 et fermerait à tort une alarme en cours)
          * et l'heure valide (SNTP). On compare au dernier code CONNU de
@@ -557,6 +571,16 @@ static int hot_n = 0;
  * quand le type choisi change. */
 static stove_type_t poll_lists_type = STOVE_TYPE_UNKNOWN;
 
+/* Historique d'alarmes du poêle (5 codes + minute, heure, jour) : 20 adresses
+ * qui ne changent qu'avec une alarme. Pas dans la liste froide : elles sont
+ * lues une fois au démarrage, puis à chaque changement du code d'alarme, à la
+ * place de tours de la liste froide (une transaction par tick, comme toujours). */
+#define HIST_N 20
+static uint16_t hist_addrs[HIST_N];
+static int hist_n = 0;
+static volatile bool mn_hist_pending = true;
+static int hist_idx = 0;
+
 /* Un registre est lu en continu s'il est dans la liste chaude ou dans la froide. */
 static bool mn_is_polled(uint16_t addr)
 {
@@ -657,6 +681,14 @@ static void build_poll_lists(stove_type_t t)
      * Le watcher passif (=save NVS à chaque cycle) reste désactivé : c'était le
      * vrai coupable du brick 2026-07-09 (=NVS write flood + saturation). */
     for (int i = 0; i < 0x40; i++) poll_list_add(0x140 + i);
+
+    hist_n = 0;
+    if (m->al_hist != SM_NA) {
+        for (int i = 0; i < 5; i++)  hist_addrs[hist_n++] = (uint16_t)(MN_EEP_ALARM_LOG_CODES + i);
+        for (int i = 0; i < 15; i++) hist_addrs[hist_n++] = (uint16_t)(m->al_hist + i);
+    }
+    hist_idx = 0;
+    mn_hist_pending = true;   /* nouveau type : relire son historique */
 
     poll_lists_type = t;
     ESP_LOGI(TAG, "poll lists for %s: %d hot, %d cold", m->name, hot_n, poll_list_count);
@@ -993,6 +1025,11 @@ static void mn_slave_task(void *arg)
         if (hot_turn && hot_n > 0) {
             mn_do_transaction(0x00, hot_addrs[hot_idx % hot_n], 0);
             hot_idx = (hot_idx + 1) % hot_n;
+        } else if (mn_hist_pending && hist_n > 0) {
+            /* Historique du poêle demandé : ce tour-ci à la place de la liste
+             * froide, jusqu'à ce que les 20 adresses soient lues. */
+            mn_do_transaction(0x00, hist_addrs[hist_idx], 0);
+            if (++hist_idx >= hist_n) { hist_idx = 0; mn_hist_pending = false; }
         } else if (poll_list_count > 0) {
             uint16_t addr = poll_list[poll_idx % poll_list_count];
             mn_do_transaction(0x00, addr, 0);
@@ -1774,6 +1811,31 @@ char *mn_stove_extra_json(void)
                 cJSON_AddNumberToObject(ck, "month",  v[4]);
                 cJSON_AddNumberToObject(ck, "year",   2000 + v[5]);
                 cJSON_AddItemToObject(o, "clock", ck);
+            }
+        }
+        /* Historique d'alarmes du poêle, la plus récente d'abord : rendu
+         * seulement quand ses 20 octets ont été lus. Une ligne vide (code 0 ou
+         * 0xFF) ou une heure impossible est sautée. Le mois et l'année ne sont
+         * pas gardés par le poêle : la page les déduit de son horloge. */
+        if (hist_n == HIST_N) {
+            bool known = true;
+            for (int i = 0; i < hist_n; i++) if (!mn_ram_known_flag[hist_addrs[i]]) known = false;
+            if (known) {
+                cJSON *lg = cJSON_CreateArray();
+                for (int i = 0; i < 5; i++) {
+                    uint8_t code = mn_ram_shadow[MN_EEP_ALARM_LOG_CODES + i];
+                    uint8_t mi = mn_ram_shadow[m->al_hist + i];
+                    uint8_t hr = mn_ram_shadow[m->al_hist + 5 + i];
+                    uint8_t dy = mn_ram_shadow[m->al_hist + 10 + i];
+                    if (code == 0 || code == 0xFF || mi > 59 || hr > 23 || dy < 1 || dy > 31) continue;
+                    cJSON *e = cJSON_CreateObject();
+                    cJSON_AddNumberToObject(e, "code",   code);
+                    cJSON_AddNumberToObject(e, "day",    dy);
+                    cJSON_AddNumberToObject(e, "hour",   hr);
+                    cJSON_AddNumberToObject(e, "minute", mi);
+                    cJSON_AddItemToArray(lg, e);
+                }
+                cJSON_AddItemToObject(o, "alarm_log", lg);
             }
         }
         xSemaphoreGive(mn_mutex);

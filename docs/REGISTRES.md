@@ -78,6 +78,17 @@ Codes du menu technicien de la télécommande sur ce poêle (2026-12-14) : `A9` 
 
 Les adresses à trois chiffres de la table (`0x1EA`...) sont dans la **banque EEPROM 1** : lecture `loc 0x21`, pas `0x20`.
 
+**Historique des alarmes du poêle (2026-12-17) : les 5 dernières, la plus récente d'abord.** Trouvé par deux balayages de l'EEPROM en lecture seule, poêle éteint, puis confirmé sur une Teodora Evo (`I_VENT`). Les codes sont en banque 0 pour les deux types ; la minute, l'heure et le jour du mois sont des octets simples (pas du BCD), dans la même banque que le compteur d'heures du type. Le poêle ne garde ni le mois ni l'année.
+
+| Donnée | Terry Plus (`I_CANAL_2`) | Teodora Evo (`I_VENT`) |
+|---|---|---|
+| codes | `0xE0` à `0xE4` | `0xE0` à `0xE4` |
+| minutes | `0x1C0` à `0x1C4` | `0xC0` à `0xC4` |
+| heures | `0x1C5` à `0x1C9` | `0xC5` à `0xC9` |
+| jours du mois | `0x1CA` à `0x1CE` | `0xCA` à `0xCE` |
+
+Sur la Terry, les cinq lignes correspondaient à la minute près à l'historique du module (`/api/history/alarms`), à la minute d'écart de l'horloge du poêle près, et l'alarme 16 du 17/12 à 05:05 y est entrée en tête. Sur la Teodora, la ligne la plus récente (32 le 6 à 20:56) correspond à l'alarme vue par Home Assistant à 20:47, son horloge avançant de 10 minutes ; la banque 1 y est vide (`0xFF`). Le firmware prend la banque du compteur d'heures pour chaque type (`al_hist` dans `stove_map.c`) : vérifié sur ces deux types, les autres suivent la même règle sans relevé.
+
 **Paramètres du menu 55 (« Parametri default ») : pas lisibles sur le bus.** Le menu technique de l'écran montre 15 paramètres (vis P1 15, fumées allumage 1650 et P1 1300, ventilation P1 120 V, P5 150 V, extinction 150 V, préchargement 80 s, Var vis 0, Var extracteur 0, canaux Z1 et Z2 : P1 150 V, P5 165 V, extinction 160 V). Aucune de ces valeurs ne se trouve dans les banques EEPROM 0 et 1 ni dans la RAM, lues en entier le 2026-12-12 ; `loc 0x22` ne répond pas. Passer Var vis et Var extracteur de 0 à 2 et 5 depuis l'écran ne change que l'EEPROM `0xEE`, qui ne contient pas les valeurs : 3 au départ, 44, 38, puis 36 une fois les deux remises à 0. Ces paramètres restent sans doute dans le panneau de l'écran ou dans le programme de la carte.
 
 **Programmes horaires des canaux (2026-12-16) : banque EEPROM 1.** Trouvés avec le balayage de la banque 1 (`/api/eeprom1/scan`). Chaque valeur a été changée depuis la télécommande puis relue, sauf celles marquées « par le schéma ». Même structure que le chrono principal : 10 octets par programme (début, fin, 7 jours, puis un octet), heures en N × 10 min avec 144 = OFF, jours 1 = actif, 0 ou 255 = inactif (255 : jour jamais réglé, affiché OFF). Le bloc de CRONO CAN 2 est celui de CAN 1 décalé de `0x30`.
