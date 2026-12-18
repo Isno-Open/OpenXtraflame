@@ -142,8 +142,11 @@ export function alarmText(code: number, model: StoveModel | undefined): string {
 /* L'historique d'alarmes du poele, date. Le poele ne garde que le jour du mois, l'heure et la minute : le mois et
    l'annee sont deduits de son horloge en remontant le temps, de la plus recente a la plus ancienne. Une ligne plus
    « tard dans le mois » que celle qui la suit (ou que l'horloge, pour la premiere) est du mois d'avant. Un mois sans
-   aucune alarme ne se voit pas : la date reste une estimation, d'ou month null sans horloge. */
+   aucune alarme ne se voit pas : la date reste une estimation, d'ou month null sans horloge.
+   L'horloge est relue avec la liste lente : elle peut avoir quelques minutes de retard sur une alarme toute recente.
+   Contre elle seule, une marge d'une heure evite de prendre cette alarme pour une du mois d'avant. */
 export interface StoveAlarmLine { code: number; day: number; hour: number; minute: number; month: number | null; year: number | null }
+const CLOCK_SLACK_MINUTES = 60;
 export function stoveAlarmLog(model: StoveModel | undefined): StoveAlarmLine[] | null {
   if (!model?.alarm_log) return null;
   const at = (d: number, h: number, m: number): number => (d * 24 + h) * 60 + m;
@@ -151,13 +154,15 @@ export function stoveAlarmLog(model: StoveModel | undefined): StoveAlarmLine[] |
   let month = clock?.month ?? null;
   let year = clock?.year ?? null;
   let next = clock ? at(clock.day, clock.hour, clock.minute) : null;
+  let slack = CLOCK_SLACK_MINUTES;
   return model.alarm_log.map(e => {
     const here = at(e.day, e.hour, e.minute);
-    if (month !== null && year !== null && next !== null && here > next) {
+    if (month !== null && year !== null && next !== null && here > next + slack) {
       month -= 1;
       if (month === 0) { month = 12; year -= 1; }
     }
     next = here;
+    slack = 0;
     return { ...e, month, year };
   });
 }

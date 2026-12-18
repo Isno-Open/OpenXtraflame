@@ -578,11 +578,18 @@ static stove_type_t poll_lists_type = STOVE_TYPE_UNKNOWN;
 #define HIST_N 20
 static uint16_t hist_addrs[HIST_N];
 static int hist_n = 0;
+/* mn_hist_pending = un tour est demandé ; hist_active = un tour est en cours.
+ * La demande est effacée quand le tour commence : une alarme qui change
+ * pendant un tour en redemande un autre, lancé dès la fin de celui-ci. */
 static volatile bool mn_hist_pending = true;
+static bool hist_active = false;
 static int hist_idx = 0;
+static int hist_ok = 0;   /* lectures réussies pendant le tour en cours */
 /* Un tour où une lecture n'a pas abouti (poêle qui ne répond pas encore juste
  * après le démarrage, somme fausse) : nouveau tour 30 s plus tard, sinon
- * l'historique resterait absent jusqu'à la prochaine alarme. 0 = rien prévu. */
+ * l'historique resterait absent jusqu'à la prochaine alarme. Compté sur les
+ * lectures de CE tour : un registre connu d'un tour précédent ne compte pas.
+ * 0 = rien prévu. */
 #define HIST_RETRY_MS 30000
 static TickType_t hist_retry_at = 0;
 
@@ -693,6 +700,8 @@ static void build_poll_lists(stove_type_t t)
         for (int i = 0; i < 15; i++) hist_addrs[hist_n++] = (uint16_t)(m->al_hist + i);
     }
     hist_idx = 0;
+    hist_ok = 0;
+    hist_active = false;
     hist_retry_at = 0;
     mn_hist_pending = true;   /* nouveau type : relire son historique */
 
@@ -1028,7 +1037,7 @@ static void mn_slave_task(void *arg)
          * tour de la liste prioritaire ; la liste froide porte le reste. */
         static int hot_idx = 0;
         static bool hot_turn = true;
-        if (!mn_hist_pending && hist_retry_at != 0
+        if (!mn_hist_pending && !hist_active && hist_retry_at != 0
             && (int32_t)(xTaskGetTickCount() - hist_retry_at) >= 0) {
             hist_retry_at = 0;
             mn_hist_pending = true;
@@ -1036,16 +1045,22 @@ static void mn_slave_task(void *arg)
         if (hot_turn && hot_n > 0) {
             mn_do_transaction(0x00, hot_addrs[hot_idx % hot_n], 0);
             hot_idx = (hot_idx + 1) % hot_n;
-        } else if (mn_hist_pending && hist_n > 0) {
+        } else if ((hist_active || mn_hist_pending) && hist_n > 0) {
             /* Historique du poêle demandé : ce tour-ci à la place de la liste
              * froide, jusqu'à ce que les 20 adresses soient lues. */
-            mn_do_transaction(0x00, hist_addrs[hist_idx], 0);
+            if (!hist_active) {
+                hist_active = true;
+                mn_hist_pending = false;
+                hist_idx = 0;
+                hist_ok = 0;
+            }
+            uint16_t ha = hist_addrs[hist_idx];
+            if (mn_do_transaction(0x00, ha, 0) && mn_ram_known_flag[ha]) hist_ok++;
             if (++hist_idx >= hist_n) {
                 hist_idx = 0;
-                mn_hist_pending = false;
-                bool all = true;
-                for (int i = 0; i < hist_n; i++) if (!mn_ram_known_flag[hist_addrs[i]]) all = false;
-                hist_retry_at = all ? 0 : xTaskGetTickCount() + pdMS_TO_TICKS(HIST_RETRY_MS);
+                hist_active = false;
+                hist_retry_at = (hist_ok == hist_n)
+                    ? 0 : xTaskGetTickCount() + pdMS_TO_TICKS(HIST_RETRY_MS);
             }
         } else if (poll_list_count > 0) {
             uint16_t addr = poll_list[poll_idx % poll_list_count];
@@ -1831,9 +1846,12 @@ char *mn_stove_extra_json(void)
             }
         }
         /* Historique d'alarmes du poêle, la plus récente d'abord : rendu
-         * seulement quand ses 20 octets ont été lus. Une ligne vide (code 0 ou
-         * 0xFF) ou une heure impossible est sautée. Le mois et l'année ne sont
-         * pas gardés par le poêle : la page les déduit de son horloge. */
+         * seulement quand ses 20 octets ont été lus. Une ligne vide (code 0)
+         * ou une heure impossible est sautée. Le code 0xFF est une vraie
+         * alarme (blackout pendant l'allumage) : gardé si son heure est
+         * valide ; une case jamais écrite (0xFF partout) tombe sur l'heure
+         * impossible. Le mois et l'année ne sont pas gardés par le poêle :
+         * la page les déduit de son horloge. */
         if (hist_n == HIST_N) {
             bool known = true;
             for (int i = 0; i < hist_n; i++) if (!mn_ram_known_flag[hist_addrs[i]]) known = false;
@@ -1844,7 +1862,7 @@ char *mn_stove_extra_json(void)
                     uint8_t mi = mn_ram_shadow[m->al_hist + i];
                     uint8_t hr = mn_ram_shadow[m->al_hist + 5 + i];
                     uint8_t dy = mn_ram_shadow[m->al_hist + 10 + i];
-                    if (code == 0 || code == 0xFF || mi > 59 || hr > 23 || dy < 1 || dy > 31) continue;
+                    if (code == 0 || mi > 59 || hr > 23 || dy < 1 || dy > 31) continue;
                     cJSON *e = cJSON_CreateObject();
                     cJSON_AddNumberToObject(e, "code",   code);
                     cJSON_AddNumberToObject(e, "day",    dy);

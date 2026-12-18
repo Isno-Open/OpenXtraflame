@@ -102,8 +102,9 @@ Exposé MQTT :
 
 **Historique du poêle** (carte au-dessus de l'historique du module) : les 5 dernières alarmes que le poêle garde lui-même dans son EEPROM, la plus récente d'abord (adresses : docs/REGISTRES.md). Elles comptent aussi les alarmes survenues module éteint.
 - Lecture seule : les 20 octets (5 codes, minute, heure, jour) sont lus au démarrage puis à chaque changement du code d'alarme, à la place de tours de la liste froide. Le rythme du bus ne change pas, rien n'est écrit en NVS ni dans le poêle.
-- Exposé dans `/status.json`, `stove.model.alarm_log` : `[{code, day, hour, minute}]`, seulement une fois les 20 octets lus. Une ligne vide (code 0 ou `0xFF`) est sautée.
-- Le poêle ne garde ni le mois ni l'année : la page les déduit de l'horloge du poêle, en remontant le temps (une ligne plus tard dans le mois que la suivante est du mois d'avant). Un mois entier sans alarme ne se voit pas.
+  Une alarme qui change pendant une lecture en redemande une à la fin. Si une des 20 lectures de ce tour échoue (poêle qui ne répond pas encore, somme fausse), un nouveau tour part 30 s plus tard.
+- Exposé dans `/status.json`, `stove.model.alarm_log` : `[{code, day, hour, minute}]`, seulement une fois les 20 octets lus. Une ligne vide (code 0) ou à l'heure impossible est sautée. Le code `0xFF` (blackout pendant l'allumage) est gardé ; une case jamais écrite (`0xFF` partout) tombe sur l'heure impossible.
+- Le poêle ne garde ni le mois ni l'année : la page les déduit de l'horloge du poêle, en remontant le temps (une ligne plus tard dans le mois que la suivante est du mois d'avant). L'horloge relue peut retarder de quelques minutes : face à elle, une marge d'une heure évite de mettre une alarme toute récente au mois d'avant. Un mois entier sans alarme ne se voit pas.
 - La banque EEPROM est celle du compteur d'heures du type (`al_hist`, `stove_map.c`).
 
 ### 5. Recovery
