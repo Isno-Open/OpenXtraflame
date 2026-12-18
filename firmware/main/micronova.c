@@ -580,6 +580,11 @@ static uint16_t hist_addrs[HIST_N];
 static int hist_n = 0;
 static volatile bool mn_hist_pending = true;
 static int hist_idx = 0;
+/* Un tour où une lecture n'a pas abouti (poêle qui ne répond pas encore juste
+ * après le démarrage, somme fausse) : nouveau tour 30 s plus tard, sinon
+ * l'historique resterait absent jusqu'à la prochaine alarme. 0 = rien prévu. */
+#define HIST_RETRY_MS 30000
+static TickType_t hist_retry_at = 0;
 
 /* Un registre est lu en continu s'il est dans la liste chaude ou dans la froide. */
 static bool mn_is_polled(uint16_t addr)
@@ -688,6 +693,7 @@ static void build_poll_lists(stove_type_t t)
         for (int i = 0; i < 15; i++) hist_addrs[hist_n++] = (uint16_t)(m->al_hist + i);
     }
     hist_idx = 0;
+    hist_retry_at = 0;
     mn_hist_pending = true;   /* nouveau type : relire son historique */
 
     poll_lists_type = t;
@@ -1022,6 +1028,11 @@ static void mn_slave_task(void *arg)
          * tour de la liste prioritaire ; la liste froide porte le reste. */
         static int hot_idx = 0;
         static bool hot_turn = true;
+        if (!mn_hist_pending && hist_retry_at != 0
+            && (int32_t)(xTaskGetTickCount() - hist_retry_at) >= 0) {
+            hist_retry_at = 0;
+            mn_hist_pending = true;
+        }
         if (hot_turn && hot_n > 0) {
             mn_do_transaction(0x00, hot_addrs[hot_idx % hot_n], 0);
             hot_idx = (hot_idx + 1) % hot_n;
@@ -1029,7 +1040,13 @@ static void mn_slave_task(void *arg)
             /* Historique du poêle demandé : ce tour-ci à la place de la liste
              * froide, jusqu'à ce que les 20 adresses soient lues. */
             mn_do_transaction(0x00, hist_addrs[hist_idx], 0);
-            if (++hist_idx >= hist_n) { hist_idx = 0; mn_hist_pending = false; }
+            if (++hist_idx >= hist_n) {
+                hist_idx = 0;
+                mn_hist_pending = false;
+                bool all = true;
+                for (int i = 0; i < hist_n; i++) if (!mn_ram_known_flag[hist_addrs[i]]) all = false;
+                hist_retry_at = all ? 0 : xTaskGetTickCount() + pdMS_TO_TICKS(HIST_RETRY_MS);
+            }
         } else if (poll_list_count > 0) {
             uint16_t addr = poll_list[poll_idx % poll_list_count];
             mn_do_transaction(0x00, addr, 0);
