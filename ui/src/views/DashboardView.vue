@@ -7,13 +7,15 @@ import { computed, ref, watch } from 'vue';
 import api from '../api/index';
 import { refresh, state, toast, failureText } from '../store';
 import { firmwareText, t, type Message } from '../i18n/index';
-import { BUTTON, HTTP_CONFLICT, STOVE_COMMAND, STOVE_SETTING, STOVE_STATE, TONE, type StoveCommand, type StoveSetting } from '../domain';
+import { BUTTON, HTTP_CONFLICT, SECTION, STOVE_COMMAND, STOVE_SETTING, STOVE_STATE, TAB, TONE, type StoveCommand, type StoveSetting } from '../domain';
 import OpCard from '#isno-ui/components/OpCard.vue';
 import OpButton from '#isno-ui/components/OpButton.vue';
 import OpStatline from '#isno-ui/components/OpStatline.vue';
 import OpSelect, { type SelectOption } from '#isno-ui/components/OpSelect.vue';
 import MetricTile from '../components/domain/MetricTile.vue';
 import MetricGrid from '../components/domain/MetricGrid.vue';
+import { alarmText } from '../model';
+import { navigate } from '../router';
 
 const REFRESH_AFTER_SETTING_MS = 500;   // le module relit le poele avant de repondre au statut suivant
 const stove = computed(() => state.status?.stove ?? null);
@@ -62,8 +64,6 @@ const COMMAND_LABEL: Record<StoveCommand, Message> = {
 };
 /* La commande servirait maintenant : la decision du module, pas une regle recopiee ici. */
 const available = (cmd: StoveCommand): boolean => !!stove.value?.commands[cmd];
-/* En alarme (etat 8), le poele ignore souvent l'acquittement du bus (Terry Plus) : l'alarme se leve sur son ecran. */
-const alarmOnDisplay = computed(() => online.value && stove.value?.state === STOVE_STATE.alarm);
 async function command(cmd: StoveCommand): Promise<void> {
   try {
     await api.stoveCommand(cmd);
@@ -74,7 +74,17 @@ async function command(cmd: StoveCommand): Promise<void> {
     toast(e === HTTP_CONFLICT ? t('Commande refusée : poêle en alarme, extinction en cours ou état inconnu.') : t('Commande poêle refusée ({0})', failureText(e)));
   }
 }
-const stateText = computed(() => (stove.value ? firmwareText(stove.value.state_label) || t('état {0}', stove.value.state) : '-'));
+/* Le nom de l'alarme, seulement quand le poele est vraiment en alarme (8, 9) : a l'allumage le registre d'alarme
+   peut valoir un instant 4 (extracteur) sans que le poele soit en alarme (Terry Plus). */
+const alarmName = computed(() => {
+  const s = stove.value;
+  if (!inAlarm.value || !s?.alarm_code) return '';
+  return alarmText(s.alarm_code, s.model);
+});
+/* En alarme, la page reste sobre : « Alarme » et son nom ; le detail et l'aide du manuel sont dans Maintenance. */
+const inAlarm = computed(() => online.value && (stove.value?.state === STOVE_STATE.alarm || stove.value?.state === STOVE_STATE.memoryAlarm));
+const stateText = computed(() => (inAlarm.value ? t('Alarme') : stove.value ? firmwareText(stove.value.state_label) || t('état {0}', stove.value.state) : '-'));
+const openMaintenance = (): void => navigate(`${TAB.stove}/${SECTION.maintenance}`);
 </script>
 
 <template>
@@ -88,10 +98,11 @@ const stateText = computed(() => (stove.value ? firmwareText(stove.value.state_l
     </template>
     <div class="dash">
       <OpStatline :tone="online ? TONE.ok : TONE.danger"><b>{{ online ? t('En ligne') : t('Hors ligne') }}</b> · {{ stateText }}</OpStatline>
-      <OpStatline v-if="alarmOnDisplay" :tone="TONE.warning">{{ t('Alarme : à acquitter sur l\'écran du poêle, après avoir contrôlé le brasier.') }}</OpStatline>
-      <p class="hint">{{ t('Chaque bouton n\'est actif que dans les états où le poêle l\'accepte (comme le module d\'origine).') }}</p>
       <MetricGrid>
-        <MetricTile :label="t('État')" :value="stateText" />
+        <MetricTile v-if="inAlarm" :label="t('État')" :unit="alarmName">
+          <button type="button" class="alarm" :title="t('Détails dans Maintenance')" @click="openMaintenance">{{ t('Alarme') }} ›</button>
+        </MetricTile>
+        <MetricTile v-else :label="t('État')" :value="stateText" />
         <MetricTile v-if="stove?.setpoint_settable !== false" :label="t('Consigne ambiance')">
           <input v-model.number="setpoint" class="op-input edit" type="number" step="1" :min="stove?.setpoint_min" :max="stove?.setpoint_max"
                  :aria-label="t('Consigne ambiance')" ref="setpointInput" @keydown.enter="sendSetpoint">
@@ -116,4 +127,6 @@ const stateText = computed(() => (stove.value ? firmwareText(stove.value.state_l
 <style scoped>
 .dash{display:grid;gap:14px}
 .edit{width:5.5rem;font-size:1.15rem;text-align:center}
+.alarm{font:inherit;color:var(--warn);background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.alarm:hover,.alarm:focus-visible{text-decoration:underline}
 </style>

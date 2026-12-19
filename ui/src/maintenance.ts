@@ -2,7 +2,7 @@
 // l'auto-diagnostic de la combustion. Repris tels quels de l'ancienne page (script.js), en valeurs nommees.
 import { SAFETY, SEVERITY, STOVE_STATE, TONE, type Safety, type Severity, type Tone } from './domain';
 import type { StoveStatus, TechParam } from './api/types';
-import { UNIT, alarmText, type Unit } from './model';
+import { UNIT, alarmHelp, alarmText, type Unit } from './model';
 import { t, type Message } from './i18n/index';
 
 /* Table Pr01-Pr30 factory Micronova I023 aria (carte Teodora Evo I_VENT). Sources : PDF Sercatec MANUAL-AIRE-LED +
@@ -98,10 +98,13 @@ export function diagnose(stove: StoveStatus, params: readonly TechParam[], prTab
       detail: ['T fumées {0}°C < {1}°C en marche. Risque condensation + encrassement conduit.', stove.t_smoke, SMOKE_LOW_C],
       advice: prTable ? 'Vérifier étanchéité + augmenter Pr16-Pr22 (=aspiration).' : 'Vérifier étanchéité du conduit, faire contrôler l\'aspiration.' });
   }
-  if (stove.alarm_code) {
+  /* Seulement poele en alarme (8, 9) : a l'allumage le registre d'alarme peut valoir un instant 4 sans alarme. La cause
+     et la solution viennent du manuel quand il en donne. */
+  if (stove.alarm_code && (stove.state === STOVE_STATE.alarm || stove.state === STOVE_STATE.memoryAlarm)) {
+    const help = alarmHelp(stove.alarm_code, stove.model);
     out.push({ severity: SEVERITY.critical, title: 'Alarme active',
-      detail: ['Code alarme actuel: {0} ({1}).', `0x${stove.alarm_code.toString(16)}`, alarmText(stove.alarm_code, stove.model)],
-      advice: 'Voir historique + résoudre cause avant modifications.' });
+      detail: ['Code alarme actuel: {0} ({1}). {2}', `0x${stove.alarm_code.toString(16)}`, alarmText(stove.alarm_code, stove.model), help ? t(help.cause) : ''],
+      advice: help?.fix ?? 'Voir historique + résoudre cause avant modifications.' });
   }
   return out;
 }

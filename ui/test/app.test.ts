@@ -71,11 +71,22 @@ describe('tableau de bord, selon le poele', () => {
     box.stove = {};
     await settle(5000);
   });
-  it('en alarme, la note dit de l\'acquitter sur l\'ecran du poele', async () => {
-    expect(app.text()).not.toContain('à acquitter sur l\'écran du poêle');
-    box.stove = { state: STOVE_STATE.alarm };
+  it('en alarme, la case Etat dit seulement Alarme et son nom ; elle mene a Maintenance, avec l\'aide du manuel', async () => {
+    box.stove = { state: STOVE_STATE.alarm, alarm_code: 144 };
     await settle(5000);
-    expect(app.text()).toContain('à acquitter sur l\'écran du poêle');
+    expect(app.text()).toContain('Porte ouverte (réservoir, foyer ou tiroir à cendres)');
+    expect(app.text()).not.toContain('Bien fermer le réservoir');               // l'aide reste dans Maintenance
+    expect(app.text()).not.toContain('Chaque bouton n\'est actif');
+    await app.find('button.alarm').trigger('click');
+    await settle();
+    expect(location.hash).toBe('#stove/maint');
+    await settle(5000);
+    expect(app.text()).toContain('à acquitter sur l\'écran du poêle');          // etat 8 : sur l'ecran du poele
+    expect(app.text()).toContain('Bien fermer le réservoir, la porte et le tiroir à cendres');
+    await go('dashboard');
+    box.stove = { state: 1, alarm_code: 4 };                                    // allumage : le registre vaut 4 un instant
+    await settle(5000);
+    expect(app.find('button.alarm').exists()).toBe(false);
     box.stove = {};
     await settle(5000);
   });
@@ -224,9 +235,10 @@ describe('poele', () => {
     await settle(5000);
   });
   it('maintenance : alarme active, nommee selon le type', async () => {
-    box.stove = { alarm_code: 144 };
+    box.stove = { state: STOVE_STATE.alarm, alarm_code: 144 };
     await settle(5000);
-    expect(app.text()).toContain('Code alarme actuel: 0x90 (Porte ouverte (réservoir, foyer ou tiroir à cendres)).');
+    expect(app.text()).toContain('Code alarme actuel: 0x90 (Porte ouverte (réservoir, foyer ou tiroir à cendres)). Réservoir, porte ou tiroir à cendres ouverts');
+    expect(app.text()).toContain('vérifier l\'entrée d\'air.');   // le conseil vient du manuel
     box.stove = {};
     await settle(5000);
   });
@@ -296,6 +308,36 @@ describe('programmations', () => {
     await click('Enregistrer chrono');
     const body = posted('/api/chrono').at(-1)?.body;
     expect(body).toMatchObject({ programs: [{ id: 1, power: 3 }, { id: 2, power: 5 }, { id: 3 }, { id: 4 }] });
+  });
+  it('OFF a la place d\'une heure : lu, garde a l\'envoi, et decoche rend une heure', async () => {
+    await go('chrono');
+    const off = app.find('#chrono-3-start-off');
+    expect((off.element as HTMLInputElement).checked).toBe(true);
+    expect(app.find('#chrono-3-start').attributes('disabled')).toBeDefined();
+    expect((app.find('#chrono-1-start-off').element as HTMLInputElement).checked).toBe(false);
+    await app.find('#chrono-1-stop-off').setValue(true);
+    await click('Enregistrer chrono');
+    let body = posted('/api/chrono').at(-1)?.body;
+    expect(body).toMatchObject({ programs: [{ id: 1, start: '06:30', stop: 'OFF' }, { id: 2 }, { id: 3, start: 'OFF' }, { id: 4 }] });
+    await app.find('#chrono-1-stop-off').setValue(false);
+    await off.setValue(false);
+    await click('Enregistrer chrono');
+    body = posted('/api/chrono').at(-1)?.body;
+    expect(body).toMatchObject({ programs: [{ id: 1, stop: '08:00' }, { id: 2 }, { id: 3, start: '00:00' }, { id: 4 }] });
+  });
+  it('une heure se choisit en heures et en minutes de 10 en 10, le pas du poele', async () => {
+    await go('chrono');
+    const hour = app.find('#chrono-2-start'), min = app.find('#chrono-2-start-min');
+    expect(hour.findAll('option')).toHaveLength(24);
+    expect(min.findAll('option').map(o => o.text())).toEqual(['00', '10', '20', '30', '40', '50']);
+    expect((hour.element as HTMLSelectElement).value).toBe('06');
+    expect((min.element as HTMLSelectElement).value).toBe('30');
+    await hour.setValue('10');
+    await min.setValue('10');
+    await app.find('#chrono-2-stop-min').setValue('50');
+    await click('Enregistrer chrono');
+    const body = posted('/api/chrono').at(-1)?.body;
+    expect(body).toMatchObject({ programs: [{ id: 1 }, { id: 2, start: '10:10', stop: '08:50' }, { id: 3 }, { id: 4 }] });
   });
   it('des ecritures refusees par le module sont dites, et les modifs restent dans la page', async () => {
     box.chronoFailed = 4;

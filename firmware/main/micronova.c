@@ -19,6 +19,7 @@
  */
 
 #include <string.h>
+#include <strings.h>
 #include <ctype.h>
 #include <stdlib.h>
 #include <time.h>
@@ -928,17 +929,28 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
         superseded = mn_write_pending[reg_addr] != 0;
         taskEXIT_CRITICAL(&write_q_lock);
     }
-    const bool state_reg = !is_write && !superseded && reg_addr == MN_RAM_STOVE_STATE;
+    bool state_reg = !is_write && !superseded && reg_addr == MN_RAM_STOVE_STATE;
     const bool cksum_ok = cksum == expected_cksum;
     if (superseded) {
         ESP_LOGI(TAG, "read reg=0x%03X superseded by a queued write, ignored", reg_addr);
     } else if (reg_addr < MN_RAM_MAX && !(state_reg && !cksum_ok)) {
         mn_set_ram((mn_ram_addr_t)reg_addr, is_write ? value_to_write : value);
     }
-    if (state_reg && cksum_ok) mn_state_read = true;
     if (!is_write && reg_addr == MN_RAM_ALLARM) mn_alarm_seen = true;
-    if (reg_addr < MN_RAM_MAX)
+    /* La confirmation se décide sous le verrou de la file, APRÈS la mise en
+     * mémoire : une écriture mise en file entre le premier contrôle et ici
+     * laisserait sinon l'ancienne valeur marquée lue, et un enregistrement
+     * qui la remet serait sauté (relecture PR #27). Seule cette tâche vide la
+     * file : une écriture entrée pendant la lecture y est encore. La mémoire
+     * peut alors tenir l'ancienne valeur, non confirmée ; l'écriture en file
+     * la remplace en partant, et sa relecture la confirme. */
+    if (reg_addr < MN_RAM_MAX) {
+        taskENTER_CRITICAL(&write_q_lock);
+        if (!is_write && mn_write_pending[reg_addr] != 0) { superseded = true; state_reg = false; }
+        if (state_reg && cksum_ok) mn_state_read = true;
         mn_ram_known_flag[reg_addr] = (!is_write && cksum_ok && !superseded) ? 1 : 0;
+        taskEXIT_CRITICAL(&write_q_lock);
+    }
     mn_debug_push(MN_DIR_TX_REPLY, addr, is_write ? value_to_write : value);
 
     if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
@@ -1937,8 +1949,8 @@ char *mn_chrono_json(void)
             uint8_t sraw = mn_ram_shadow[base + 0];
             uint8_t praw = mn_ram_shadow[base + 1];
             char sfmt[8], pfmt[8];
-            snprintf(sfmt, sizeof(sfmt), "%02d:%02d", (sraw*10)/60, (sraw*10)%60);
-            snprintf(pfmt, sizeof(pfmt), "%02d:%02d", (praw*10)/60, (praw*10)%60);
+            mn_chrono_time_fmt(sraw, sfmt, sizeof(sfmt));   /* 144 = "OFF" */
+            mn_chrono_time_fmt(praw, pfmt, sizeof(pfmt));
             cJSON_AddStringToObject(p, "start",     sfmt);
             cJSON_AddStringToObject(p, "stop",      pfmt);
             cJSON_AddNumberToObject(p, "start_raw", sraw);
@@ -1960,6 +1972,23 @@ char *mn_chrono_json(void)
     char *s = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     return s;
+}
+
+void mn_chrono_time_fmt(uint8_t raw, char *out, size_t len)
+{
+    if (raw >= MN_CHRONO_TIME_OFF) snprintf(out, len, "OFF");
+    else snprintf(out, len, "%02d:%02d", (raw * 10) / 60, (raw * 10) % 60);
+}
+
+int mn_chrono_time_raw(const char *s)
+{
+    if (!s) return -1;
+    while (*s == ' ') s++;
+    if (strncasecmp(s, "OFF", 3) == 0) return MN_CHRONO_TIME_OFF;
+    int h = -1, m = -1;
+    if (sscanf(s, "%d:%d", &h, &m) != 2) return -1;
+    if (h < 0 || h > 23 || m < 0 || m > 59) return -1;
+    return (h * 60 + m) / 10;   /* 0..143 */
 }
 
 char *mn_stats_json(void)
@@ -1994,7 +2023,7 @@ char *mn_registers_live_json(void)
 #define LBL(addr, n, u, h) do { if ((addr) != SM_NA && N < 16) { \
         LABELS[N].a = (addr); LABELS[N].name = (n); LABELS[N].unit = (u); \
         LABELS[N].hint = (h); N++; } } while (0)
-    LBL(MN_RAM_STOVE_STATE, "MACHINE_STATE", "enum", "0x21 numérotation Micronova du bus : 0=Off 1=Allumage 2=Chargement 3=Ignition 4=En marche 5=Nettoyage brasier 6=Nettoyage final 7=Veille 8=Alarme 9=Alarme d'allumage (mesuré Teodora Evo 26/11 et Terry Plus 13/12 ; la table du cloud TotalControl est une autre numérotation)");
+    LBL(MN_RAM_STOVE_STATE, "MACHINE_STATE", "enum", "0x21 numérotation Micronova du bus : 0=Off 1=Allumage 2=Chargement 3=Ignition 4=En marche 5=Nettoyage brasier 6=Nettoyage final 7=Veille 8=Alarme 9=Alarme en attente de reset (mesuré Teodora Evo 26/11 et Terry Plus 13/12 ; la table du cloud TotalControl est une autre numérotation)");
     LBL(m->tamb,      "TAMB",       "°C",   "ambiante ×2 (÷2 pour °C)");
     LBL(m->th20,      "TH20",       "°C",   "eau ×2");
     if (m->t_fumes != SM_NA) LBL(m->t_fumes, "FUMES_TEMP", "°C", "sonde fumées du type (Terry Plus : RAM 0x15, sortie extracteur)");
@@ -2141,7 +2170,7 @@ char *mn_debug_dump_json(void)
 
 static const char *const mn_state_labels[MN_STATE_COUNT] = {
     "Off", "Allumage", "Chargement pellets", "Ignition", "En marche",
-    "Nettoyage brasier", "Nettoyage final", "Standby", "Alarme", "Alarme d'allumage",
+    "Nettoyage brasier", "Nettoyage final", "Standby", "Alarme", "Alarme, en attente de reset",
 };
 
 const char *mn_state_label(int state)

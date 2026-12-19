@@ -775,20 +775,15 @@ static esp_err_t handle_chrono(httpd_req_t *req)
             if (cJSON_IsBool(en) && prog_en_addr[idx] != SM_NA) {
                 CHRONO_WRITE(prog_en_addr[idx], cJSON_IsTrue(en) ? 1 : 0);
             }
-            /* HH:MM → raw × 10min : (H*60 + M) / 10 */
-            cJSON *st = cJSON_GetObjectItem(pr, "start");
-            if (cJSON_IsString(st)) {
-                int h = 0, m2 = 0;
-                if (sscanf(st->valuestring, "%d:%d", &h, &m2) == 2) {
-                    CHRONO_WRITE(base + 0, (h * 60 + m2) / 10);
-                }
-            }
-            cJSON *sp = cJSON_GetObjectItem(pr, "stop");
-            if (cJSON_IsString(sp)) {
-                int h = 0, m2 = 0;
-                if (sscanf(sp->valuestring, "%d:%d", &h, &m2) == 2) {
-                    CHRONO_WRITE(base + 1, (h * 60 + m2) / 10);
-                }
+            /* "HH:MM" → raw × 10 min : (H*60 + M) / 10, ou "OFF" → 144
+             * (mn_chrono_time_raw). Une heure invalide compte comme refusée ;
+             * une chaîne vide (champ effacé dans la page) n'écrit rien. */
+            for (int se = 0; se < 2; se++) {
+                cJSON *tj = cJSON_GetObjectItem(pr, se ? "stop" : "start");
+                if (!cJSON_IsString(tj) || !tj->valuestring[0]) continue;
+                int raw = mn_chrono_time_raw(tj->valuestring);
+                if (raw < 0) failed++;
+                else CHRONO_WRITE(base + se, raw);
             }
             cJSON *temp = cJSON_GetObjectItem(pr, "temp_c");
             if (cJSON_IsNumber(temp)) {

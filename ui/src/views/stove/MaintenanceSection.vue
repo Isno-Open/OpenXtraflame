@@ -12,7 +12,7 @@ import type { AlarmEvent, OkReply, TechParam } from '../../api/types';
 import { failureText, refresh, state, toast } from '../../store';
 import { rollbackFirmware } from '../../ota-actions';
 import { locale, t, type Message } from '../../i18n/index';
-import { BUTTON, SAFETY, SEVERITY, TONE, type Safety, type Severity, type Tone } from '../../domain';
+import { BUTTON, SAFETY, SEVERITY, STOVE_STATE, TONE, type Safety, type Severity, type Tone } from '../../domain';
 import {
   PR_RAW_FIRST, PR_RAW_LAST, PR_TABLE, RAW_MAX, RAW_MIN, allClearText, byAddress, deviation, diagnose, editable, scaled,
   type Diagnosis, type TechParamDef,
@@ -166,6 +166,8 @@ const stoveLogRows = computed(() => stoveAlarmLog(model.value)?.map((e, i) => ({
         <OpStatline v-if="loadError" :tone="TONE.danger">{{ t('Erreur chargement : {0}', loadError) }}</OpStatline>
         <OpStatline v-else-if="!stove || !techRead" :tone="TONE.neutral">{{ t('Chargement...') }}</OpStatline>
         <OpStatline v-else-if="!diagnoses.length" :tone="TONE.ok">{{ allClearText(prTable) }}</OpStatline>
+        <!-- En alarme (etat 8), le poele ignore souvent l'acquittement du bus (Terry Plus) : il se fait sur son ecran. -->
+        <OpStatline v-if="stove?.state === STOVE_STATE.alarm" :tone="TONE.warning">{{ t('Alarme : à acquitter sur l\'écran du poêle, après avoir contrôlé le brasier.') }}</OpStatline>
         <OpStatline v-for="d in diagnoses" :key="d.title" :tone="TONE_OF[d.severity]">
           <b>{{ t(d.title) }}</b><br>{{ detailText(d) }}<br><b>{{ t('Conseil :') }}</b> {{ t(d.advice) }}
         </OpStatline>
