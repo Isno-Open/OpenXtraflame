@@ -21,6 +21,11 @@ import os
 import re
 import sys
 
+# Pas de __pycache__ dans tools/ : rien d'engendre ne vit dans le depot.
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import check_board_reference  # noqa: E402  (voisin de ce fichier)
+
 # Les fichiers d'une version se nomment <prefixe>-<carte>-ota.bin (image seule, pour
 # la mise a jour) et <prefixe>-<carte>-full.bin (image complete, a 0x0), <carte> etant
 # l'id de boards/<carte>.json : la meme regle qu'OpenProfalux (openprofalux-<carte>-ota.bin).
@@ -68,7 +73,50 @@ def load(path):
         raise SystemExit("%s declare l'id %r : il doit etre %r, le nom du fichier" % (path, d.get("id"), stem))
     if not _ID.match(stem):
         raise SystemExit("id de carte %r : minuscules, chiffres et tirets seulement" % stem)
+    # Une copie de la declaration d'un autre depot (boards/reference/) ne compile pas si
+    # elle en diverge : le controle est ICI, donc a chaque construction, pas a cote.
+    errs = check_board_reference.check(path)
+    if errs:
+        raise SystemExit("\n".join(errs))
     return d
+
+
+# Les sortes de LED RGB que ce firmware sait piloter (`ui.led_rgb_kind`), et la macro
+# qui la nomme. Une autre sorte (adressable, WS2812) est refusee, pas ignoree.
+LED_RGB_KINDS = {"discrete": "STATUS_LED_KIND_RGB_DISCRETE"}
+LED_CHANNELS = ("red", "green", "blue")
+
+
+def led_rgb(d):
+    """La LED RGB declaree (`ui.led_rgb`), verifiee : (sorte, {canal: broche},
+    {canal: luminosite %}, active_high), ou None si la carte n'en a pas."""
+    ui = d.get("ui", {})
+    rgb = ui.get("led_rgb")
+    if rgb is None:
+        for k in ("led_rgb_kind", "led_brightness_pct"):
+            if k in ui:
+                raise SystemExit("%s : ui.%s declare sans ui.led_rgb" % (d["id"], k))
+        return None
+    if not isinstance(rgb, dict) or sorted(rgb) != sorted(LED_CHANNELS) or not all(
+            isinstance(rgb[c], int) and not isinstance(rgb[c], bool) and rgb[c] >= 0 for c in LED_CHANNELS):
+        raise SystemExit("%s : ui.led_rgb doit donner une broche a red, green et blue, pas %r" % (d["id"], rgb))
+    if len(set(rgb.values())) != len(LED_CHANNELS):
+        raise SystemExit("%s : ui.led_rgb donne deux couleurs a la meme broche (%r)" % (d["id"], rgb))
+    kind = ui.get("led_rgb_kind")
+    if kind not in LED_RGB_KINDS:
+        raise SystemExit("%s : ui.led_rgb_kind %r inconnu (attendu : %s)"
+                         % (d["id"], kind, ", ".join(sorted(LED_RGB_KINDS))))
+    bright = ui.get("led_brightness_pct")
+    if not isinstance(bright, dict) or sorted(bright) != sorted(LED_CHANNELS) or not all(
+            isinstance(bright[c], int) and not isinstance(bright[c], bool) and 0 <= bright[c] <= 100
+            for c in LED_CHANNELS):
+        raise SystemExit("%s : ui.led_brightness_pct doit donner un entier de 0 a 100 par canal, pas %r"
+                         % (d["id"], bright))
+    if not isinstance(ui.get("led_active_high"), bool):
+        raise SystemExit("%s : ui.led_active_high manque ou n'est pas un booleen" % d["id"])
+    if "led" in ui and ui["led"] not in rgb.values():
+        raise SystemExit("%s : ui.led (%r) n'est aucun des canaux de ui.led_rgb" % (d["id"], ui["led"]))
+    return LED_RGB_KINDS[kind], rgb, bright, ui["led_active_high"]
 
 
 def header(d):
@@ -83,6 +131,11 @@ def header(d):
     if not (stop and data and parity):
         raise SystemExit("UART invalide dans %s (data/parity/stop)" % d["id"])
     led = ui.get("led", -1)
+    rgb = led_rgb(d)
+    if rgb is not None:
+        # La LED simple de `ui.led` est l'un des canaux de la LED RGB : un seul pilote
+        # possede ces broches, celui de la LED RGB. Elle n'est donc pas pilotee a part.
+        led = -1
     L = [
         "/* ENGENDRE par tools/gen_board.py depuis boards/%s.json. Ne pas modifier. */" % d["id"],
         "#ifndef OPENXFLAME_BOARD_PINS_H",
@@ -113,10 +166,25 @@ def header(d):
         " * comme avant ; -1 = ne rien piloter. */",
         "#define STOVE_BUS_ENABLE_PIN        %s" % _gpio(u.get("bus_enable_pin", 22)),
         "",
-        "/* LED d'etat unique (carte d'appoint / Super). */",
+        "/* LED d'etat unique (carte d'appoint). Une carte a LED RGB la laisse a -1 : son",
+        " * canal est pilote par la LED RGB, et un seul pilote possede une broche. */",
         "#define STATUS_LED_ENABLED          %d" % (1 if isinstance(led, int) and led >= 0 else 0),
         "#define STATUS_LED_PIN              %s" % _gpio(led),
         "#define STATUS_LED_INVERTED         %d" % (0 if ui.get("led_active_high", True) else 1),
+        "",
+        "/* LED d'etat RGB (`ui.led_rgb`, Super v1.1), STATUS_LED_KIND_NONE quand absente.",
+        " * La polarite vaut pour chaque canal ; la luminosite est un rapport cyclique, par",
+        " * canal, en pourcentage. */",
+        "#define STATUS_LED_KIND_NONE          0",
+        "#define STATUS_LED_KIND_RGB_DISCRETE  1",
+        "#define STATUS_LED_RGB_KIND           %s" % (rgb[0] if rgb else "STATUS_LED_KIND_NONE"),
+    ]
+    for c in LED_CHANNELS:
+        L.append("#define %-29s %s" % ("STATUS_LED_PIN_" + c.upper(), _gpio(rgb[1][c] if rgb else -1)))
+    for c in LED_CHANNELS:
+        L.append("#define %-29s %d" % ("STATUS_LED_BRIGHTNESS_%s_PCT" % c.upper(), rgb[2][c] if rgb else 0))
+    L += [
+        "#define STATUS_LED_RGB_ACTIVE_HIGH    %d" % (1 if rgb and rgb[3] else 0),
         "",
         "/* Bouton de configuration. */",
         "#define CONFIG_BUTTON_ENABLED       %d" % (1 if isinstance(ui.get("button", -1), int) and ui.get("button", -1) >= 0 else 0),

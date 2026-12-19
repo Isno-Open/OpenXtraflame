@@ -9,7 +9,8 @@ set(BOARD "isno-super" CACHE STRING "carte visee : boards/<BOARD>.json")
 # (blacklabel) porte le pont cloud, la matricola et la partition secret1 ; toute
 # autre carte (ESP32 d'appoint, Super) est du profil « external ». C'est une
 # regle locale au firmware, pas une propriete de la carte : elle ne vit donc pas
-# dans boards/<carte>.json (isno-super.json est une copie verbatim du launcher).
+# dans boards/<carte>.json (isno-super.json est une copie de la declaration du
+# launcher, tenue identique par tools/check_board_reference.py).
 if(BOARD STREQUAL "blacklabel")
     add_compile_definitions(TARGET_BLACKLABEL=1)
 else()

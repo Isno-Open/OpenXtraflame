@@ -54,6 +54,11 @@ jobs:
       # avec deux definitions du meme composant.
       - name: Aucune copie d'isno-ui dans ui/src
         run: python3 tools/isno_ui_paths.py --check
+      # Une configuration, un seul fichier : boards/isno-super.json est la copie de la declaration du launcher
+      # (depot prive, illisible d'ici), tenue identique a son original fige dans boards/reference/, empreinte et
+      # commit source compris. gen_board.py l'appelle aussi a chaque construction.
+      - name: Copies de declaration identiques a leur original fige
+        run: python3 tools/check_board_reference.py
       # Temoins : chaque controle doit refuser ce qu'il interdit. Un controle qui ne sait plus echouer passe au vert
       # sans rien regarder ; ces etapes echouent alors.
       - name: Temoin, une boite du navigateur est refusee
@@ -61,6 +66,12 @@ jobs:
           echo "confirm('temoin');" > ui/src/temoin.ts
           if python3 tools/check_web_dialogs.py; then echo "::error::check_web_dialogs.py accepte confirm()"; exit 1; fi
           rm ui/src/temoin.ts
+      - name: Temoin, une copie de declaration qui diverge de son original est refusee
+        run: |
+          sed -i 's/"led_active_high": false/"led_active_high": true/' boards/isno-super.json
+          git diff --quiet boards/isno-super.json && { echo "::error::temoin sans effet"; exit 1; }
+          if python3 tools/check_board_reference.py; then echo "::error::check_board_reference.py accepte une polarite inversee"; exit 1; fi
+          git checkout boards/isno-super.json
       - name: Temoin, une copie d'un composant d'isno-ui est refusee
         run: |
           cp ui/shared/src/components/OpCard.vue ui/src/OpCard.vue
