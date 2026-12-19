@@ -37,6 +37,7 @@
 #include "params_diff.h"
 #include "web_ui.h"
 #include "leds.h"
+#include "launcher_return.h"
 #include "ota.h"
 #include "log_ring.h"
 
@@ -157,6 +158,9 @@ void app_main(void)
     /* 3. LEDs init */
     leds_init();
     leds_set_state(LED_STATE_BOOT);
+
+    /* 3b. Appui long sur le bouton : retour au launcher ISNO, s'il y en a un. */
+    launcher_return_start();
 
     /* 4. Load config from NVS. Keep it static so the ~1 KB blob stays
      *    off the main task stack. Web UI and MQTT bridge hold long-lived
