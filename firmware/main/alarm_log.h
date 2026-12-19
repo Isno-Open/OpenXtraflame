@@ -26,7 +26,8 @@ typedef struct {
     uint16_t count;
     uint8_t  code;       /* code suivi en ce moment (0 = aucune alarme) */
     bool     open;       /* ce code a deja sa ligne (ouverte) dans buf */
-    uint32_t since;      /* debut du code suivi */
+    uint32_t since;      /* debut du code suivi, heure (epoch) : ts_start de sa ligne */
+    uint32_t since_mono; /* le meme debut, horloge monotone : mesure de la duree */
 } alarm_log_t;
 
 /* Apres lecture de buf/head/count en NVS : bornes remises d'aplomb, et une
@@ -34,7 +35,11 @@ typedef struct {
  * module pendant une alarme n'en ouvre pas une seconde). */
 void alarm_log_restore(alarm_log_t *log);
 
-/* Le code d'alarme lu, a l'heure now (epoch, s). Appele a chaque lecture, meme
- * sans changement : c'est ainsi qu'un code qui dure ALARM_BRIEF_S entre dans
- * l'historique. Rend true quand buf a change (a garder en NVS), false sinon. */
-bool alarm_log_update(alarm_log_t *log, uint8_t code, uint32_t now);
+/* Le code d'alarme lu, a l'heure now (epoch, s) et a l'instant mono (secondes
+ * d'une horloge monotone : depuis le demarrage du module). Appele a chaque
+ * lecture, meme sans changement : c'est ainsi qu'un code qui dure ALARM_BRIEF_S
+ * entre dans l'historique. La duree se mesure sur mono, jamais sur l'heure :
+ * une correction SNTP pendant une alarme ne la rend ni plus longue ni plus
+ * breve. L'heure ne sert qu'aux debut et fin gardes dans la ligne.
+ * Rend true quand buf a change (a garder en NVS), false sinon. */
+bool alarm_log_update(alarm_log_t *log, uint8_t code, uint32_t now, uint32_t mono);

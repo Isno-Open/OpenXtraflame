@@ -10,13 +10,16 @@ static int failures = 0;
 #define CHECK(cond, msg) do { if (!(cond)) { printf("ÉCHEC : %s\n", msg); failures++; } } while (0)
 
 #define T0 1800000000u
+/* L'horloge monotone du module : ici, 100 s apres le demarrage a T0, tant que
+ * l'heure n'est pas corrigee. */
+#define MONO(t) ((t) - T0 + 100u)
 
 /* Le code `code` lu chaque seconde de `from` a `to` compris ; rend le nombre
  * de lectures qui ont change l'historique (= ecritures NVS). */
 static int hold(alarm_log_t *log, uint8_t code, uint32_t from, uint32_t to)
 {
     int writes = 0;
-    for (uint32_t t = from; t <= to; t++) if (alarm_log_update(log, code, t)) writes++;
+    for (uint32_t t = from; t <= to; t++) if (alarm_log_update(log, code, t, MONO(t))) writes++;
     return writes;
 }
 
@@ -62,8 +65,8 @@ int main(void)
     /* Lectures espacées (seuil franchi entre deux lectures) : la ligne entre complète. */
     memset(&log, 0, sizeof log);
     alarm_log_restore(&log);
-    alarm_log_update(&log, 16, T0);
-    CHECK(alarm_log_update(&log, 0, T0 + 40), "un code de 40 s lu deux fois n'a pas changé l'historique");
+    alarm_log_update(&log, 16, T0, MONO(T0));
+    CHECK(alarm_log_update(&log, 0, T0 + 40, MONO(T0 + 40)), "un code de 40 s lu deux fois n'a pas changé l'historique");
     CHECK(log.count == 1 && last(&log)->ts_start == T0 && last(&log)->ts_end == T0 + 40, "ligne complète fausse");
 
     /* Un code qui en remplace un autre : le premier (long) est fermé, le second (bref) oublié. */
@@ -92,13 +95,27 @@ int main(void)
     hold(&after, 0, T0 + 201, T0 + 210);
     CHECK(last(&after)->ts_start == T0 && last(&after)->ts_end == T0 + 201, "la ligne gardée n'est pas fermée après redémarrage");
 
-    /* Une heure qui recule (SNTP) ne fait pas passer un code bref pour long. */
+    /* Correction SNTP pendant une alarme : la duree se mesure sur l'horloge
+     * monotone. L'heure recule de 60 s 5 s apres le debut d'une vraie alarme
+     * de 40 s : elle entre quand meme, debut et fin a l'heure lue. */
     memset(&log, 0, sizeof log);
     alarm_log_restore(&log);
-    alarm_log_update(&log, 4, T0 + 100);
-    alarm_log_update(&log, 4, T0 + 50);
-    alarm_log_update(&log, 0, T0 + 55);
-    CHECK(log.count == 0, "une heure qui recule a fait entrer un code bref");
+    for (uint32_t m = 0; m <= 40; m++) {
+        const uint32_t now = T0 + m - (m >= 5 ? 60u : 0u);
+        alarm_log_update(&log, 16, now, 1000 + m);
+    }
+    alarm_log_update(&log, 0, T0 + 41 - 60, 1041);
+    CHECK(log.count == 1, "une heure qui recule a fait oublier une alarme de 40 s");
+    CHECK(last(&log)->ts_start == T0 && last(&log)->ts_end == T0 + 41 - 60, "début ou fin faux après une heure qui recule");
+    /* L'heure avance de 60 s pendant un code de 10 s : il reste dehors. */
+    memset(&log, 0, sizeof log);
+    alarm_log_restore(&log);
+    for (uint32_t m = 0; m <= 10; m++) {
+        const uint32_t now = T0 + m + (m >= 5 ? 60u : 0u);
+        alarm_log_update(&log, 4, now, 2000 + m);
+    }
+    alarm_log_update(&log, 0, T0 + 71, 2011);
+    CHECK(log.count == 0, "une heure qui avance a fait entrer un code de 10 s");
 
     /* Plus de ALARM_HISTORY_SIZE alarmes : les plus anciennes cèdent la place. */
     memset(&log, 0, sizeof log);

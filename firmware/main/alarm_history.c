@@ -2,6 +2,7 @@
 #include "cJSON.h"
 #include "nvs.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include <string.h>
 #include <time.h>
 
@@ -46,7 +47,10 @@ void alarm_history_init(void)
  * ligne fermee), jamais pour une alarme breve. */
 void alarm_history_on_code_change(uint8_t new_code, uint32_t now_epoch)
 {
-    if (alarm_log_update(&s_log, new_code, now_epoch)) persist();
+    /* La duree sur l'horloge monotone du module (esp_timer, depuis le
+     * demarrage) : une correction SNTP ne la fausse pas. */
+    const uint32_t mono_s = (uint32_t)(esp_timer_get_time() / 1000000);
+    if (alarm_log_update(&s_log, new_code, now_epoch, mono_s)) persist();
 }
 
 char *alarm_history_dump_json(void)

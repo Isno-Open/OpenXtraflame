@@ -128,8 +128,11 @@ fi
 # (alarm_log.c), appelée à chaque lecture du code d'alarme.
 hfail=0
 hist=$(body "$main/alarm_history.c" "void alarm_history_on_code_change(uint8_t new_code, uint32_t now_epoch)")
-printf '%s\n' "$hist" | grep -Fq "if (alarm_log_update(&s_log, new_code, now_epoch)) persist();" \
+printf '%s\n' "$hist" | grep -Fq "if (alarm_log_update(&s_log, new_code, now_epoch, mono_s)) persist();" \
     || { echo "ÉCHEC : l'historique du module ne passe plus par alarm_log_update"; hfail=1; }
+# La durée se mesure sur l'horloge monotone du module, pas sur l'heure SNTP.
+printf '%s\n' "$hist" | grep -Fq "const uint32_t mono_s = (uint32_t)(esp_timer_get_time() / 1000000);" \
+    || { echo "ÉCHEC : la durée d'une alarme ne se mesure plus sur l'horloge monotone"; hfail=1; }
 grep -Fq "alarm_history_on_code_change(mn_snapshot.alarm_code, (uint32_t)now_epoch);" "$mc" \
     || { echo "ÉCHEC : micronova.c ne donne plus le code d'alarme lu à l'historique"; hfail=1; }
 [ "$(grep -c "persist()" "$main/alarm_history.c")" -eq 1 ] \
