@@ -26,15 +26,24 @@ function arc(start: number, stop: number, r: number): string {
 }
 
 /* Un programme tourne ce jour s'il est actif et coche pour ce jour. Le programme choisi est dessine meme sinon
-   (en pointille), pour pouvoir le regler. */
+   (en pointille), pour pouvoir le regler. Un programme qui passe minuit finit le lendemain (comme l'avertissement
+   de chevauchement de la page) : coche la veille, sa fin 00:00 -> fin se dessine aussi ce jour. */
 const runs = (p: ChronoProgram): boolean => p.enabled && !!p.days[props.day]?.enabled;
+function tailEnd(p: ChronoProgram): number | null {
+  const s = toMin(p.start), e = toMin(p.stop);
+  if (s === null || e === null || e === 0 || e >= s) return null;
+  return p.enabled && p.days[(props.day + 6) % 7]?.enabled ? e : null;
+}
+const carries = (p: ChronoProgram): boolean => tailEnd(p) !== null;
 const arcs = computed(() => props.programs.flatMap(p => {
   const s = toMin(p.start), e = toMin(p.stop);
   if (s === null || e === null) return [];
   const on = runs(p), chosen = p.id === props.selected;
-  if (!on && !chosen) return [];
-  const mid = pos((s + ((e - s + DAY_MIN) % DAY_MIN) / 2) % DAY_MIN, R);
-  return [{ id: p.id, d: arc(s, e, R), on, chosen, label: mid }];
+  const out: { key: string; id: number; d: string; on: boolean; chosen: boolean; label: { x: number; y: number } }[] = [];
+  if (on || chosen) out.push({ key: `${p.id}`, id: p.id, d: arc(s, e, R), on, chosen, label: pos((s + ((e - s + DAY_MIN) % DAY_MIN) / 2) % DAY_MIN, R) });
+  const tail = tailEnd(p);
+  if (tail !== null) out.push({ key: `${p.id}-veille`, id: p.id, d: arc(0, tail, R), on: true, chosen, label: pos(tail / 2, R) });
+  return out;
 }));
 const current = computed(() => props.programs.find(p => p.id === props.selected) ?? null);
 const span = computed(() => (current.value ? spanMin(current.value.start, current.value.stop) : null));
@@ -46,7 +55,7 @@ const handles = computed(() => {
     return m === null ? [] : [{ field, m, at: pos(m, R) }];
   });
 });
-const runningToday = computed(() => props.programs.filter(runs).length);
+const runningToday = computed(() => props.programs.filter(p => runs(p) || carries(p)).length);
 
 const TICKS = Array.from({ length: 48 }, (_, i) => i * 30);   // une graduation par demi-heure
 const LABELS = Array.from({ length: 12 }, (_, i) => i * 2);  // une heure sur deux
@@ -105,7 +114,7 @@ function key(field: 'start' | 'stop', m: number, ev: KeyboardEvent): void {
           :x="pos(h * 60, R + 38).x" :y="pos(h * 60, R + 38).y">{{ String(h).padStart(2, '0') }}</text>
 
     <!-- Programmes du jour -->
-    <g v-for="a in arcs" :key="a.id" class="prog" :class="{ on: a.on, chosen: a.chosen }" :style="{ '--p': `var(--prog-${a.id})` }" @click="emit('select', a.id)">
+    <g v-for="a in arcs" :key="a.key" class="prog" :class="{ on: a.on, chosen: a.chosen }" :style="{ '--p': `var(--prog-${a.id})` }" @click="emit('select', a.id)">
       <path class="hit" :d="a.d" />
       <path class="arc" :d="a.d" :filter="a.chosen && a.on ? 'url(#chrono-glow)' : undefined" />
       <text class="tag" :x="a.label.x" :y="a.label.y">P{{ a.id }}</text>
@@ -143,7 +152,7 @@ function key(field: 'start' | 'stop', m: number, ev: KeyboardEvent): void {
       <circle class="knob" :cx="h.at.x" :cy="h.at.y" r="11" filter="url(#chrono-glow)" />
     </g>
   </svg>
-  <p v-if="current && !runs(current)" class="c-warn">{{ t('Ne tourne pas ce jour') }}</p>
+  <p v-if="current && !runs(current) && !carries(current)" class="c-warn">{{ t('Ne tourne pas ce jour') }}</p>
   </div>
 </template>
 

@@ -414,6 +414,37 @@ describe('programmations', () => {
     await click('Recharger depuis poêle');
     await settle(100);
   });
+  it('apres un envoi reussi, la barre compte par rapport a ce qui est parti', async () => {
+    await go('chrono');
+    await app.find('#chrono-1-power').setValue('4');   // 3 -> 4
+    await click('Enregistrer chrono');
+    await app.find('#chrono-1-power').setValue('3');   // de retour a 3 avant la relecture : 4 est dans le poele
+    expect(app.find('.savebar .state').text()).toBe('1 modifications non enregistrées');
+    await click('Recharger depuis poêle');
+    await settle(100);
+  });
+  it('le cadran du lendemain montre la fin d\'un programme qui passe minuit', async () => {
+    await go('chrono');
+    await click('Recharger depuis poêle');
+    await settle(100);
+    const p2 = app.find('.program:nth-of-type(2)');
+    await p2.find('button.name').trigger('click');
+    await p2.find('input[role="switch"]').setValue(true);
+    for (const chip of p2.findAll('.days button.op-chip')) if (chip.classes('on') !== (chip.text() === 'lun')) await chip.trigger('click');
+    await app.find('#chrono-2-start').setValue('22');
+    await app.find('#chrono-2-start-min').setValue('00');
+    await app.find('#chrono-2-stop').setValue('06');
+    await app.find('#chrono-2-stop-min').setValue('00');
+    const dayChip = (name: string) => app.findAll('.days-bar button.op-chip').find(b => b.text() === name)!;
+    await dayChip('mar').trigger('click');
+    // Mardi : P2 (coche lundi seulement) tourne de 00:00 a 06:00 ; le cadran le dit, sans « ne tourne pas ».
+    expect(app.findAll('.dial .prog.on .tag').map(x => x.text())).toContain('P2');
+    expect(app.find('.c-warn').exists()).toBe(false);
+    await dayChip('mer').trigger('click');
+    expect(app.find('.c-warn').exists()).toBe(true);   // mercredi : plus rien de P2
+    await click('Recharger depuis poêle');
+    await settle(100);
+  });
   it('des ecritures refusees par le module sont dites, et les modifs restent dans la page', async () => {
     box.chronoFailed = 4;
     await go('chrono');

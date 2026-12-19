@@ -162,6 +162,9 @@ function summary(p: ChronoProgram): string {
 async function save(): Promise<void> {
   if (!programs.value) return;
   const sent = edits;
+  /* Ce qui part : si l'envoi reussit, c'est la nouvelle reference de la barre, sans attendre la relecture (une
+     modif faite entre-temps la retarde). Sinon, revenir a 3 apres avoir envoye 4 ne compterait pour rien. */
+  const sentFields = new Map(programs.value.map(p => [p.id, fields(p)]));
   const payload: ChronoProgramUpdate[] = programs.value.map(p => ({
     id: p.id, enabled: p.enabled, start: p.start, stop: p.stop, temp_c: p.temp_c, power: p.power,
     days: p.days.map(d => d.enabled),
@@ -173,6 +176,7 @@ async function save(): Promise<void> {
     result.value = r.ok ? t('{0} écritures', r.writes)
       : r.failed ? t('{0} écritures non envoyées au poêle : enregistre à nouveau', r.failed) : t('erreur');
     if (r.ok) {
+      snapshot.value = sentFields;
       if (edits === sent) dirty = false;
       setTimeout(load, RELOAD_AFTER_SAVE_MS);
     }
