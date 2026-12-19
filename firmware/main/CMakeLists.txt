@@ -73,6 +73,7 @@ idf_component_register(
         "ota.c"
         "log_ring.c"
         "alarm_history.c"
+        "alarm_log.c"
         "pellet_forecast.c"
         "params_diff.c"
     INCLUDE_DIRS

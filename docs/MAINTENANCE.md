@@ -77,6 +77,13 @@ Table live des 32 premiers registres EEPROM `0x40-0x5F` du menu UT04 Micronova.
 
 Ring buffer 20 dernières alarmes, persisté NVS.
 
+**Alarmes brèves écartées** : un code n'entre dans l'historique qu'après 30 s sans interruption (`ALARM_BRIEF_S`,
+`alarm_log.c`). La ligne s'ouvre alors avec le vrai début de l'alarme, et se ferme quand le code change. Un code plus
+bref n'y entre pas du tout : des codes 4 de 4 à 10 s pendant l'allumage, vus sur Teodora et Terry Plus et absents de
+l'historique du poêle lui-même, remplissaient les 20 lignes. Le code d'alarme en direct (`alarm_code` dans
+`/status.json`, MQTT, Home Assistant) reste immédiat : seul l'historique attend. La NVS n'est écrite qu'à l'ouverture
+et à la fermeture d'une ligne, jamais pour une alarme brève.
+
 **Colonnes** :
 - Début (=timestamp unix formaté)
 - Fin (=timestamp ou "-" si active)

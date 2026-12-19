@@ -423,8 +423,11 @@ static void update_snapshot_from_shadow(void)
          * et l'heure valide (SNTP). On compare au dernier code CONNU de
          * l'historique, pas au cycle précédent : une alarme survenue avant
          * la synchro de l'heure est notée dès que l'heure arrive.
-         * alarm_history_on_code_change() ne fait rien (ni NVS) si le code
-         * n'a pas changé ; elle n'écrit en NVS qu'à un vrai changement. */
+         * alarm_history_on_code_change() est appelée à chaque lecture : un
+         * code n'entre dans l'historique qu'après 30 s (alarm_log.c), un code
+         * plus bref n'y entre pas. Elle n'écrit en NVS que quand l'historique
+         * change (ligne ouverte, ligne fermée). mn_snapshot.alarm_code, lui,
+         * reste immédiat (page, MQTT). */
         if (mn_alarm_seen) {
             time_t now_epoch = 0;
             time(&now_epoch);
