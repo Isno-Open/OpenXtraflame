@@ -9,7 +9,8 @@ set(BOARD "isno-super" CACHE STRING "carte visee : boards/<BOARD>.json")
 # (blacklabel) porte le pont cloud, la matricola et la partition secret1 ; toute
 # autre carte (ESP32 d'appoint, Super) est du profil « external ». C'est une
 # regle locale au firmware, pas une propriete de la carte : elle ne vit donc pas
-# dans boards/<carte>.json (isno-super.json est une copie verbatim du launcher).
+# dans boards/<carte>.json (isno-super.json est une copie de la declaration du
+# launcher, tenue identique par tools/check_board_reference.py).
 if(BOARD STREQUAL "blacklabel")
     add_compile_definitions(TARGET_BLACKLABEL=1)
 else()
@@ -19,7 +20,7 @@ message(STATUS "openextraflame : carte ${BOARD}")
 
 # Firmware version stamped into esp_app_get_description()->version, shown in
 # the Web UI header and the OTA tab. Bump on each release.
-set(PROJECT_VER "v0.1.0-rc8")
+set(PROJECT_VER "v0.1.0-rc10")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(openextraflame)

@@ -33,6 +33,15 @@ Firmware pour un ESP32 spare connecté en parallèle au bus série du poêle. Le
 - Cloud non disponible (=nécessite matricola + secure_code du module d'origine)
 - **Montage validé sur un vrai poêle** (ESP32 et interface à optocoupleurs, Terry Plus) : [docs/MONTAGE-ESP32-OPTO.md](docs/MONTAGE-ESP32-OPTO.md)
 
+### Carte ISNO Link (adaptateur isolé, ATOM enfiché)
+
+Le câble Wi-Fi d'origine du poêle se débranche du module et se verrouille sur la carte ISNO Link, qui le relie à un M5Stack ATOM par deux optocoupleurs : la masse de l'ESP32 n'est jamais reliée à celle du poêle, et la carte trouve seule la masse et l'alimentation du poêle. Elle se branche sur le port série de toute carte Micronova.
+
+- **Validée le 18/12/2026 sur un poêle Extraflame à module Black Label**, en lecture et en commande (poêle allumé depuis l'interface).
+- Réglage du DIP pour le câble Black Label : **2 et 6** (données sur la broche 2), interrupteur MASQUE sur ON.
+- Images à flasher : `isno-link-atom-lite` (ATOM Lite, TX G21 / RX G25) ou `isno-link-atoms3-lite` (AtomS3 Lite, TX G39 / RX G38). Ne pas prendre `m5-atom-lite` : ses broches ne sont pas reliées sur la carte.
+- Réglage, branchement et voyants : [www.isno.fr/projets/isno-link-micronova](https://www.isno.fr/projets/isno-link-micronova)
+
 ### Target B : "Black Label Replacement" (=avancé)
 
 Firmware qui REMPLACE celui d'origine sur le module Extraflame Black Label. Nécessite dump du firmware original en backup.
@@ -110,6 +119,7 @@ Voir [docs/MAINTENANCE.md](docs/MAINTENANCE.md) pour la documentation détaillé
 - ✅ OTA over-the-air via web UI + endpoint /ota/pull URL
 - ✅ Sensors HA : uptime, dernier démarrage
 - ✅ Safe mode (=bouton web UI ou 3 crashes auto → reboot minimal WiFi+OTA seulement)
+- ✅ LED d'état RGB de la carte Super, au même code couleur que le launcher ISNO et OpenProfalux : magenta fixe, aucun Wi-Fi configuré (le point d'accès `OpenXtraflame_...` attend) ; bleu clignotant, connexion en cours ; bleu fixe, connecté. Le rouge seul est la carte sans logiciel, le firmware ne l'affiche jamais
 
 **Cloud (=Black Label uniquement)** :
 - ✅ Auth handshake reverse (=matricola + secure_code, MQTT 3.1.1)

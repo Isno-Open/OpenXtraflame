@@ -4,7 +4,7 @@
     "a partir d'ici, jamais tenu a la main : six files ecrits separement",
     "deriveraient du schema en trois mois, engendres ils ne peuvent pas.",
     "",
-    "Releve le 2026-09-11 dans boards/super-qwiic/openprofalux-pcb.kicad_pcb du depot",
+    "Releve le 2026-09-11 dans boards/super/openprofalux-pcb.kicad_pcb du depot",
     "isno-hardware, c'est-a-dire le FILE FABRIQUE, pas une documentation.",
     "",
     "Correspondance pin de module vers GPIO : le module n'expose pas les GPIO dans",
@@ -13,10 +13,21 @@
     "GAMME_IDENTIFICATION_CARTE.md : U1.27=GPIO47, U1.28=GPIO33, U1.30=GPIO48,",
     "U1.37=GPIO41, U1.38=GPIO42."
   ],
+  "_copy": [
+    "COPIE de la declaration du launcher (depot prive Isno-Open/isno-launcher,",
+    "boards/isno-super.json), proprietaire de cette configuration. Elle ne se modifie",
+    "pas ici : boards/reference/isno-super.json en garde l'original fige, avec son",
+    "commit et son empreinte dans boards/reference/isno-super.source.json, et",
+    "tools/check_board_reference.py refuse toute divergence (appele par gen_board.py,",
+    "donc par chaque construction, et par la CI).",
+    "Seule cle propre a OpenXtraflame, permise par la liste local_keys du manifeste :",
+    "uart.bus_enable_pin = -1, la Super n'a pas la broche 22 de la carte d'origine",
+    "(gen_board.py la suppose sinon)."
+  ],
   "id": "isno-super",
   "name": "ISNO Super",
   "registry_model": "isno-super",
-  "internal_dir": "boards/super-qwiic",
+  "internal_dir": "boards/super",
   "mcu": "esp32s3",
   "pio_board": "esp32-s3-devkitc-1",
   "module": "ESP32-S3-MINI-1-N8",
@@ -54,6 +65,18 @@
       }
     }
   ],
+  "secure_element": {
+    "_comment": [
+      "U9, ATECC608B (LCSC C1518769), sur un bus I2C interne dedie, separe du Qwiic.",
+      "Releve sur le PCB v1.1 le 2026-12-18 : U1.38 = GPIO42 = net SE_SDA, U1.37 = GPIO41",
+      "= net SE_SCL, rappels R30/R31 4,7 kOhm. Adresse 7 bits 0x60 (96). La puce a",
+      "repondu au banc : revision 00 00 60 03, 62 tours sur 62."
+    ],
+    "type": "atecc608b",
+    "sda": 42,
+    "scl": 41,
+    "address": 96
+  },
   "i2c": {
     "sda": 12,
     "scl": 13,
@@ -78,23 +101,81 @@
     "pwm": 38,
     "int": 39
   },
+  "_ui": [
+    "Releve le 2026-12-12 dans boards/super/openprofalux-pcb.kicad_pcb (OpenHardware,",
+    "master, HW REV 1.1), en suivant les reseaux jusqu'aux broches du module :",
+    "D1 est une LED RGB a ANODE COMMUNE (Wurth 150141M173100, D1.1 sur +3V3), chaque",
+    "couleur s'allume quand sa broche est a l'etat BAS :",
+    "  rouge  GPIO47 (U1.27) LED_R, R90 330 ohms, cathode D1.3",
+    "  vert   GPIO48 (U1.30) LED_G, R91 100 ohms, cathode D1.4",
+    "  bleu   GPIO26 (U1.26) LED_B, R1 33 ohms, cathode D1.2",
+    "R92 (1 kohm) tire GPIO47 a la masse : le rouge s'allume sans firmware, c'est voulu",
+    "(REPONSE_AUDIT_2026-11-20.md). Un firmware qui eteint le rouge doit tenir GPIO47 haut.",
+    "",
+    "`led` est la LED qu'un projet a une seule LED pilote : le canal bleu, sur la meme",
+    "broche que la v1.0. `led_active_high` vaut pour `led` ET pour chaque canal de",
+    "`led_rgb`. `led` doit etre l'un des canaux de `led_rgb` : check.py le verifie.",
+    "",
+    "⚠️ LA V1.0 DIFFERE, ET CETTE DECLARATION NE LA DECRIT PAS. Sur la v1.0 (OpenSuperRF,",
+    "hardware/super/isno-super-v1.0.kicad_pcb), D1 est une LED simple, anode sur GPIO26",
+    "par R1 330 ohms, cathode a la masse : allumee a l'etat HAUT, et GPIO47/48 sans",
+    "reseau. Un firmware engendre d'ici montre donc sur une v1.0 une LED INVERSEE",
+    "(eteinte quand elle devrait briller, et l'inverse). Rien ne grille : seul l'affichage",
+    "ment. La declaration ne porte pas de revision ; le bloc `identity` la porte",
+    "(hardware_revision), c'est la que se ferait la distinction si elle doit se faire.",
+    "",
+    "`led_rgb_kind` dit comment la LED RGB se pilote : « discrete », trois broches, une par",
+    "couleur, c'est D1. L'ordre des couleurs est celui des noms de `led_rgb`, pas une",
+    "position : il n'y a pas de trame. Une LED adressable (WS2812) demanderait une autre",
+    "sorte et un ordre de couleurs ; check.py la refuse tant que le launcher ne sait pas la",
+    "piloter.",
+    "",
+    "`led_brightness_pct` : la luminosite de la LED d'etat du launcher, en pourcentage de",
+    "rapport cyclique (PWM, LEDC), PAR CANAL. Equilibre du 2026-12-18 sur la carte 2 : a",
+    "8 % partout, le « magenta » sortait tres bleu, le bleu (R1, 33 ohms) dominant le rouge",
+    "(R90, 330 ohms). D'ou rouge 8, bleu 3 : le magenta (rouge et bleu) s'equilibre, et le",
+    "bleu seul reste lisible a 3 %, c'est voulu. Vert 0 : aucun etat ne l'allume. 0 est",
+    "permis, un canal eteint ; check.py borne de 0 a 100. Ce ne sont pas des broches :",
+    "check.py ne les compte pas comme telles."
+  ],
   "ui": {
     "button": 0,
     "led": 26,
-    "led_active_high": true
+    "led_active_high": false,
+    "led_rgb": {
+      "red": 47,
+      "green": 48,
+      "blue": 26
+    },
+    "led_rgb_kind": "discrete",
+    "led_brightness_pct": {
+      "red": 8,
+      "green": 0,
+      "blue": 3
+    }
   },
   "_spare": [
-    "Broches du module SANS reseau sur la carte : GPIO14 (U1.18), GPIO47 (U1.27), GPIO48",
-    "(U1.30). Elles portaient les straps d'identification jusqu'au 2026-09-21 ; l'identite",
-    "vit maintenant dans la partition `identity`, ecrite au provisionnement. Elles restent",
-    "declarees parce que le temoin de rang III (embedded/witness/main/witness.c) les",
-    "pilote : ce sont les seules broches presentes sur TOUTE la gamme que rien d'autre",
-    "n'utilise."
+    "Broches que le temoin de rang III (embedded/witness/main/witness.c) pilote, et qui",
+    "ne servent a rien d'autre sur les cartes declarees ici.",
+    "",
+    "GPIO14 (U1.18) porte le reseau FLASH_CS, mais U10 (la flash W25Q128) et son rappel",
+    "R93 ne sont montes que sur les variantes « flash » (Super Plus, rf868-flash,",
+    "rf433-flash), qu'aucune declaration de ce depot ne decrit encore. Sur la Super, la",
+    "RF868 et la RF433 la broche ne mene a aucun composant monte. Le jour ou une variante",
+    "« flash » sera declaree, GPIO14 y deviendra la selection de la flash et ne pourra",
+    "plus etre ici.",
+    "",
+    "GPIO47 et GPIO48 etaient ici jusqu'au 2026-12-12, « sans reseau » : c'etait vrai de",
+    "la v1.0, c'est faux de la v1.1, ou elles portent le rouge et le vert de D1 (voir",
+    "`_ui`). Le temoin les pilote toujours sous QEMU, ou elles restent declarees (par",
+    "`ui.led_rgb`) ; elles ne sont simplement plus libres.",
+    "",
+    "Seule autre broche du module sans reseau sur la v1.1, hors strapping : GPIO33",
+    "(U1.28). GPIO3, GPIO45 et GPIO46 sont libres aussi, mais ce sont des broches de",
+    "strapping."
   ],
   "spare": {
-    "a": 14,
-    "b": 47,
-    "c": 48
+    "a": 14
   },
   "_region": [
     "La region de vente FIXE ce que la carte a le droit d'emettre : les plages, la",
@@ -109,7 +190,19 @@
   ],
   "region": "eu",
   "bands_allowed_khz": [
-    {"radio": "433", "low": 433050, "high": 434790, "carrier_khz": 433920, "max_dbm": 10},
-    {"radio": "868", "low": 863000, "high": 870000, "carrier_khz": 868350, "max_dbm": 10}
+    {
+      "radio": "433",
+      "low": 433050,
+      "high": 434790,
+      "carrier_khz": 433920,
+      "max_dbm": 8
+    },
+    {
+      "radio": "868",
+      "low": 863000,
+      "high": 870000,
+      "carrier_khz": 868350,
+      "max_dbm": 10
+    }
   ]
 }

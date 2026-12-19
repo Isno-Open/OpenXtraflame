@@ -1907,7 +1907,7 @@ char *mn_registers_live_json(void)
 #define LBL(addr, n, u, h) do { if ((addr) != SM_NA && N < 16) { \
         LABELS[N].a = (addr); LABELS[N].name = (n); LABELS[N].unit = (u); \
         LABELS[N].hint = (h); N++; } } while (0)
-    LBL(MN_RAM_STOVE_STATE, "MACHINE_STATE", "enum", "0x21 numérotation Micronova du bus : 0=Off 1=Allumage 2=Chargement 3=Ignition 4=En marche 5=Nettoyage brasier 6=Nettoyage final 7=Veille 8=Alarme 9=Alarme d'allumage (mesuré Teodora Evo 26/11 et Terry Plus 13/12 ; la table du cloud TotalControl est une autre numérotation)");
+    LBL(MN_RAM_STOVE_STATE, "MACHINE_STATE", "enum", "0x21 numérotation Micronova du bus : 0=Off 1=Allumage 2=Chargement 3=Ignition 4=En marche 5=Nettoyage brasier 6=Nettoyage final 7=Veille 8=Alarme 9=Alarme en attente de reset (mesuré Teodora Evo 26/11 et Terry Plus 13/12 ; la table du cloud TotalControl est une autre numérotation)");
     LBL(m->tamb,      "TAMB",       "°C",   "ambiante ×2 (÷2 pour °C)");
     LBL(m->th20,      "TH20",       "°C",   "eau ×2");
     if (m->t_fumes != SM_NA) LBL(m->t_fumes, "FUMES_TEMP", "°C", "sonde fumées du type (Terry Plus : RAM 0x15, sortie extracteur)");
@@ -2054,7 +2054,7 @@ char *mn_debug_dump_json(void)
 
 static const char *const mn_state_labels[MN_STATE_COUNT] = {
     "Off", "Allumage", "Chargement pellets", "Ignition", "En marche",
-    "Nettoyage brasier", "Nettoyage final", "Standby", "Alarme", "Alarme d'allumage",
+    "Nettoyage brasier", "Nettoyage final", "Standby", "Alarme", "Alarme, en attente de reset",
 };
 
 const char *mn_state_label(int state)

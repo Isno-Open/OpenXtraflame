@@ -18,12 +18,13 @@
     "(une LED simple seulement) : -1, sinon G27 recevrait des niveaux qui la deregleraient.",
     "Bouton : G39 (le seul de l'ATOM Lite), declare pour memoire, le firmware ne lit pas",
     "de bouton. Ne pas confondre avec l'AtomS3 Lite, ou G39 est TX.",
-    "status experimental : l'ISNO Link n'est encore valide sur aucun poele."
+    "Validee le 2026-12-18 sur un poele Extraflame a module Black Label (cable Wi-Fi d'origine dans J3,",
+    "DIP 2 et 6, MASQUE sur ON) avec un ATOM Lite : lecture et commande (poele allume depuis",
+    "l'interface). L'AtomS3 Lite s'enfiche au meme endroit, seuls les numeros de GPIO changent."
   ],
   "id": "isno-link-atom-lite",
   "name": "isno-link-atom-lite",
   "label": "ISNO Link + M5Stack ATOM Lite (TX 21 / RX 25)",
-  "status": "experimental",
   "mcu": "esp32",
   "uart": {
     "num": 1, "tx": 21, "rx": 25, "baud": 1200, "data_bits": 8, "parity": "none", "stop_bits": 2,

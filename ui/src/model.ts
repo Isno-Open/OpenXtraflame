@@ -139,6 +139,37 @@ export function alarmText(code: number, model: StoveModel | undefined): string {
   return isAlarmKey(key) ? t(ALARM_KEY_LABEL[key]) : key;
 }
 
+/* Causes et solutions d'une alarme, d'apres le tableau ALARMES du manuel utilisateur Extraflame (Terry Plus,
+   004280236 rev 001, p. 36) ; apres un allumage rate, le manuel demande aussi de vider le brasier (p. 38). Les
+   alarmes absentes du manuel (hydro, PWM) n'en ont pas. */
+const CALL_SERVICE: Message = 'Contacter le service après-vente.';
+const REFILL: Message = 'Vérifier les pellets dans le réservoir et régler le débit (Easy Setup). Vider le brasier avant de rallumer.';
+const BRAZIER_STUCK = { cause: 'Nettoyage automatique du brasier bloqué : brasier sale ou bouché, ou porte mal fermée.',
+  fix: 'Bien fermer la porte et nettoyer le brasier. Si le problème persiste, contacter le service après-vente.' } as const;
+export const ALARM_HELP: Partial<Record<AlarmKey, { cause: Message; fix: Message }>> = {
+  sonda_fumi: { cause: 'Sonde des fumées défectueuse.', fix: CALL_SERVICE },
+  sonda_fumi_corto: { cause: 'Sonde des fumées en court-circuit.', fix: CALL_SERVICE },
+  hot_fumi: { cause: 'Température des fumées trop élevée.', fix: 'Vérifier le chargement des pellets (Easy Setup). Si le problème persiste, appeler un technicien.' },
+  aspiratore_guasto: { cause: 'Moteur des fumées en panne.', fix: CALL_SERVICE },
+  mancata_accensione: { cause: 'Réservoir vide ou chargement des pellets mal réglé.', fix: REFILL },
+  mancata_fiamma: { cause: 'Réservoir vide, pellets non chargés ou vis sans fin qui ne charge pas.', fix: REFILL },
+  accensione_blackout: { cause: 'Coupure de courant pendant l\'allumage.', fix: 'Éteindre le poêle, vider le brasier et recommencer l\'allumage.' },
+  all_depr: { cause: 'Porte ou tiroir à cendres mal fermés, chambre de combustion sale ou conduit de fumées bouché.',
+    fix: 'Vérifier que la porte et le tiroir à cendres ferment bien ; nettoyer le conduit de fumées et la chambre de combustion.' },
+  guasto_botola: BRAZIER_STUCK,
+  corrente_max: BRAZIER_STUCK,
+  porta_aperta: { cause: 'Réservoir, porte ou tiroir à cendres ouverts, ou entrée d\'air bouchée.',
+    fix: 'Bien fermer le réservoir, la porte et le tiroir à cendres ; vérifier l\'entrée d\'air.' },
+  blocco_coclea: { cause: 'Fonctionnement anormal du moteur des pellets.', fix: CALL_SERVICE },
+  comando_coclea: { cause: 'Chargement des pellets anormal.', fix: CALL_SERVICE },
+  sonda_camera: { cause: 'Sonde de la chambre défectueuse.', fix: CALL_SERVICE },
+};
+export function alarmHelp(code: number, model: StoveModel | undefined): { cause: Message; fix: Message } | null {
+  if (!model || !Object.hasOwn(model.alarms, String(code))) return null;
+  const key = model.alarms[String(code)];
+  return key !== undefined && isAlarmKey(key) ? ALARM_HELP[key] ?? null : null;
+}
+
 /* Un choix de la liste « Modele de poele » : le type ecrit dans la configuration (0 = aucun choix), et le modele
    commercial, garde dans le navigateur pour l'affichage. */
 export interface ModelChoice { type: number; model: string; label: string }

@@ -1,0 +1,14 @@
+{
+  "_comment": [
+    "M5Stack ATOM Lite (ESP32-PICO) cable au bus Micronova du poele sur les GPIO",
+    "bas exposes de l'ATOM (memes broches que la cible 'external', choisies pour",
+    "l'ATOM le 2026-07-07 : TX=23 MARRON, RX=19 BLANC). Pas de LED simple : l'ATOM",
+    "porte une RGB WS2812 que le code LED d'etat ne sait pas piloter, on la laisse",
+    "a -1. Micronova = 1200 8N2 (micronova.c force le reglage au boot). Carte nommee."
+  ],
+  "id": "m5-atom-lite",
+  "name": "M5Stack ATOM Lite + poele Micronova",
+  "mcu": "esp32",
+  "uart": { "num": 1, "tx": 23, "rx": 19, "baud": 1200, "data_bits": 8, "parity": "none", "stop_bits": 2 },
+  "ui": { "button": -1, "led": -1 }
+}

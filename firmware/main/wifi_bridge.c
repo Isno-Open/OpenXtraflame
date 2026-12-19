@@ -19,6 +19,7 @@
 #include "mdns.h"
 #include "mdns_name.h"
 #include "web_ui.h"
+#include "leds.h"
 
 /* --- mDNS discovery of the MQTT broker on the local network --- */
 /* Multi-strategy lookup. Home Assistant Mosquitto addon does not publish
@@ -127,6 +128,15 @@ static esp_netif_t *sta_netif = NULL;
 static esp_netif_t *ap_netif  = NULL;
 static char curr_ssid[64] = "";
 static char curr_ip[16]   = "";
+/* Un reseau est-il enregistre ? En mode APSTA la station tourne meme sans reseau
+ * (pour le balayage) : ses evenements ne disent pas a eux seuls qu'on se connecte. */
+static bool sta_configured = false;
+
+/* La LED d'etat suit le lien : chaque changement du lien passe par ici. */
+static void led_follow(bool sta_has_ip)
+{
+    leds_set_wifi(wifi_link_from(sta_configured, sta_has_ip));
+}
 
 static void wifi_event_handler(void *arg, esp_event_base_t base,
                                 int32_t id, void *data)
@@ -141,6 +151,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
             wifi_event_sta_disconnected_t *ev = (wifi_event_sta_disconnected_t *)data;
             ESP_LOGW(TAG, "STA disconnected reason=%d (=see esp_wifi_types.h wifi_err_reason_t), reconnecting in 5s...", ev->reason);
             xEventGroupClearBits(app_event_group, WIFI_STA_CONNECTED_BIT);
+            led_follow(false);
             vTaskDelay(pdMS_TO_TICKS(5000));
             esp_wifi_connect();
             break;
@@ -157,6 +168,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
         snprintf(curr_ip, sizeof(curr_ip), IPSTR, IP2STR(&event->ip_info.ip));
         ESP_LOGI(TAG, "STA got IP %s", curr_ip);
         xEventGroupSetBits(app_event_group, WIFI_STA_CONNECTED_BIT);
+        led_follow(true);
         /* Annonce mDNS des que le reseau est rejoint, independamment de la
          * recherche du broker MQTT. Sans effet aux reconnexions suivantes : la
          * pile suit elle-meme les changements d'adresse. */
@@ -207,6 +219,8 @@ static void wifi_init_common(void)
 esp_err_t wifi_bridge_start_ap(void)
 {
     wifi_init_common();
+    sta_configured = false;
+    led_follow(false);
 
     ap_netif = esp_netif_create_default_wifi_ap();
 
@@ -243,6 +257,8 @@ esp_err_t wifi_bridge_start_ap(void)
 esp_err_t wifi_bridge_start_dual(const char *ssid, const char *password)
 {
     wifi_init_common();
+    sta_configured = true;
+    led_follow(false);
     ap_netif  = esp_netif_create_default_wifi_ap();
     sta_netif = esp_netif_create_default_wifi_sta();
 
