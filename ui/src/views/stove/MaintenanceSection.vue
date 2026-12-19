@@ -212,7 +212,10 @@ const alarmRows = computed(() => (alarms.value ?? []).slice().reverse().map(e =>
       </div>
     </OpCard>
 
+    <!-- Le bouton de la carte : sans table Pr, la carte UT04 (et son « Rafraîchir valeurs ») n'existe pas, et la
+         relecture toutes les 5 s ne lit que /status.json. Il relit tout, historique compris. -->
     <OpCard :title="t('Historique alarmes')" :sub="t('20 dernières alarmes avec durée. Persisté en NVS.')">
+      <template #actions><OpButton small :variant="BUTTON.ghost" @click="load">{{ t('Rafraîchir') }}</OpButton></template>
       <OpStatline v-if="!alarms" :tone="loadError ? TONE.danger : TONE.neutral">{{ loadError ? t('Erreur chargement : {0}', loadError) : t('Chargement...') }}</OpStatline>
       <OpTable v-else :columns="alarmColumns" :rows="alarmRows" :empty="t('Aucune alarme historisée')" />
     </OpCard>

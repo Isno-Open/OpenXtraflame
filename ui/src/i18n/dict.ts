@@ -263,6 +263,7 @@ export const DICT = {
   'PWM : débit': ['PWM: flusso', 'PWM: flow'],
   'PWM : surchauffe': ['PWM: surriscaldamento', 'PWM: overheating'],
   'Rafraîchir valeurs': ['Aggiorna valori', 'Refresh values'],
+  'Rafraîchir': ['Aggiorna', 'Refresh'],
   'raison inconnue': ['motivo sconosciuto', 'unknown reason'],
   'Reboot en cours, patiente ~10 s...': ['Riavvio in corso, attendi ~10 s...', 'Rebooting, wait ~10 s...'],
   'Reboot en cours...': ['Riavvio in corso...', 'Rebooting...'],
