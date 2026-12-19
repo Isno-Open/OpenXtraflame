@@ -427,7 +427,12 @@ static void update_snapshot_from_shadow(void)
             static bool hist_code_seen = false;
             static uint8_t hist_code = 0;
             if (mn_alarm_seen) {
-                if (hist_code_seen && mn_snapshot.alarm_code != hist_code) mn_hist_pending = true;
+                /* Première lecture : une alarme déjà en cours a pu décaler
+                 * l'historique pendant le tour du démarrage, lancé avant elle
+                 * (0x33 n'est pas en tête de la liste chaude) : un tour de plus.
+                 * Ensuite : à chaque changement du code. */
+                if (hist_code_seen ? mn_snapshot.alarm_code != hist_code : mn_snapshot.alarm_code != 0)
+                    mn_hist_pending = true;
                 hist_code = mn_snapshot.alarm_code;
                 hist_code_seen = true;
             }
@@ -601,6 +606,10 @@ static TickType_t hist_retry_at = 0;
  * Même ordre que hist_addrs : 5 codes, 5 minutes, 5 heures, 5 jours. */
 static uint8_t hist_pub[HIST_N];
 static bool hist_pub_ok = false;
+/* Un tour complet dont la copie n'a pas encore pu être prise (mn_mutex occupé
+ * plus de 50 ms) : retentée aux ticks suivants, sans relire le poêle. Les 20
+ * octets ne bougent pas entre deux tours. */
+static bool hist_pub_due = false;
 
 /* Un registre est lu en continu s'il est dans la liste chaude ou dans la froide. */
 static bool mn_is_polled(uint16_t addr)
@@ -712,6 +721,7 @@ static void build_poll_lists(stove_type_t t)
     hist_ok = 0;
     hist_active = false;
     hist_pub_ok = false;      /* l'historique publié était celui de l'autre type */
+    hist_pub_due = false;
     hist_retry_at = 0;
     mn_hist_pending = true;   /* nouveau type : relire son historique */
 
@@ -1063,6 +1073,19 @@ static void mn_slave_task(void *arg)
             hist_retry_at = 0;
             mn_hist_pending = true;
         }
+        /* Copie d'un tour complet pour /status.json, retentée tant que mn_mutex
+         * ne se prend pas ; abandonnée si un nouveau tour est demandé (il
+         * publiera lui-même). */
+        if (hist_pub_due && !hist_active && !mn_hist_pending) {
+            if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+                for (int i = 0; i < HIST_N; i++) hist_pub[i] = mn_ram_shadow[hist_addrs[i]];
+                hist_pub_ok = true;
+                hist_pub_due = false;
+                xSemaphoreGive(mn_mutex);
+            }
+        } else if (mn_hist_pending) {
+            hist_pub_due = false;
+        }
         if (hot_turn && hot_n > 0) {
             mn_do_transaction(0x00, hot_addrs[hot_idx % hot_n], 0);
             hot_idx = (hot_idx + 1) % hot_n;
@@ -1086,12 +1109,7 @@ static void mn_slave_task(void *arg)
                 /* Publié seulement s'il est complet et qu'aucune alarme n'a
                  * redemandé un tour pendant celui-ci (octets peut-être d'avant
                  * et d'après le décalage) : le tour redemandé publiera. */
-                if (complete && !mn_hist_pending && hist_n == HIST_N
-                    && xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
-                    for (int i = 0; i < HIST_N; i++) hist_pub[i] = mn_ram_shadow[hist_addrs[i]];
-                    hist_pub_ok = true;
-                    xSemaphoreGive(mn_mutex);
-                }
+                hist_pub_due = complete && !mn_hist_pending && hist_n == HIST_N;
             }
         } else if (poll_list_count > 0) {
             uint16_t addr = poll_list[poll_idx % poll_list_count];
