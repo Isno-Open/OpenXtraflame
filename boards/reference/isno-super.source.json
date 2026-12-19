@@ -1,0 +1,19 @@
+{
+  "_comment": [
+    "D'ou vient boards/reference/isno-super.json, l'original FIGE de la declaration de la",
+    "Super. Le proprietaire est le launcher, dans un depot PRIVE : la CI de ce depot public",
+    "ne peut pas le lire, d'ou cette copie figee, octet pour octet, a un commit nomme.",
+    "tools/check_board_reference.py verifie son empreinte, puis que boards/isno-super.json",
+    "dit la meme chose sur chaque cle (les commentaires `_...` exceptes). Une cle que la",
+    "reference n'a pas n'est permise que si elle est dans local_keys.",
+    "Pour suivre le launcher : recopier le fichier au nouveau commit, mettre a jour commit",
+    "et sha256 ici, puis la copie boards/isno-super.json. `--upstream` compare l'original",
+    "fige au launcher d'aujourd'hui (gh, acces au depot prive requis)."
+  ],
+  "board": "isno-super",
+  "repo": "Isno-Open/isno-launcher",
+  "path": "boards/isno-super.json",
+  "commit": "1683796ed9f9254f88789c1954ff7c881297498b",
+  "sha256": "aaee385a50f3cf64bb31e201213af3a6418fff552956a0e9722e964568cb5c7f",
+  "local_keys": ["uart.bus_enable_pin"]
+}
