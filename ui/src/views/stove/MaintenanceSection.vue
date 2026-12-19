@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Poele › Maintenance : l'auto-diagnostic de la combustion, les registres propres au type de poele, les compteurs
-// d'entretien, la table des parametres techniciens Pr01-Pr30 (lue en direct, modifiable si le firmware l'accepte,
-// hors zone danger), l'historique des alarmes et le retour a la version precedente du firmware. Les ecritures et
+// d'entretien, la table des parametres techniciens Pr01-Pr30 (seulement pour un type ou elle est verifiee ; lue en
+// direct, modifiable si le firmware l'accepte, hors zone danger), l'instantane de l'EEPROM, l'historique des alarmes et
+// le retour a la version precedente du firmware. Les ecritures et
 // remises a zero se confirment dans la page (ask, isno-ui).
 //
 // Le diagnostic, les registres et les compteurs suivent le statut du module (relu toutes les 5 s par le store) ; la
@@ -14,7 +15,7 @@ import { rollbackFirmware } from '../../ota-actions';
 import { locale, t, type Message } from '../../i18n/index';
 import { BUTTON, SAFETY, SEVERITY, STOVE_STATE, TONE, type Safety, type Severity, type Tone } from '../../domain';
 import {
-  PR_RAW_FIRST, PR_RAW_LAST, PR_TABLE, RAW_MAX, RAW_MIN, allClearText, byAddress, deviation, diagnose, editable, scaled,
+  PR_TABLE, RAW_MAX, RAW_MIN, allClearText, byAddress, deviation, diagnose, editable, scaled,
   type Diagnosis, type TechParamDef,
 } from '../../maintenance';
 import { alarmText, registerRows, withUnit } from '../../model';
@@ -92,13 +93,6 @@ const rows = computed(() => PR_TABLE.map(def => {
     deviation: dev.text, tone: dev.tone, editable: editable(value, def, prWrite.value), raw: value,
   };
 }));
-/* Sans table Pr pour le type : les octets bruts de la zone, en lecture seule. */
-const rawRows = computed(() => params.value.filter(p => p.eep_addr >= PR_RAW_FIRST && p.eep_addr <= PR_RAW_LAST).map(p => ({
-  addr: `0x${p.eep_addr.toString(16).padStart(2, '0')}`, label: t('(non identifié pour ce type)'), current: String(p.value),
-})));
-const rawColumns = computed<Column[]>(() => [
-  { key: 'addr', label: 'EEPROM', mono: true }, { key: 'label', label: t('Libellé') }, { key: 'current', label: t('Actuel'), right: true, mono: true },
-]);
 const registerColumns = computed<Column[]>(() => [{ key: 'label', label: t('Registre') }, { key: 'value', label: t('Valeur'), right: true, mono: true }]);
 type Row = (typeof rows.value)[number];
 const columns = computed<Column[]>(() => [
@@ -149,7 +143,10 @@ const alarmRows = computed(() => (alarms.value ?? []).slice().reverse().map(e =>
   <div class="grid">
     <OpCard :title="t('Auto-diagnostic combustion')" :sub="t('Analyse basée sur les métriques live du poêle. Recommandations data-driven.')">
       <div class="list">
-        <OpStatline v-if="loadError" :tone="TONE.danger">{{ t('Erreur chargement : {0}', loadError) }}</OpStatline>
+        <!-- Le bouton « Rafraîchir valeurs » est dans une carte qui n'existe qu'une fois les parametres lus : sans lui,
+             un premier chargement en echec ne se relancerait qu'en quittant l'onglet. -->
+        <OpStatline v-if="loadError" :tone="TONE.danger">{{ t('Erreur chargement : {0}', loadError) }}
+          <OpButton small @click="load">{{ t('Réessayer') }}</OpButton></OpStatline>
         <OpStatline v-else-if="!stove || !techRead" :tone="TONE.neutral">{{ t('Chargement...') }}</OpStatline>
         <OpStatline v-else-if="!diagnoses.length" :tone="TONE.ok">{{ allClearText(prTable) }}</OpStatline>
         <!-- En alarme (etat 8), le poele ignore souvent l'acquittement du bus (Terry Plus) : il se fait sur son ecran. -->
@@ -180,18 +177,16 @@ const alarmRows = computed(() => (alarms.value ?? []).slice().reverse().map(e =>
       </div>
     </OpCard>
 
-    <OpCard :title="t('Paramètres techniciens (UT04)')"
+    <!-- Seulement pour un type dont la table Pr01-Pr30 est verifiee : ailleurs ces adresses portent d'autres reglages,
+         et des octets bruts sous des noms qui ne valent pas pour le poele egareraient. -->
+    <OpCard v-if="techRead && prTable" :title="t('Paramètres techniciens (UT04)')"
             :sub="t('Table Pr01-Pr30 lue en direct depuis le poêle (=EEPROM 0x40-0x7C via protocole Micronova). Comparaison à la valeur factory de la carte I023 aria (=carte Teodora Evo I_VENT).')">
       <div class="list">
         <OpStatline :tone="TONE.warning">{{ t('La modification via l\'écran nécessite d\'entrer le menu tech : code {0} (Extraflame) ou {1} (Micronova natif).', 'A0', 'A9') }}</OpStatline>
-        <OpStatline v-if="!prTable" :tone="TONE.warning">{{ t('La table Pr01-Pr30 n\'est vérifiée que pour I_VENT (Teodora Evo). Pour ton type, ces adresses portent d\'autres réglages : valeurs brutes affichées en lecture seule, aucune écriture possible.') }}</OpStatline>
         <div class="row">
-          <OpButton @click="snapshot">{{ t('Snapshot EEPROM complet') }}</OpButton>
           <OpButton :variant="BUTTON.ghost" @click="load">{{ t('Rafraîchir valeurs') }}</OpButton>
-          <span class="hint" role="status">{{ snapshotResult }}</span>
         </div>
-        <OpTable v-if="!prTable" :columns="rawColumns" :rows="rawRows" :row-key="r => r.addr" :empty="t('Chargement...')" />
-        <OpTable v-else :columns="columns" :rows="rows" :row-key="r => r.pr" :empty="t('Chargement...')">
+        <OpTable :columns="columns" :rows="rows" :row-key="r => r.pr" :empty="t('Chargement...')">
           <template #cell-deviation="{ row }"><span :class="row.tone ? `tone-${row.tone}` : 'muted'">{{ row.deviation }}</span></template>
           <template #cell-safety="{ row }">
             <span class="safety">
@@ -209,6 +204,13 @@ const alarmRows = computed(() => (alarms.value ?? []).slice().reverse().map(e =>
             <OpButton @click="editing = null">{{ t('Annuler') }}</OpButton>
           </div>
         </div>
+      </div>
+    </OpCard>
+
+    <OpCard :title="t('Snapshot EEPROM')" :sub="t('Toute l\'EEPROM du poêle dans un fichier, en lecture seule : pour un diagnostic, ou pour comparer avant et après un réglage.')">
+      <div class="row">
+        <OpButton @click="snapshot">{{ t('Snapshot EEPROM complet') }}</OpButton>
+        <span class="hint" role="status">{{ snapshotResult }}</span>
       </div>
     </OpCard>
 
