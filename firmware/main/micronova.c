@@ -592,6 +592,14 @@ static int hist_ok = 0;   /* lectures réussies pendant le tour en cours */
  * 0 = rien prévu. */
 #define HIST_RETRY_MS 30000
 static TickType_t hist_retry_at = 0;
+/* Ce que rend /status.json : une copie des 20 octets, prise seulement à la fin
+ * d'un tour COMPLET (20 lectures réussies, aucune nouvelle demande arrivée
+ * entre-temps). Pendant qu'un tour relit l'historique décalé par une alarme,
+ * la mémoire des registres mélange octets neufs et anciens : la page garde
+ * l'historique précédent jusqu'au tour suivant complet. Protégée par mn_mutex.
+ * Même ordre que hist_addrs : 5 codes, 5 minutes, 5 heures, 5 jours. */
+static uint8_t hist_pub[HIST_N];
+static bool hist_pub_ok = false;
 
 /* Un registre est lu en continu s'il est dans la liste chaude ou dans la froide. */
 static bool mn_is_polled(uint16_t addr)
@@ -702,6 +710,7 @@ static void build_poll_lists(stove_type_t t)
     hist_idx = 0;
     hist_ok = 0;
     hist_active = false;
+    hist_pub_ok = false;      /* l'historique publié était celui de l'autre type */
     hist_retry_at = 0;
     mn_hist_pending = true;   /* nouveau type : relire son historique */
 
@@ -1059,8 +1068,18 @@ static void mn_slave_task(void *arg)
             if (++hist_idx >= hist_n) {
                 hist_idx = 0;
                 hist_active = false;
-                hist_retry_at = (hist_ok == hist_n)
+                const bool complete = hist_ok == hist_n;
+                hist_retry_at = complete
                     ? 0 : xTaskGetTickCount() + pdMS_TO_TICKS(HIST_RETRY_MS);
+                /* Publié seulement s'il est complet et qu'aucune alarme n'a
+                 * redemandé un tour pendant celui-ci (octets peut-être d'avant
+                 * et d'après le décalage) : le tour redemandé publiera. */
+                if (complete && !mn_hist_pending && hist_n == HIST_N
+                    && xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+                    for (int i = 0; i < HIST_N; i++) hist_pub[i] = mn_ram_shadow[hist_addrs[i]];
+                    hist_pub_ok = true;
+                    xSemaphoreGive(mn_mutex);
+                }
             }
         } else if (poll_list_count > 0) {
             uint16_t addr = poll_list[poll_idx % poll_list_count];
@@ -1846,22 +1865,22 @@ char *mn_stove_extra_json(void)
             }
         }
         /* Historique d'alarmes du poêle, la plus récente d'abord : rendu
-         * seulement quand ses 20 octets ont été lus. Une ligne vide (code 0)
+         * seulement après un tour de lecture complet (hist_pub, copie prise à
+         * la fin du tour : jamais un mélange d'avant et d'après une alarme
+         * qui décale l'historique). Une ligne vide (code 0)
          * ou une heure impossible est sautée. Le code 0xFF est une vraie
          * alarme (blackout pendant l'allumage) : gardé si son heure est
          * valide ; une case jamais écrite (0xFF partout) tombe sur l'heure
          * impossible. Le mois et l'année ne sont pas gardés par le poêle :
          * la page les déduit de son horloge. */
         if (hist_n == HIST_N) {
-            bool known = true;
-            for (int i = 0; i < hist_n; i++) if (!mn_ram_known_flag[hist_addrs[i]]) known = false;
-            if (known) {
+            if (hist_pub_ok) {
                 cJSON *lg = cJSON_CreateArray();
                 for (int i = 0; i < 5; i++) {
-                    uint8_t code = mn_ram_shadow[MN_EEP_ALARM_LOG_CODES + i];
-                    uint8_t mi = mn_ram_shadow[m->al_hist + i];
-                    uint8_t hr = mn_ram_shadow[m->al_hist + 5 + i];
-                    uint8_t dy = mn_ram_shadow[m->al_hist + 10 + i];
+                    uint8_t code = hist_pub[i];
+                    uint8_t mi = hist_pub[5 + i];
+                    uint8_t hr = hist_pub[10 + i];
+                    uint8_t dy = hist_pub[15 + i];
                     if (code == 0 || mi > 59 || hr > 23 || dy < 1 || dy > 31) continue;
                     cJSON *e = cJSON_CreateObject();
                     cJSON_AddNumberToObject(e, "code",   code);

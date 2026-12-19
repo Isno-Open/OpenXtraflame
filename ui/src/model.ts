@@ -155,11 +155,16 @@ export function stoveAlarmLog(model: StoveModel | undefined): StoveAlarmLine[] |
   let year = clock?.year ?? null;
   let next = clock ? at(clock.day, clock.hour, clock.minute) : null;
   let slack = CLOCK_SLACK_MINUTES;
+  /* Un mois en arriere ; puis encore tant que le mois n'a pas le jour garde (un 31 n'est pas de fevrier ni
+     d'avril : c'est un mois de 31 jours plus tot). */
+  const daysIn = (y: number, m: number): number => new Date(y, m, 0).getDate();
   return model.alarm_log.map(e => {
     const here = at(e.day, e.hour, e.minute);
     if (month !== null && year !== null && next !== null && here > next + slack) {
-      month -= 1;
-      if (month === 0) { month = 12; year -= 1; }
+      do {
+        month -= 1;
+        if (month === 0) { month = 12; year -= 1; }
+      } while (e.day > daysIn(year, month));
     }
     next = here;
     slack = 0;

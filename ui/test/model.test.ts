@@ -29,6 +29,14 @@ describe('historique du poele', () => {
     });
     expect(log?.map(e => [e.code, e.month, e.year])).toEqual([[255, 12, 2026]]);
   });
+  it('un jour que le mois d avant n a pas remonte au mois qui l a', () => {
+    const log = stoveAlarmLog({
+      ...stoveModel(), clock: { wday: 1, hour: 8, minute: 0, day: 1, month: 3, year: 2027 },
+      alarm_log: [{ code: 16, day: 31, hour: 20, minute: 0 }, { code: 16, day: 30, hour: 6, minute: 0 }],
+    });
+    // 31 : pas de fevrier, donc janvier ; puis le 30, plus tot dans le mois, reste en janvier.
+    expect(log?.map(e => [e.day, e.month, e.year])).toEqual([[31, 1, 2027], [30, 1, 2027]]);
+  });
   it('sans horloge, pas de mois', () => {
     expect(stoveAlarmLog({ ...stoveModel(), clock: undefined })?.every(e => e.month === null)).toBe(true);
   });
