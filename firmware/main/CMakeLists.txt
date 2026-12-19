@@ -24,7 +24,11 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     if(NOT r EQUAL 0)
         message(FATAL_ERROR "gen_board.py a refuse ${BOARD_JSON}")
     endif()
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${BOARD_JSON}" "${CMAKE_CURRENT_LIST_DIR}/../../tools/gen_board.py")
+    # gen_board.py compare aussi une copie a son original fige (boards/reference/) : tout
+    # ce qu'il lit refait la configuration quand il change.
+    file(GLOB BOARD_REFS "${CMAKE_CURRENT_LIST_DIR}/../../boards/reference/*.json")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${BOARD_JSON}" "${CMAKE_CURRENT_LIST_DIR}/../../tools/gen_board.py"
+                 "${CMAKE_CURRENT_LIST_DIR}/../../tools/check_board_reference.py" ${BOARD_REFS})
 endif()
 
 # L'interface web est embarquee COMPRESSEE (gzip), envoyee telle quelle (Content-Encoding: gzip, voir send_asset
@@ -65,6 +69,9 @@ idf_component_register(
         "bus_scan.c"
         "web_ui.c"
         "leds.c"
+        "status_led.c"
+        "button_hold.c"
+        "launcher_return.c"
         "ota.c"
         "log_ring.c"
         "alarm_history.c"
@@ -95,5 +102,8 @@ idf_component_register(
         driver
         esp_driver_uart
         esp_driver_gpio
+        esp_driver_ledc
+        esp_timer
+        esp_partition
         espressif__cjson
 )

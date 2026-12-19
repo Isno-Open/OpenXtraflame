@@ -119,6 +119,8 @@ Voir [docs/MAINTENANCE.md](docs/MAINTENANCE.md) pour la documentation détaillé
 - ✅ OTA over-the-air via web UI + endpoint /ota/pull URL
 - ✅ Sensors HA : uptime, dernier démarrage
 - ✅ Safe mode (=bouton web UI ou 3 crashes auto → reboot minimal WiFi+OTA seulement)
+- ✅ LED d'état RGB de la carte Super, au même code couleur que le launcher ISNO et OpenProfalux : magenta fixe, aucun Wi-Fi configuré (le point d'accès `OpenXtraflame_...` attend) ; bleu clignotant, connexion en cours ; bleu fixe, connecté. Le rouge seul est la carte sans logiciel, le firmware ne l'affiche jamais
+- ✅ Retour au launcher ISNO : 3 s d'appui sur le bouton de la carte (la LED clignote vite en magenta pendant l'appui, le relâcher annule). Sans launcher installé, l'appui ne fait rien
 
 **Cloud (=Black Label uniquement)** :
 - ✅ Auth handshake reverse (=matricola + secure_code, MQTT 3.1.1)
