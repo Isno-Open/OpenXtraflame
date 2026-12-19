@@ -40,8 +40,11 @@ const arcs = computed(() => props.programs.flatMap(p => {
   if (s === null || e === null) return [];
   const on = runs(p), chosen = p.id === props.selected;
   const out: { key: string; id: number; d: string; on: boolean; chosen: boolean; label: { x: number; y: number } }[] = [];
-  if (on || chosen) out.push({ key: `${p.id}`, id: p.id, d: arc(s, e, R), on, chosen, label: pos((s + ((e - s + DAY_MIN) % DAY_MIN) / 2) % DAY_MIN, R) });
   const tail = tailEnd(p);
+  /* Avec la fin de la veille deja dessinee (00:00 -> fin), l'arc du jour s'arrete a minuit : sinon le matin serait
+     couvert deux fois. Sans elle, l'arc montre toute la plage, lendemain compris. */
+  const end = tail !== null ? DAY_MIN : e;
+  if (on || chosen) out.push({ key: `${p.id}`, id: p.id, d: arc(s, end, R), on, chosen, label: pos((s + ((end - s + DAY_MIN) % DAY_MIN) / 2) % DAY_MIN, R) });
   if (tail !== null) out.push({ key: `${p.id}-veille`, id: p.id, d: arc(0, tail, R), on: true, chosen, label: pos(tail / 2, R) });
   return out;
 }));

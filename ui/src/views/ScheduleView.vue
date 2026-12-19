@@ -38,6 +38,8 @@ const edited = (): void => { dirty = true; edits++; result.value = ''; };
 /* Ce que le poele avait a la derniere lecture : la barre compte les valeurs qui en different. */
 const fields = (p: ChronoProgram): unknown[] => [p.enabled, p.start, p.stop, p.temp_c, p.power, ...p.days.map(d => d.enabled)];
 const snapshot = ref(new Map<number, unknown[]>());
+/* Une valeur peut-etre ecrite (envoi en partie refuse) : differente de toute valeur affichee. */
+const UNCONFIRMED = Symbol('non confirme');
 const changes = computed(() => (programs.value ?? []).reduce((n, p) => {
   const was = snapshot.value.get(p.id);
   return n + (was ? fields(p).filter((v, i) => v !== was[i]).length : 0);
@@ -179,6 +181,16 @@ async function save(): Promise<void> {
       snapshot.value = sentFields;
       if (edits === sent) dirty = false;
       setTimeout(load, RELOAD_AFTER_SAVE_MS);
+    } else if (r.writes > 0) {
+      /* Envoi en partie accepte : la reponse ne dit pas quels champs sont passes. Chaque champ envoye qui differait
+         de la reference devient « non confirme » : il compte comme modifie, quelle que soit la valeur affichee,
+         jusqu'a un envoi reussi ou une relecture. Revenir a 3 apres un 4 peut-etre ecrit compte donc toujours. */
+      const next = new Map(snapshot.value);
+      for (const [id, now] of sentFields) {
+        const was = snapshot.value.get(id);
+        if (was) next.set(id, was.map((v, i) => (v === now[i] ? v : UNCONFIRMED)));
+      }
+      snapshot.value = next;
     }
   } catch (e) { result.value = failureText(e); }
 }

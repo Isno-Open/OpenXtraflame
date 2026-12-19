@@ -435,6 +435,42 @@ describe('programmations', () => {
     await click('Recharger depuis poêle');
     await settle(100);
   });
+  it('apres un envoi en partie refuse, un champ envoye compte tant qu\'il n\'est pas confirme', async () => {
+    await go('chrono');
+    await click('Recharger depuis poêle');
+    await settle(100);
+    box.chronoFailed = 1;
+    await app.find('#chrono-1-power').setValue('4');   // 3 -> 4, peut-etre ecrit
+    await click('Enregistrer chrono');
+    await app.find('#chrono-1-power').setValue('3');   // retour a la valeur lue : le poele a peut-etre 4
+    expect(app.find('.savebar .state').text()).toBe('1 modifications non enregistrées');
+    box.chronoFailed = 0;
+    await click('Recharger depuis poêle');
+    await settle(100);
+    expect(app.find('.savebar .state').text()).toBe('Aucune modification');
+  });
+  it('un programme de nuit coche deux jours de suite ne couvre pas deux fois le matin du cadran', async () => {
+    await go('chrono');
+    await click('Recharger depuis poêle');
+    await settle(100);
+    const p2 = app.find('.program:nth-of-type(2)');
+    await p2.find('button.name').trigger('click');
+    await p2.find('input[role="switch"]').setValue(true);
+    for (const chip of p2.findAll('.days button.op-chip')) if (chip.classes('on') !== ['lun', 'mar'].includes(chip.text())) await chip.trigger('click');
+    await app.find('#chrono-2-start').setValue('22');
+    await app.find('#chrono-2-start-min').setValue('00');
+    await app.find('#chrono-2-stop').setValue('06');
+    await app.find('#chrono-2-stop-min').setValue('00');
+    await app.findAll('.days-bar button.op-chip').find(b => b.text() === 'mar')!.trigger('click');
+    // Mardi : la fin de lundi (00:00 -> 06:00) et le debut de mardi (22:00 -> minuit), pas 22:00 -> 06:00 en plus.
+    const paths = app.findAll('.dial .prog').filter(g => g.find('.tag').text() === 'P2').map(g => g.find('.arc').attributes('d') ?? '');
+    expect(paths).toHaveLength(2);
+    const MIDNIGHT = '160.00 52.00';
+    expect(paths.filter(d => d.startsWith(`M ${MIDNIGHT}`))).toHaveLength(1);   // la fin de la veille
+    expect(paths.filter(d => !d.startsWith(`M ${MIDNIGHT}`)).every(d => d.endsWith(MIDNIGHT))).toBe(true);   // le jour s'arrete a minuit
+    await click('Recharger depuis poêle');
+    await settle(100);
+  });
   it('le cadran du lendemain montre la fin d\'un programme qui passe minuit', async () => {
     await go('chrono');
     await click('Recharger depuis poêle');
