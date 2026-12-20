@@ -171,28 +171,37 @@ async function save(): Promise<void> {
     id: p.id, enabled: p.enabled, start: p.start, stop: p.stop, temp_c: p.temp_c, power: p.power,
     days: p.days.map(d => d.enabled),
   }));
+  /* Envoi peut-etre en partie ecrit (reponse partielle, ou perdue en route) : on ne sait pas quels champs sont
+     passes. Chaque champ envoye qui differait de la reference devient « non confirme » : il compte comme modifie,
+     quelle que soit la valeur affichee, jusqu'a un envoi reussi ou une relecture. Revenir a 3 apres un 4
+     peut-etre ecrit compte donc toujours. */
+  const unconfirm = (): void => {
+    const next = new Map(snapshot.value);
+    for (const [id, now] of sentFields) {
+      const was = snapshot.value.get(id);
+      if (was) next.set(id, was.map((v, i) => (v === now[i] ? v : UNCONFIRMED)));
+    }
+    snapshot.value = next;
+  };
+  /* Le resultat d'un envoi ne s'affiche que si rien n'a ete modifie pendant : sinon la barre doit compter les
+     modifications faites depuis, pas dire « 3 écritures ». */
+  const say = (text: string): void => { if (edits === sent) result.value = text; };
   result.value = t('Envoi...');
   try {
     const r = await api.saveChrono(payload);
     /* Une ecriture refusee par le module (file pleine, valeur hors bornes) : les modifs restent dans la page. */
-    result.value = r.ok ? t('{0} écritures', r.writes)
-      : r.failed ? t('{0} écritures non envoyées au poêle : enregistre à nouveau', r.failed) : t('erreur');
+    say(r.ok ? t('{0} écritures', r.writes)
+      : r.failed ? t('{0} écritures non envoyées au poêle : enregistre à nouveau', r.failed) : t('erreur'));
     if (r.ok) {
       snapshot.value = sentFields;
       if (edits === sent) dirty = false;
       setTimeout(load, RELOAD_AFTER_SAVE_MS);
-    } else if (r.writes > 0) {
-      /* Envoi en partie accepte : la reponse ne dit pas quels champs sont passes. Chaque champ envoye qui differait
-         de la reference devient « non confirme » : il compte comme modifie, quelle que soit la valeur affichee,
-         jusqu'a un envoi reussi ou une relecture. Revenir a 3 apres un 4 peut-etre ecrit compte donc toujours. */
-      const next = new Map(snapshot.value);
-      for (const [id, now] of sentFields) {
-        const was = snapshot.value.get(id);
-        if (was) next.set(id, was.map((v, i) => (v === now[i] ? v : UNCONFIRMED)));
-      }
-      snapshot.value = next;
-    }
-  } catch (e) { result.value = failureText(e); }
+    } else if (r.writes > 0) unconfirm();
+  } catch (e) {
+    /* Reponse perdue : le module a pu ecrire avant que la connexion tombe. */
+    unconfirm();
+    say(failureText(e));
+  }
 }
 
 /* L'ecran reste monte hors de son onglet (KeepAlive dans App.vue) : la relecture ne tourne que quand il est

@@ -9,7 +9,8 @@ import type {
 } from '../src/api/types';
 
 export interface Call { method: string; path: string; body: unknown }
-interface Route { method: string; path: string | RegExp; reply: (call: Call) => unknown; status?: (call: Call) => number; text?: boolean }
+interface Route { method: string; path: string | RegExp; reply: (call: Call) => unknown; status?: (call: Call) => number; text?: boolean;
+  wait?: () => Promise<void> | null; lost?: () => boolean }
 
 export const OTA_ASSET = 'openxtraflame-isno-super-ota.bin';
 
@@ -92,6 +93,8 @@ export interface FakeBox {
   prWrite: boolean;              // /api/params/tech : le firmware accepte l'ecriture (faux, comme le firmware actuel)
   alarms: AlarmEvent[] | null;   // l'historique que l'essai impose a /api/history/alarms
   chronoFailed: number;          // POST /api/chrono : ecritures refusees par le module (file pleine)
+  chronoHold: Promise<void> | null;  // POST /api/chrono : la reponse attend cette promesse
+  chronoLost: boolean;           // POST /api/chrono : la requete part, la reponse se perd (connexion tombee)
   hit: (method: string, path: string) => Call[];
   fetch: typeof fetch;
 }
@@ -99,7 +102,7 @@ export interface FakeBox {
 export function fakeBox(): FakeBox {
   const box: FakeBox = {
     calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false, pullRefused: false, stovePower: null,
-    stove: {}, prTable: true, prWrite: false, alarms: null, chronoFailed: 0,
+    stove: {}, prTable: true, prWrite: false, alarms: null, chronoFailed: 0, chronoHold: null, chronoLost: false,
     routes: [],
     hit: (method, path) => box.calls.filter(c => c.method === method && c.path === path),
     fetch: async (input, init) => {
@@ -112,6 +115,8 @@ export function fakeBox(): FakeBox {
       const route = box.routes.find(r => r.method === method && (typeof r.path === 'string' ? r.path === path : r.path.test(path)));
       if (!route) { box.unknown.push(call); return new Response('not found', { status: 404 }); }
       box.calls.push(call);
+      await route.wait?.();
+      if (route.lost?.()) throw new TypeError('Failed to fetch');
       const code = route.status?.(call) ?? 200;
       const reply = route.reply(call);
       return new Response(route.text ? String(reply) : JSON.stringify(reply), { status: code });
@@ -136,7 +141,8 @@ export function fakeBox(): FakeBox {
     { method: 'POST', path: '/mqtt/test', reply: () => ({ ok: false, message: 'Broker : refuse (CONNACK=5)' }) satisfies MqttTestReply },
     { method: 'GET', path: '/mqtt/discover', reply: () => ({ host: '192.168.1.20', port: 1884 }) satisfies MqttDiscovery },
     { method: 'GET', path: '/api/chrono', reply: chrono },
-    { method: 'POST', path: '/api/chrono', reply: () => ({ ok: box.chronoFailed === 0, writes: 3, failed: box.chronoFailed }) satisfies ChronoReply },
+    { method: 'POST', path: '/api/chrono', reply: () => ({ ok: box.chronoFailed === 0, writes: 3, failed: box.chronoFailed }) satisfies ChronoReply,
+      wait: () => box.chronoHold, lost: () => box.chronoLost },
     { method: 'GET', path: '/api/params/tech', reply: () => techParams(box.prTable, box.prWrite) },
     { method: 'POST', path: '/api/params/tech/write', reply: c => ({ ok: true, addr: field(c.body, 'addr'), value: field(c.body, 'value') }) satisfies TechWriteReply },
     { method: 'GET', path: '/api/eeprom/snapshot', reply: () => ({ count: 256, ts: 1, eeprom: new Array<number>(256).fill(0) }) satisfies EepromSnapshot },

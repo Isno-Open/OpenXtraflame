@@ -449,6 +449,36 @@ describe('programmations', () => {
     await settle(100);
     expect(app.find('.savebar .state').text()).toBe('Aucune modification');
   });
+  it('une modification faite pendant l\'envoi reste comptee quand la reponse arrive', async () => {
+    await go('chrono');
+    await click('Recharger depuis poêle');
+    await settle(100);
+    let release!: () => void;
+    box.chronoHold = new Promise<void>(r => { release = r; });
+    await app.find('#chrono-1-power').setValue('4');
+    await click('Enregistrer chrono');                 // la reponse attend
+    await app.find('#chrono-2-power').setValue('5');   // modifie pendant l'envoi
+    box.chronoHold = null;
+    release();
+    await settle();
+    expect(app.find('.savebar .state').text()).toBe('1 modifications non enregistrées');
+    await click('Recharger depuis poêle');
+    await settle(100);
+  });
+  it('apres une reponse perdue, un champ envoye compte tant qu\'il n\'est pas confirme', async () => {
+    await go('chrono');
+    await click('Recharger depuis poêle');
+    await settle(100);
+    box.chronoLost = true;
+    await app.find('#chrono-1-power').setValue('4');   // 3 -> 4, le module a pu l'ecrire avant la coupure
+    await click('Enregistrer chrono');
+    box.chronoLost = false;
+    await app.find('#chrono-1-power').setValue('3');   // retour a la valeur lue : le poele a peut-etre 4
+    expect(app.find('.savebar .state').text()).toBe('1 modifications non enregistrées');
+    await click('Recharger depuis poêle');
+    await settle(100);
+    expect(app.find('.savebar .state').text()).toBe('Aucune modification');
+  });
   it('un programme de nuit coche deux jours de suite ne couvre pas deux fois le matin du cadran', async () => {
     await go('chrono');
     await click('Recharger depuis poêle');
