@@ -304,7 +304,7 @@ describe('programmations', () => {
   it('lit le chrono, et ecrit les 4 programmes modifies', async () => {
     await go('chrono');
     expect(got('/api/chrono').length).toBeGreaterThan(0);
-    const sunday = app.findAll('button.op-chip').filter(b => b.text() === 'dim');
+    const sunday = app.findAll('.program button.op-chip').filter(b => b.text() === 'dim');
     await sunday[0]!.trigger('click');
     await click('Enregistrer chrono');
     const body = posted('/api/chrono').at(-1)?.body;
@@ -350,6 +350,200 @@ describe('programmations', () => {
     const body = posted('/api/chrono').at(-1)?.body;
     expect(body).toMatchObject({ programs: [{ id: 1 }, { id: 2, start: '10:10', stop: '08:50' }, { id: 3 }, { id: 4 }] });
   });
+  it('le cadran dessine les programmes du jour et regle le programme choisi, au pas de 10 minutes', async () => {
+    await go('chrono');
+    const dayChip = (name: string) => app.findAll('.dial-box button.op-chip').find(b => b.text() === name)!;
+    await dayChip('lun').trigger('click');
+    expect(app.findAll('.dial .prog.on')).toHaveLength(1);           // P1, actif du lundi au vendredi
+    await dayChip('sam').trigger('click');                             // (le premier essai coche le dimanche du P1)
+    expect(app.findAll('.dial .prog.on')).toHaveLength(0);
+    expect(app.find('.chrono-dial .c-warn').exists()).toBe(true);           // P1 choisi, mais pas le samedi
+    expect(app.findAll('.dial .handle.idle')).toHaveLength(2);              // poignees grisees, toujours reglables
+    await dayChip('lun').trigger('click');
+    expect(app.findAll('.dial .handle.idle')).toHaveLength(0);
+    // Clavier : fleche = 10 minutes, la liste suit.
+    await app.find('.dial .handle.start').trigger('keydown', { key: 'ArrowUp' });
+    expect((app.find('#chrono-1-start-min').element as HTMLSelectElement).value).toBe('40');
+    // Pointeur : 00 en haut, 06 a droite, arrondi au pas de 10.
+    const svg = app.find('svg.dial');
+    (svg.element as SVGSVGElement).getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 300, right: 300, bottom: 300, x: 0, y: 0, toJSON: () => ({}) });
+    await app.find('.dial .handle.stop').trigger('pointerdown', { pointerId: 1 });
+    await svg.trigger('pointermove', { clientX: 290, clientY: 152 });
+    await svg.trigger('pointerup');
+    expect((app.find('#chrono-1-stop').element as HTMLSelectElement).value).toBe('06');
+    expect((app.find('#chrono-1-stop-min').element as HTMLSelectElement).value).toBe('00');
+    // Un autre programme se choisit par son nom ; ses poignees le reglent.
+    await app.find('.program:nth-of-type(2) button.name').trigger('click');
+    expect(app.find('.dial .handle.start').attributes('aria-label')).toContain('P2');
+    await click('Enregistrer chrono');
+    const body = posted('/api/chrono').at(-1)?.body;
+    expect(body).toMatchObject({ programs: [{ id: 1, start: '06:40', stop: '06:00' }, { id: 2 }, { id: 3 }, { id: 4 }] });
+  });
+  it('jours d\'un coup, boutons - / +, et la barre compte les modifications', async () => {
+    await go('chrono');
+    await click('Recharger depuis poêle');
+    await settle(100);
+    await app.find('.program:nth-of-type(4) button.name').trigger('click');   // P4
+    expect(app.find('.savebar .state').text()).toBe('Aucune modification');
+    const p4 = app.find('.program:nth-of-type(4)');
+    await p4.findAll('button.preset').find(b => b.text() === 'Week-end')!.trigger('click');
+    await p4.findAll('button.step')[1]!.trigger('click');                    // consigne +1
+    await p4.findAll('button.step')[3]!.trigger('click');                    // puissance +1
+    expect(app.find('.savebar .state').text()).toBe('9 modifications non enregistrées');  // 7 jours, consigne, puissance
+    await click('Enregistrer chrono');
+    const body = posted('/api/chrono').at(-1)?.body;
+    expect(body).toMatchObject({ programs: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4, temp_c: 22, power: 4, days: [false, false, false, false, false, true, true] }] });
+  });
+  it('chevauchement et jours vides sont signales ; un programme se copie sur un autre', async () => {
+    await go('chrono');
+    await click('Recharger depuis poêle');
+    await settle(100);
+    const card = (n: number) => app.find(`.program:nth-of-type(${n})`);
+    await card(1).find('button.name').trigger('click');
+    await card(1).findAll('button.preset').find(b => b.text() === 'P2')!.trigger('click');   // P1 -> P2
+    expect(app.find('.dial .handle.start').attributes('aria-label')).toContain('P2');      // la cible est choisie
+    await card(2).find('input[role="switch"]').setValue(true);
+    expect(card(2).find('.warn').text()).toContain('P1');
+    expect(card(1).find('.warn').text()).toContain('P2');
+    for (const chip of card(2).findAll('.days button.op-chip').filter(c => c.classes('on'))) await chip.trigger('click');
+    expect(card(2).find('.warn').text()).toContain('aucun jour');
+    await click('Enregistrer chrono');
+    const body = posted('/api/chrono').at(-1)?.body;
+    expect(body).toMatchObject({ programs: [{ id: 1 }, { id: 2, enabled: true, start: '06:30', stop: '08:00', temp_c: 21, power: 3 }, { id: 3 }, { id: 4 }] });
+    await click('Recharger depuis poêle');   // la page reprend le chrono du faux module pour les essais suivants
+    await settle(100);
+  });
+  it('un programme qui passe minuit se compare au lendemain', async () => {
+    await go('chrono');
+    await click('Recharger depuis poêle');
+    await settle(100);
+    const p2 = app.find('.program:nth-of-type(2)');
+    const time = async (field: string, h: string, m: string): Promise<void> => {
+      await app.find(`#chrono-2-${field}`).setValue(h);
+      await app.find(`#chrono-2-${field}-min`).setValue(m);
+    };
+    await p2.find('input[role="switch"]').setValue(true);
+    await time('start', '22', '00');
+    await time('stop', '07', '00');
+    // Week-end seulement : dimanche 22:00 -> lundi 07:00 croise P1 (lun-ven 06:30 -> 08:00), sans jour commun.
+    await p2.findAll('button.preset').find(b => b.text() === 'Week-end')!.trigger('click');
+    expect(p2.find('.warn').text()).toContain('P1');
+    await time('stop', '06', '00');   // lundi 06:00 : finit avant P1
+    expect(p2.find('.warn').exists()).toBe(false);
+    // Vendredi seulement : vendredi 22:00 -> samedi 07:00, P1 ne tourne pas le samedi.
+    await time('stop', '07', '00');
+    for (const chip of p2.findAll('.days button.op-chip')) if (chip.classes('on') !== (chip.text() === 'ven')) await chip.trigger('click');
+    expect(p2.find('.warn').exists()).toBe(false);
+    await click('Recharger depuis poêle');
+    await settle(100);
+  });
+  it('une modification apres un enregistrement efface son resultat', async () => {
+    await go('chrono');
+    await app.find('#chrono-1-power').setValue('4');
+    await click('Enregistrer chrono');
+    expect(app.find('.savebar .state').text()).toBe('3 écritures');
+    await app.find('#chrono-1-power').setValue('2');
+    expect(app.find('.savebar .state').text()).toBe('1 modifications non enregistrées');
+    await click('Recharger depuis poêle');
+    await settle(100);
+  });
+  it('apres un envoi reussi, la barre compte par rapport a ce qui est parti', async () => {
+    await go('chrono');
+    await app.find('#chrono-1-power').setValue('4');   // 3 -> 4
+    await click('Enregistrer chrono');
+    await app.find('#chrono-1-power').setValue('3');   // de retour a 3 avant la relecture : 4 est dans le poele
+    expect(app.find('.savebar .state').text()).toBe('1 modifications non enregistrées');
+    await click('Recharger depuis poêle');
+    await settle(100);
+  });
+  it('apres un envoi en partie refuse, un champ envoye compte tant qu\'il n\'est pas confirme', async () => {
+    await go('chrono');
+    await click('Recharger depuis poêle');
+    await settle(100);
+    box.chronoFailed = 1;
+    await app.find('#chrono-1-power').setValue('4');   // 3 -> 4, peut-etre ecrit
+    await click('Enregistrer chrono');
+    await app.find('#chrono-1-power').setValue('3');   // retour a la valeur lue : le poele a peut-etre 4
+    expect(app.find('.savebar .state').text()).toBe('1 modifications non enregistrées');
+    box.chronoFailed = 0;
+    await click('Recharger depuis poêle');
+    await settle(100);
+    expect(app.find('.savebar .state').text()).toBe('Aucune modification');
+  });
+  it('une modification faite pendant l\'envoi reste comptee quand la reponse arrive', async () => {
+    await go('chrono');
+    await click('Recharger depuis poêle');
+    await settle(100);
+    let release!: () => void;
+    box.chronoHold = new Promise<void>(r => { release = r; });
+    await app.find('#chrono-1-power').setValue('4');
+    await click('Enregistrer chrono');                 // la reponse attend
+    await app.find('#chrono-2-power').setValue('5');   // modifie pendant l'envoi
+    box.chronoHold = null;
+    release();
+    await settle();
+    expect(app.find('.savebar .state').text()).toBe('1 modifications non enregistrées');
+    await click('Recharger depuis poêle');
+    await settle(100);
+  });
+  it('apres une reponse perdue, un champ envoye compte tant qu\'il n\'est pas confirme', async () => {
+    await go('chrono');
+    await click('Recharger depuis poêle');
+    await settle(100);
+    box.chronoLost = true;
+    await app.find('#chrono-1-power').setValue('4');   // 3 -> 4, le module a pu l'ecrire avant la coupure
+    await click('Enregistrer chrono');
+    box.chronoLost = false;
+    await app.find('#chrono-1-power').setValue('3');   // retour a la valeur lue : le poele a peut-etre 4
+    expect(app.find('.savebar .state').text()).toBe('1 modifications non enregistrées');
+    await click('Recharger depuis poêle');
+    await settle(100);
+    expect(app.find('.savebar .state').text()).toBe('Aucune modification');
+  });
+  it('un programme de nuit coche deux jours de suite ne couvre pas deux fois le matin du cadran', async () => {
+    await go('chrono');
+    await click('Recharger depuis poêle');
+    await settle(100);
+    const p2 = app.find('.program:nth-of-type(2)');
+    await p2.find('button.name').trigger('click');
+    await p2.find('input[role="switch"]').setValue(true);
+    for (const chip of p2.findAll('.days button.op-chip')) if (chip.classes('on') !== ['lun', 'mar'].includes(chip.text())) await chip.trigger('click');
+    await app.find('#chrono-2-start').setValue('22');
+    await app.find('#chrono-2-start-min').setValue('00');
+    await app.find('#chrono-2-stop').setValue('06');
+    await app.find('#chrono-2-stop-min').setValue('00');
+    await app.findAll('.days-bar button.op-chip').find(b => b.text() === 'mar')!.trigger('click');
+    // Mardi : la fin de lundi (00:00 -> 06:00) et le debut de mardi (22:00 -> minuit), pas 22:00 -> 06:00 en plus.
+    const paths = app.findAll('.dial .prog').filter(g => g.find('.tag').text() === 'P2').map(g => g.find('.arc').attributes('d') ?? '');
+    expect(paths).toHaveLength(2);
+    const MIDNIGHT = '160.00 52.00';
+    expect(paths.filter(d => d.startsWith(`M ${MIDNIGHT}`))).toHaveLength(1);   // la fin de la veille
+    expect(paths.filter(d => !d.startsWith(`M ${MIDNIGHT}`)).every(d => d.endsWith(MIDNIGHT))).toBe(true);   // le jour s'arrete a minuit
+    await click('Recharger depuis poêle');
+    await settle(100);
+  });
+  it('le cadran du lendemain montre la fin d\'un programme qui passe minuit', async () => {
+    await go('chrono');
+    await click('Recharger depuis poêle');
+    await settle(100);
+    const p2 = app.find('.program:nth-of-type(2)');
+    await p2.find('button.name').trigger('click');
+    await p2.find('input[role="switch"]').setValue(true);
+    for (const chip of p2.findAll('.days button.op-chip')) if (chip.classes('on') !== (chip.text() === 'lun')) await chip.trigger('click');
+    await app.find('#chrono-2-start').setValue('22');
+    await app.find('#chrono-2-start-min').setValue('00');
+    await app.find('#chrono-2-stop').setValue('06');
+    await app.find('#chrono-2-stop-min').setValue('00');
+    const dayChip = (name: string) => app.findAll('.days-bar button.op-chip').find(b => b.text() === name)!;
+    await dayChip('mar').trigger('click');
+    // Mardi : P2 (coche lundi seulement) tourne de 00:00 a 06:00 ; le cadran le dit, sans « ne tourne pas ».
+    expect(app.findAll('.dial .prog.on .tag').map(x => x.text())).toContain('P2');
+    expect(app.find('.c-warn').exists()).toBe(false);
+    await dayChip('mer').trigger('click');
+    expect(app.find('.c-warn').exists()).toBe(true);   // mercredi : plus rien de P2
+    await click('Recharger depuis poêle');
+    await settle(100);
+  });
   it('des ecritures refusees par le module sont dites, et les modifs restent dans la page', async () => {
     box.chronoFailed = 4;
     await go('chrono');
@@ -363,7 +557,7 @@ describe('programmations', () => {
   });
   it('une modification non enregistree survit a un changement d\'onglet', async () => {
     await go('chrono');
-    const monday = app.findAll('button.op-chip').filter(b => b.text() === 'lun');
+    const monday = app.findAll('.program button.op-chip').filter(b => b.text() === 'lun');
     await monday[1]!.trigger('click');   // programme 2, lundi : retire
     await go('about');
     await settle(15000);
