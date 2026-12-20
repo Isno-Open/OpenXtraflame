@@ -19,6 +19,9 @@ ${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
     "$here/test_bus_scan.c" "$here/../main/bus_scan.c" -o "$out/test_bus_scan"
 "$out/test_bus_scan"
 "$out/test_mdns_name"
+${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
+    "$here/test_alarm_log.c" "$here/../main/alarm_log.c" -o "$out/test_alarm_log"
+"$out/test_alarm_log"
 
 # L'APPEL, pas seulement la règle : la décision ne protège rien si le firmware
 # ne la consulte pas, ou la consulte avec un état faux. Chaque garde du
@@ -120,6 +123,25 @@ if grep -Eq "micronova\.h|uart|mn_do_transaction|mn_bus_exchange|mn_write|mn_enq
 fi
 [ "$sfail" -eq 0 ] && echo "appels : le balayage ne lit le poêle que par mn_scan_read, trame de lecture seule"
 [ "$sfail" -eq 0 ] || fail=1
+
+# L'historique d'alarmes du module passe par la règle des alarmes brèves
+# (alarm_log.c), appelée à chaque lecture du code d'alarme.
+hfail=0
+hist=$(body "$main/alarm_history.c" "void alarm_history_on_code_change(uint8_t new_code, uint32_t now_epoch)")
+printf '%s\n' "$hist" | grep -Fq "if (alarm_log_update(&s_log, new_code, now_epoch, mono_s)) persist();" \
+    || { echo "ÉCHEC : l'historique du module ne passe plus par alarm_log_update"; hfail=1; }
+# La durée se mesure sur l'horloge monotone du module, pas sur l'heure SNTP.
+printf '%s\n' "$hist" | grep -Fq "const uint32_t mono_s = (uint32_t)(esp_timer_get_time() / 1000000);" \
+    || { echo "ÉCHEC : la durée d'une alarme ne se mesure plus sur l'horloge monotone"; hfail=1; }
+grep -Fq "alarm_history_on_code_change(mn_snapshot.alarm_code, valid_epoch);" "$mc" \
+    || { echo "ÉCHEC : micronova.c ne donne plus le code d'alarme lu à l'historique"; hfail=1; }
+# Le code est donné à chaque lecture, heure valide ou non (0) : sa durée se mesure dès la première.
+grep -B3 -F "alarm_history_on_code_change(mn_snapshot.alarm_code, valid_epoch);" "$mc" | grep -q "if (now_epoch > 1700000000)" \
+    && { echo "ÉCHEC : l'historique n'est plus appelé avant l'heure valide"; hfail=1; }
+[ "$(grep -c "persist()" "$main/alarm_history.c")" -eq 1 ] \
+    || { echo "ÉCHEC : l'historique écrit en NVS ailleurs qu'après un vrai changement"; hfail=1; }
+[ "$hfail" -eq 0 ] && echo "appels : l'historique du module écarte les alarmes brèves, NVS seulement au changement"
+[ "$hfail" -eq 0 ] || fail=1
 
 # Toute route vient de la table routes[] de web_ui.c : max_uri_handlers en est
 # la taille, et ESP-IDF abandonne en silence une route au-delà. Un seul appel

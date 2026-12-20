@@ -419,18 +419,19 @@ static void update_snapshot_from_shadow(void)
     {
         mn_snapshot.alarm_code = mn_ram_shadow[MN_RAM_ALLARM];
         /* Historique : seulement une fois le registre d'alarme vraiment lu
-         * (au boot l'ombre vaut 0 et fermerait à tort une alarme en cours)
-         * et l'heure valide (SNTP). On compare au dernier code CONNU de
-         * l'historique, pas au cycle précédent : une alarme survenue avant
-         * la synchro de l'heure est notée dès que l'heure arrive.
-         * alarm_history_on_code_change() ne fait rien (ni NVS) si le code
-         * n'a pas changé ; elle n'écrit en NVS qu'à un vrai changement. */
+         * (au boot l'ombre vaut 0 et fermerait à tort une alarme en cours).
+         * alarm_history_on_code_change() est appelée à chaque lecture, même
+         * avant l'heure valide (SNTP) : la durée d'un code se mesure dès sa
+         * première lecture (horloge monotone), et ses heures sont déduites
+         * quand l'heure arrive (alarm_log.c). Un code n'entre dans
+         * l'historique qu'après 30 s, un code plus bref n'y entre pas. Elle
+         * n'écrit en NVS que quand l'historique change (ligne ouverte, ligne
+         * fermée). mn_snapshot.alarm_code, lui, reste immédiat (page, MQTT). */
         if (mn_alarm_seen) {
             time_t now_epoch = 0;
             time(&now_epoch);
-            if (now_epoch > 1700000000) {
-                alarm_history_on_code_change(mn_snapshot.alarm_code, (uint32_t)now_epoch);
-            }
+            const uint32_t valid_epoch = now_epoch > 1700000000 ? (uint32_t)now_epoch : 0;
+            alarm_history_on_code_change(mn_snapshot.alarm_code, valid_epoch);
         }
     }
     /* Décomposition bits d'alarme (=ordre firmware original, cf docs/CLOUD) */
