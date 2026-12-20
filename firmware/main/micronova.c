@@ -941,11 +941,17 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
     }
     bool state_reg = !is_write && !superseded && reg_addr == MN_RAM_STOVE_STATE;
     const bool cksum_ok = cksum == expected_cksum;
+    /* La valeur lue est-elle vraiment en mémoire ? mn_set_ram peut échouer
+     * (mn_mutex pris plus de 200 ms) : la mémoire garde alors l'ancienne
+     * valeur, qui ne doit pas passer pour lue (revue PR #33). */
+    bool stored = true;
     if (superseded) {
         ESP_LOGI(TAG, "read reg=0x%03X superseded by a queued write, ignored", reg_addr);
     } else if (reg_addr < MN_RAM_MAX && !(state_reg && !cksum_ok)) {
-        mn_set_ram((mn_ram_addr_t)reg_addr, is_write ? value_to_write : value);
+        stored = mn_set_ram((mn_ram_addr_t)reg_addr, is_write ? value_to_write : value) == ESP_OK;
+        if (!stored) ESP_LOGW(TAG, "reg=0x%03X not stored (mutex timeout), not marked read", reg_addr);
     }
+    if (!stored) state_reg = false;
     if (!is_write && reg_addr == MN_RAM_ALLARM) mn_alarm_seen = true;
     /* La confirmation se décide sous le verrou de la file, APRÈS la mise en
      * mémoire : une écriture mise en file entre le premier contrôle et ici
@@ -958,7 +964,7 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
         taskENTER_CRITICAL(&write_q_lock);
         if (!is_write && mn_write_pending[reg_addr] != 0) { superseded = true; state_reg = false; }
         if (state_reg && cksum_ok) mn_state_read = true;
-        mn_ram_known_flag[reg_addr] = (!is_write && cksum_ok && !superseded) ? 1 : 0;
+        mn_ram_known_flag[reg_addr] = (!is_write && cksum_ok && !superseded && stored) ? 1 : 0;
         taskEXIT_CRITICAL(&write_q_lock);
     }
     mn_debug_push(MN_DIR_TX_REPLY, addr, is_write ? value_to_write : value);
