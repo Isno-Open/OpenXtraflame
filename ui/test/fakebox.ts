@@ -92,6 +92,7 @@ export interface FakeBox {
   prTable: boolean;              // /api/params/tech : la table Pr vaut pour le type
   prWrite: boolean;              // /api/params/tech : le firmware accepte l'ecriture (faux, comme le firmware actuel)
   alarms: AlarmEvent[] | null;   // l'historique que l'essai impose a /api/history/alarms
+  techFails: boolean;            // /api/params/tech : le module repond en erreur
   chronoFailed: number;          // POST /api/chrono : ecritures refusees par le module (file pleine)
   chronoHold: Promise<void> | null;  // POST /api/chrono : la reponse attend cette promesse
   chronoLost: boolean;           // POST /api/chrono : la requete part, la reponse se perd (connexion tombee)
@@ -102,7 +103,7 @@ export interface FakeBox {
 export function fakeBox(): FakeBox {
   const box: FakeBox = {
     calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false, pullRefused: false, stovePower: null,
-    stove: {}, prTable: true, prWrite: false, alarms: null, chronoFailed: 0, chronoHold: null, chronoLost: false,
+    stove: {}, prTable: true, prWrite: false, alarms: null, techFails: false, chronoFailed: 0, chronoHold: null, chronoLost: false,
     routes: [],
     hit: (method, path) => box.calls.filter(c => c.method === method && c.path === path),
     fetch: async (input, init) => {
@@ -143,7 +144,7 @@ export function fakeBox(): FakeBox {
     { method: 'GET', path: '/api/chrono', reply: chrono },
     { method: 'POST', path: '/api/chrono', reply: () => ({ ok: box.chronoFailed === 0, writes: 3, failed: box.chronoFailed }) satisfies ChronoReply,
       wait: () => box.chronoHold, lost: () => box.chronoLost },
-    { method: 'GET', path: '/api/params/tech', reply: () => techParams(box.prTable, box.prWrite) },
+    { method: 'GET', path: '/api/params/tech', reply: () => techParams(box.prTable, box.prWrite), status: () => (box.techFails ? 500 : 200) },
     { method: 'POST', path: '/api/params/tech/write', reply: c => ({ ok: true, addr: field(c.body, 'addr'), value: field(c.body, 'value') }) satisfies TechWriteReply },
     { method: 'GET', path: '/api/eeprom/snapshot', reply: () => ({ count: 256, ts: 1, eeprom: new Array<number>(256).fill(0) }) satisfies EepromSnapshot },
     { method: 'GET', path: '/api/history/alarms', reply: () => box.alarms ?? [{ code: 16, ts_start: 1700000000, ts_end: 1700000600 }] satisfies AlarmEvent[] },
