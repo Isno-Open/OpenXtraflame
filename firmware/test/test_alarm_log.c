@@ -117,6 +117,52 @@ int main(void)
     alarm_log_update(&log, 0, T0 + 71, 2011);
     CHECK(log.count == 0, "une heure qui avance a fait entrer un code de 10 s");
 
+    /* Avant l'heure valide (SNTP), now = 0 : le code est suivi dès sa première
+     * lecture. Alarme de 40 s, heure valide à la seconde 20 : elle entre, son
+     * début déduit du temps monotone. */
+    memset(&log, 0, sizeof log);
+    alarm_log_restore(&log);
+    w = 0;
+    for (uint32_t m = 0; m <= 40; m++) if (alarm_log_update(&log, 16, m < 20 ? 0 : T0 + m, 3000 + m)) w++;
+    if (alarm_log_update(&log, 0, T0 + 41, 3041)) w++;
+    CHECK(log.count == 1, "une alarme de 40 s commencée avant l'heure valide est oubliée");
+    CHECK(last(&log)->ts_start == T0 && last(&log)->ts_end == T0 + 41, "début déduit faux pour une alarme d'avant l'heure valide");
+    CHECK(w == 2, "une alarme d'avant l'heure valide n'a pas fait exactement deux écritures NVS");
+    /* Un code de 10 s avant l'heure valide : dehors. */
+    memset(&log, 0, sizeof log);
+    alarm_log_restore(&log);
+    for (uint32_t m = 0; m <= 10; m++) alarm_log_update(&log, 4, 0, 4000 + m);
+    alarm_log_update(&log, 0, 0, 4011);
+    alarm_log_update(&log, 0, T0 + 30, 4030);
+    CHECK(log.count == 0, "un code de 10 s d'avant l'heure valide est entré");
+    /* Une alarme de 40 s finie avant l'heure valide : gardée, ses heures
+     * déduites à la synchro (heure valide à la seconde 60). */
+    memset(&log, 0, sizeof log);
+    alarm_log_restore(&log);
+    for (uint32_t m = 0; m <= 40; m++) alarm_log_update(&log, 16, 0, 5000 + m);
+    for (uint32_t m = 41; m < 60; m++) alarm_log_update(&log, 0, 0, 5000 + m);
+    CHECK(log.count == 0, "écrite avant l'heure valide");
+    CHECK(alarm_log_update(&log, 0, T0 + 60, 5060), "l'alarme finie avant l'heure valide n'entre pas à la synchro");
+    CHECK(log.count == 1 && last(&log)->code == 16 && last(&log)->ts_start == T0 && last(&log)->ts_end == T0 + 41,
+          "heures déduites fausses pour une alarme finie avant l'heure valide");
+    /* Ligne ouverte gardée en NVS, module redémarré, alarme finie avant
+     * l'heure valide : fermée à la synchro, à l'heure déduite. */
+    alarm_log_t open_log;
+    memset(&open_log, 0, sizeof open_log);
+    alarm_log_restore(&open_log);
+    hold(&open_log, 16, T0, T0 + 40);
+    alarm_log_t reboot;
+    memset(&reboot, 0, sizeof reboot);
+    memcpy(reboot.buf, open_log.buf, sizeof open_log.buf);
+    reboot.head = open_log.head;
+    reboot.count = open_log.count;
+    alarm_log_restore(&reboot);
+    alarm_log_update(&reboot, 16, 0, 1);
+    alarm_log_update(&reboot, 0, 0, 5);           /* fin, heure pas encore valide */
+    CHECK(last(&reboot)->ts_end == 0, "ligne fermée sans heure valide");
+    CHECK(alarm_log_update(&reboot, 0, T0 + 500, 20), "la fin attendue n'est pas écrite à la synchro");
+    CHECK(reboot.count == 1 && last(&reboot)->ts_end == T0 + 485, "fin déduite fausse après redémarrage");
+
     /* Plus de ALARM_HISTORY_SIZE alarmes : les plus anciennes cèdent la place. */
     memset(&log, 0, sizeof log);
     alarm_log_restore(&log);

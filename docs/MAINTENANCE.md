@@ -79,7 +79,9 @@ Ring buffer 20 dernières alarmes, persisté NVS.
 
 **Alarmes brèves écartées** : un code n'entre dans l'historique qu'après 30 s sans interruption (`ALARM_BRIEF_S`,
 `alarm_log.c`), mesurées sur l'horloge monotone du module (depuis son démarrage) : une correction de l'heure SNTP
-pendant une alarme ne la rend ni plus longue ni plus brève. La ligne s'ouvre alors avec le vrai début de l'alarme, et se ferme quand le code change. Un code plus
+pendant une alarme ne la rend ni plus longue ni plus brève. Avant la synchro de l'heure (démarrage à froid), le code
+est suivi quand même dès sa première lecture : rien n'est écrit avant l'heure valide, puis début et fin sont déduits
+du temps écoulé (une alarme finie avant la synchro est gardée, la plus récente seulement). La ligne s'ouvre alors avec le vrai début de l'alarme, et se ferme quand le code change. Un code plus
 bref n'y entre pas du tout : des codes 4 de 4 à 10 s pendant l'allumage, vus sur Teodora et Terry Plus et absents de
 l'historique du poêle lui-même, remplissaient les 20 lignes. Le code d'alarme en direct (`alarm_code` dans
 `/status.json`, MQTT, Home Assistant) reste immédiat : seul l'historique attend. La NVS n'est écrite qu'à l'ouverture

@@ -133,8 +133,11 @@ printf '%s\n' "$hist" | grep -Fq "if (alarm_log_update(&s_log, new_code, now_epo
 # La durée se mesure sur l'horloge monotone du module, pas sur l'heure SNTP.
 printf '%s\n' "$hist" | grep -Fq "const uint32_t mono_s = (uint32_t)(esp_timer_get_time() / 1000000);" \
     || { echo "ÉCHEC : la durée d'une alarme ne se mesure plus sur l'horloge monotone"; hfail=1; }
-grep -Fq "alarm_history_on_code_change(mn_snapshot.alarm_code, (uint32_t)now_epoch);" "$mc" \
+grep -Fq "alarm_history_on_code_change(mn_snapshot.alarm_code, valid_epoch);" "$mc" \
     || { echo "ÉCHEC : micronova.c ne donne plus le code d'alarme lu à l'historique"; hfail=1; }
+# Le code est donné à chaque lecture, heure valide ou non (0) : sa durée se mesure dès la première.
+grep -B3 -F "alarm_history_on_code_change(mn_snapshot.alarm_code, valid_epoch);" "$mc" | grep -q "if (now_epoch > 1700000000)" \
+    && { echo "ÉCHEC : l'historique n'est plus appelé avant l'heure valide"; hfail=1; }
 [ "$(grep -c "persist()" "$main/alarm_history.c")" -eq 1 ] \
     || { echo "ÉCHEC : l'historique écrit en NVS ailleurs qu'après un vrai changement"; hfail=1; }
 [ "$hfail" -eq 0 ] && echo "appels : l'historique du module écarte les alarmes brèves, NVS seulement au changement"

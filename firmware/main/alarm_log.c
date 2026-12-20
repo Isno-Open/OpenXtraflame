@@ -12,6 +12,14 @@ static uint32_t elapsed(uint32_t since, uint32_t now)
     return now >= since ? now - since : 0;
 }
 
+/* L'heure qu'il etait a l'instant monotone `then`, vue depuis maintenant
+ * (heure now valide, instant mono) : now moins le temps ecoule depuis. */
+static uint32_t epoch_at(uint32_t now, uint32_t mono, uint32_t then)
+{
+    const uint32_t ago = elapsed(then, mono);
+    return now > ago ? now - ago : 0;
+}
+
 static void push(alarm_log_t *log, uint8_t code, uint32_t start, uint32_t end)
 {
     alarm_event_t *e = &log->buf[log->head];
@@ -31,6 +39,12 @@ void alarm_log_restore(alarm_log_t *log)
     log->open = false;
     log->since = 0;
     log->since_mono = 0;
+    log->close_due = false;
+    log->close_mono = 0;
+    log->done_code = 0;
+    log->done_since = 0;
+    log->done_start_mono = 0;
+    log->done_end_mono = 0;
     if (log->count > 0) {
         const alarm_event_t *last = &log->buf[last_index(log)];
         if (last->ts_end == 0 && last->code != 0) {
@@ -42,29 +56,65 @@ void alarm_log_restore(alarm_log_t *log)
     }
 }
 
+/* L'heure vient d'etre valide : ce qui attendait entre, ses heures deduites
+ * du temps monotone. D'abord la fin de la ligne ouverte (c'est la derniere),
+ * puis l'alarme finie, plus recente. */
+static bool flush_pending(alarm_log_t *log, uint32_t now, uint32_t mono)
+{
+    bool changed = false;
+    if (log->close_due) {
+        log->buf[last_index(log)].ts_end = epoch_at(now, mono, log->close_mono);
+        log->close_due = false;
+        changed = true;
+    }
+    if (log->done_code != 0) {
+        const uint32_t start = log->done_since ? log->done_since : epoch_at(now, mono, log->done_start_mono);
+        push(log, log->done_code, start, epoch_at(now, mono, log->done_end_mono));
+        log->done_code = 0;
+        changed = true;
+    }
+    return changed;
+}
+
 bool alarm_log_update(alarm_log_t *log, uint8_t code, uint32_t now, uint32_t mono)
 {
+    bool changed = (now != 0) && flush_pending(log, now, mono);
+
     if (code == log->code) {
         /* Le meme code dure : il entre dans l'historique une fois le seuil
-         * atteint, avec son vrai debut. */
-        if (code != 0 && !log->open && elapsed(log->since_mono, mono) >= ALARM_BRIEF_S) {
-            push(log, code, log->since, 0);
+         * atteint (et l'heure valide), avec son vrai debut. */
+        if (code != 0 && !log->open && now != 0 && elapsed(log->since_mono, mono) >= ALARM_BRIEF_S) {
+            push(log, code, log->since ? log->since : epoch_at(now, mono, log->since_mono), 0);
             log->open = true;
-            return true;
+            changed = true;
         }
-        return false;
+        return changed;
     }
 
     /* Le code suivi finit (retour a 0, ou un autre code). */
-    bool changed = false;
     if (log->code != 0) {
         if (log->open) {
-            log->buf[last_index(log)].ts_end = now;
-            changed = true;
+            if (now != 0) {
+                log->buf[last_index(log)].ts_end = now;
+                changed = true;
+            } else {
+                /* Ligne d'avant un redemarrage, finie avant la synchro. */
+                log->close_due = true;
+                log->close_mono = mono;
+            }
         } else if (elapsed(log->since_mono, mono) >= ALARM_BRIEF_S) {
-            /* Seuil atteint entre deux lectures : la ligne entre complete. */
-            push(log, log->code, log->since, now);
-            changed = true;
+            if (now != 0) {
+                /* Seuil atteint entre deux lectures : la ligne entre complete. */
+                push(log, log->code, log->since ? log->since : epoch_at(now, mono, log->since_mono), now);
+                changed = true;
+            } else {
+                /* Assez longue, finie avant la synchro : gardee pour la
+                 * synchro (une seule en attente : la plus recente). */
+                log->done_code = log->code;
+                log->done_since = log->since;
+                log->done_start_mono = log->since_mono;
+                log->done_end_mono = mono;
+            }
         }
         /* Sinon : alarme breve, oubliee. */
     }
