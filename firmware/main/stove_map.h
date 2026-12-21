@@ -16,7 +16,10 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include "config_nvs.h"
+#include "stove_command.h"
+/* stove_type_t et stove_status_t, engendrés depuis stoves/<id>.json : rien
+ * d'ESP-IDF, la table se compile aussi sur l'ordinateur (firmware/test). */
+#include "stove_types.h"
 
 #define SM_NA 0
 
@@ -33,8 +36,12 @@ typedef struct {
     /* Modèles commerciaux de ce type (docs/POELES.md), terminés par NULL :
      * la page les propose au choix, le firmware ne retient que le type. */
     const char *const *models;
-    /* Registres contrôlés sur un poêle réel (`verified_on` du fichier du type). */
+    /* Ce qui fonde les adresses du type (`status`) ; `verified` en est le
+     * cas « contrôlé sur un poêle réel », gardé pour ceux qui ne lisent que lui. */
+    stove_status_t status;
     bool verified;
+    /* Comment le type s'allume et s'éteint (`switching`), lu par stove_plan. */
+    stove_switching_t switching;
     /* Le tableau Pr01-Pr30 de la page (valeurs « factory » I023 aria) vaut pour
      * ce type. Seulement I_VENT (Teodora Evo) : partout ailleurs les mêmes
      * adresses portent d'autres réglages, l'écrire serait dangereux. */
@@ -102,9 +109,12 @@ typedef struct {
 /* Carte du type ; jamais NULL (type inconnu = I_VENT). */
 const stove_map_t *stove_map_get(stove_type_t t);
 
-/* Type valide (1..12) ? */
+/* Type déclaré (STOVE_TYPE_FIRST..STOVE_TYPE_LAST) ? */
 bool stove_map_type_valid(int t);
 
 /* Clé du code d'alarme pour ce type ("blocco_coclea"...), traduite par la
  * page ; NULL si le code n'est pas connu pour ce type. 0 = pas d'alarme. */
 const char *stove_map_alarm_key(stove_type_t t, uint8_t code);
+
+/* Le statut tel que l'API le rend : "verified", "module_table", "reported". */
+const char *stove_map_status_name(stove_status_t s);

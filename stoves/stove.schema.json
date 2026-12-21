@@ -10,8 +10,9 @@
     "name",
     "number",
     "brand",
-    "verified",
-    "models"
+    "status",
+    "models",
+    "switching"
   ],
   "properties": {
     "$schema": {
@@ -37,12 +38,30 @@
       "type": "string",
       "minLength": 1
     },
-    "verified": {
-      "description": "Registres contrôlés sur un poêle réel. Faux = relevé dans une table, jamais essayé.",
-      "type": "boolean"
+    "status": {
+      "description": "Ce qui fonde les adresses de ce type. La page le montre tel quel : un type qui n'est pas vérifié ne doit rien laisser croire de plus.",
+      "oneOf": [
+        {
+          "const": "verified",
+          "description": "Registres contrôlés sur un poêle réel (verified_on dit lequel et quoi)."
+        },
+        {
+          "const": "module_table",
+          "description": "Lu dans la table du module officiel du fabricant, jamais essayé sur un poêle de ce type."
+        },
+        {
+          "const": "reported",
+          "description": "Relevé par un projet tiers (source dit lequel), jamais essayé par OpenXtraflame."
+        }
+      ]
     },
     "verified_on": {
       "description": "Le poêle, la date et ce qui a été contrôlé.",
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "description": "D'où viennent les adresses d'un type relevé ailleurs que dans la table du module officiel : projet, fichier, et ce qui en est repris.",
       "type": "string",
       "minLength": 1
     },
@@ -54,6 +73,45 @@
         "minLength": 1
       },
       "uniqueItems": true
+    },
+    "switching": {
+      "description": "Comment le firmware allume et éteint ce type.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "method"
+          ],
+          "properties": {
+            "method": {
+              "const": "managed_register",
+              "description": "Comme le module Black Label : la valeur RAM_ACCENDI ou RAM_SPEGNI écrite dans RAM_STATO_GESTITO, lus dans black_label.ram (x-switching). Le registre d'état n'est écrit qu'à 0, pour acquitter l'alarme d'allumage."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "method",
+            "on",
+            "off"
+          ],
+          "properties": {
+            "method": {
+              "const": "state_register",
+              "description": "Écriture directe du registre d'état que le firmware lit (RAM 0x21) : `on` allume, `off` éteint. Jamais pendant une alarme, jamais sur un état inconnu, et pas d'acquittement."
+            },
+            "on": {
+              "$ref": "#/$defs/byte"
+            },
+            "off": {
+              "$ref": "#/$defs/byte"
+            }
+          }
+        }
+      ]
     },
     "black_label": {
       "description": "Le bloc de ce type dans la table Addrs_dyn du module Black Label v1.8 (docs/REGISTRES.md), lu tel quel. Un registre absent : ce type ne l'a pas.",
@@ -383,16 +441,19 @@
               "$ref": "#/$defs/ram_address"
             },
             "RAM_STATO_GESTITO": {
-              "$ref": "#/$defs/ram_address"
+              "$ref": "#/$defs/ram_address",
+              "x-switching": "register"
             },
             "RAM_RESET_UTENTE": {
               "$ref": "#/$defs/ram_address"
             },
             "RAM_ACCENDI": {
-              "$ref": "#/$defs/ram_address"
+              "$ref": "#/$defs/ram_address",
+              "x-switching": "on"
             },
             "RAM_SPEGNI": {
-              "$ref": "#/$defs/ram_address"
+              "$ref": "#/$defs/ram_address",
+              "x-switching": "off"
             },
             "RAM_T_FUMI_ADDR": {
               "$ref": "#/$defs/ram_address"
@@ -654,10 +715,21 @@
       }
     },
     "firmware": {
-      "description": "Ce que le firmware ajoute à la table Black Label, seulement là où c'est vérifié sur un poêle, et ce qu'il en laisse de côté.",
+      "description": "Ce que le firmware lit hors de la table Black Label : relevé sur un poêle (status verified), ou dans la source du type (status reported). Et ce qu'il laisse de côté de la table.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "set_power": {
+          "x-field": "set_power",
+          "x-kind": "eeprom",
+          "description": "Puissance demandée, de 1 à 5, pour un type sans table Black Label.",
+          "$ref": "#/$defs/eeprom_address"
+        },
+        "tamb": {
+          "x-field": "tamb",
+          "description": "Température ambiante, °C = octet / 2, pour un type sans table Black Label.",
+          "$ref": "#/$defs/ram_byte_address"
+        },
         "pr_table": {
           "x-field": "pr_table",
           "description": "Le tableau Pr01 à Pr30 de la page (valeurs d'usine I023 aria) vaut pour ce type. Ailleurs les mêmes adresses portent d'autres réglages : l'écrire serait dangereux.",
@@ -792,5 +864,58 @@
         ]
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "verified"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "verified_on"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "reported"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "source"
+        ],
+        "not": {
+          "required": [
+            "black_label"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "switching": {
+            "properties": {
+              "method": {
+                "const": "managed_register"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "black_label"
+        ]
+      }
+    }
+  ]
 }

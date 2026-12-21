@@ -266,7 +266,7 @@ describe('poele', () => {
     await go('stove/config');
     const select = app.find('#stove-model');
     const labels = select.findAll('option').map(o => o.text());
-    expect(labels).toEqual(['Aucun choix (I_VENT_2 par défaut)', 'Autre modèle I_CALD', 'Terry Plus (I_CANAL_2)', 'Autre modèle I_CANAL_2', 'Teodora Evo (I_VENT)', 'Amika (I_VENT)', 'Autre modèle I_VENT']);
+    expect(labels).toEqual(['Aucun choix (I_VENT_2 par défaut)', 'Autre modèle I_CALD', 'Terry Plus (I_CANAL_2)', 'Autre modèle I_CANAL_2', 'Teodora Evo (I_VENT)', 'Amika (I_VENT)', 'Autre modèle I_VENT', 'Autre modèle MCZ_MICRONOVA (relevé par un tiers, non vérifié)']);
     expect((select.element as HTMLSelectElement).selectedIndex).toBe(3);   // type 3 choisi, modele pas encore garde
     expect(app.text()).toContain('Table active : I_CANAL_2');
     await select.setValue('4');

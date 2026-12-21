@@ -131,3 +131,23 @@ Second relevé le 2026-12-12, même montage sous le firmware OpenXtraflame (cart
 À éviter sur ce poêle : écrire 1 dans `0x21` alors qu'il est en état 8 (alarme) a mis les ventilateurs au maximum, suivi des alarmes de dépression et d'extracteur de fumées. Pour allumer et éteindre, `0xE8` suffit.
 
 Le menu installateur 55 (vis sans fin, extracteur, ventilation par puissance, variations « Var coclea » et « Var aspiratore ») ne se lit pas sur le bus : aucune de ses valeurs ne se retrouve dans les relevés complets de la RAM et de l'EEPROM (banques 0 et 1), et changer « Var » ne fait bouger que l'octet EEPROM `0xEE`, sans que la valeur y soit codée.
+
+## Groupe MCZ sur carte Micronova (type `MCZ_MICRONOVA`, non vérifié)
+
+Déclaré dans [`stoves/mcz-micronova.json`](../stoves/mcz-micronova.json), statut `reported` : les adresses viennent du projet [micronova_controller](https://github.com/philibertc/micronova_controller) de philibertc, écrit pour des poêles du groupe MCZ (MCZ, Freepoint, Cadel, Red, Brisach, Pegaso). Ce projet n'a pas de licence : seules les adresses et les valeurs, qui sont des faits, en sont reprises. **Rien n'a été essayé sur un poêle par OpenXtraflame**, et la page le dit (« relevé par un tiers, non vérifié »).
+
+| Adresse | Mémoire | D'après la source | Ce que le firmware en fait |
+|---|---|---|---|
+| 0x21 | RAM | état ; 1 l'allume, 6 l'éteint | allume et éteint par ce registre, jamais sur un état inconnu ni en alarme (8, 9), et n'acquitte rien |
+| 0x01 | RAM | température ambiante, valeur ÷ 2 | lue comme chez Extraflame |
+| 0x7F | EEPROM | puissance demandée | lue et écrite, de 1 à 5 |
+| 0x3E | RAM | température des fumées, °C | lue |
+| 0x7D | EEPROM | consigne, en demi-degrés (valeur × 2) | **pas déclarée** : le firmware écrit la consigne en degrés, une consigne de 21 °C partirait à 10,5 °C |
+
+Pour la valider sur un vrai poêle, dans l'ordre, poêle froid et surveillé :
+1. Choisir `MCZ_MICRONOVA` dans la page, puis comparer à l'écran du poêle l'état (`0x21`), la température ambiante (`0x01`), la puissance (`0x7F`) et les fumées (`0x3E`), en lecture seule.
+2. Relever le registre d'alarme (`0x33`) et la puissance réelle (`0x34`) pendant une alarme et en marche : le firmware les lit comme chez Extraflame, sans savoir s'ils veulent dire la même chose ici.
+3. Seulement ensuite, allumer depuis la page (état 0, aucune alarme), suivre l'état jusqu'à la marche, puis éteindre en marche et suivre jusqu'à 0.
+4. Relever la consigne `0x7D` (lecture `loc 0x20`) pour deux valeurs connues de l'écran, avant que le firmware ne l'écrive.
+
+Chaque point contrôlé passe dans `verified_on` ; le statut devient `verified` quand l'allumage et l'extinction le sont.

@@ -218,8 +218,8 @@ esp_err_t mn_write_register(mn_ram_addr_t addr, uint8_t value);
 #define MN_POWER_MAX       5
 /* Bornes de la consigne et des programmes : celles du type (stove_map_t
  * amb_min/amb_max, chrono_min/chrono_max). */
-/* Allumer, éteindre, acquitter, toujours par 0xE8 comme le module d'origine
- * (stove_command.h). ESP_ERR_INVALID_STATE : refusé (bus hors ligne, poêle en
+/* Allumer, éteindre, acquitter, comme le type en service le déclare
+ * (`switching`, stove_command.h). ESP_ERR_INVALID_STATE : refusé (bus hors ligne, poêle en
  * alarme pour l'allumage), rien n'est écrit. */
 esp_err_t mn_turn_on(void);
 esp_err_t mn_turn_off(void);

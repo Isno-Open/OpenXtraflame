@@ -72,3 +72,8 @@ const char *stove_map_alarm_key(stove_type_t t, uint8_t code)
     }
     return NULL;
 }
+
+const char *stove_map_status_name(stove_status_t s)
+{
+    return (unsigned)s < STOVE_STATUS_COUNT ? STATUS_NAMES[s] : "unknown";
+}
