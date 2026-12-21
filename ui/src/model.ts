@@ -69,6 +69,8 @@ const fanModeName = (v: number): string | null => {
   const mode = Object.values(FAN_MODE).find(m => m === v);
   return mode === undefined ? null : FAN_MODE_NAME[mode];
 };
+/* Une ventilation lue : son mode (OFF, COMFORT, AUTO) sur les types en mode, sinon son niveau. */
+export const fanText = (v: number, model: StoveModel): string => (model.fan_modes ? fanModeName(v) : null) ?? withUnit(v, UNIT.level);
 const BRAZIER_CLOSED = 0;
 
 const isExtraKey = (key: string): key is ExtraKey => Object.hasOwn(MODEL_EXTRA, key);

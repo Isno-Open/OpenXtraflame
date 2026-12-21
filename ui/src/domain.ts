@@ -64,7 +64,7 @@ export const LOCALE: Record<Lang, string> = { fr: 'fr-FR', it: 'it-IT', en: 'en-
 export const FALLBACK_LANG: Lang = LANG.en;
 
 /* Cles du navigateur (localStorage) : voir storage-keys.ts, lu aussi par vite.config.ts. */
-export { LANG_STORAGE_KEY, STOVE_MODEL_STORAGE_KEY, THEME_STORAGE_KEY } from './storage-keys';
+export { DASHBOARD_HIDDEN_STORAGE_KEY, LANG_STORAGE_KEY, STOVE_MODEL_STORAGE_KEY, THEME_STORAGE_KEY } from './storage-keys';
 
 /* Valeurs communes aux interfaces ISNO, declarees dans isno-ui (ui/shared). */
 export { BUTTON, THEME, TONE, type ButtonVariant, type Theme, type Tone } from '#isno-ui/kinds';

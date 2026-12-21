@@ -94,6 +94,7 @@ export interface FakeBox {
   alarms: AlarmEvent[] | null;   // l'historique que l'essai impose a /api/history/alarms
   techFails: boolean;            // /api/params/tech : le module repond en erreur
   chronoFailed: number;          // POST /api/chrono : ecritures refusees par le module (file pleine)
+  settingHold: Promise<void> | null;  // POST /api/stove/setpoint|power : la reponse attend cette promesse
   chronoHold: Promise<void> | null;  // POST /api/chrono : la reponse attend cette promesse
   chronoLost: boolean;           // POST /api/chrono : la requete part, la reponse se perd (connexion tombee)
   hit: (method: string, path: string) => Call[];
@@ -103,7 +104,7 @@ export interface FakeBox {
 export function fakeBox(): FakeBox {
   const box: FakeBox = {
     calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false, pullRefused: false, stovePower: null,
-    stove: {}, prTable: true, prWrite: false, alarms: null, techFails: false, chronoFailed: 0, chronoHold: null, chronoLost: false,
+    stove: {}, prTable: true, prWrite: false, alarms: null, techFails: false, chronoFailed: 0, chronoHold: null, chronoLost: false, settingHold: null,
     routes: [],
     hit: (method, path) => box.calls.filter(c => c.method === method && c.path === path),
     fetch: async (input, init) => {
@@ -138,7 +139,7 @@ export function fakeBox(): FakeBox {
     { method: 'POST', path: '/api/safe_mode', reply: ok },
     { method: 'GET', path: '/ap.json', reply: () => [{ ssid: 'faible', chan: 6, rssi: -80, auth: 3 }, { ssid: 'maison', chan: 1, rssi: -50, auth: 3 }] satisfies AccessPoint[] },
     { method: 'POST', path: /^\/api\/stove\/(on|off|reset_alarm)$/, reply: ok, status: stove },
-    { method: 'POST', path: /^\/api\/stove\/(setpoint|power)\/\d+$/, reply: ok, status: stove },
+    { method: 'POST', path: /^\/api\/stove\/(setpoint|power)\/\d+$/, reply: ok, status: stove, wait: () => box.settingHold },
     { method: 'POST', path: '/mqtt/test', reply: () => ({ ok: false, message: 'Broker : refuse (CONNACK=5)' }) satisfies MqttTestReply },
     { method: 'GET', path: '/mqtt/discover', reply: () => ({ host: '192.168.1.20', port: 1884 }) satisfies MqttDiscovery },
     { method: 'GET', path: '/api/chrono', reply: chrono },
