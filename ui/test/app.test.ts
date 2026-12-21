@@ -301,6 +301,15 @@ describe('poele', () => {
 });
 
 describe('programmations', () => {
+  it('un type sans programmes declares (MCZ_MICRONOVA) : la page le dit et n\'ecrit rien', async () => {
+    box.stove = { chrono_supported: false };
+    await settle(5000);
+    await go('chrono');
+    expect(app.text()).toContain('Les programmes horaires ne sont pas déclarés pour ce type de poêle');
+    expect(app.findAll('button').some(b => b.text() === 'Enregistrer chrono')).toBe(false);
+    box.stove = {};
+    await settle(5000);
+  });
   it('lit le chrono, et ecrit les 4 programmes modifies', async () => {
     await go('chrono');
     expect(got('/api/chrono').length).toBeGreaterThan(0);

@@ -233,6 +233,11 @@ esp_err_t mn_set_power(int level);
 /* Le type en service a une consigne ambiante réglable (adresse connue, bornes
  * non nulles) ; sinon mn_set_setpoint refuse (I_CALD par exemple). */
 bool mn_setpoint_settable(void);
+/* Le type en service déclare ses programmes horaires (adresses d'activation,
+ * chrono_en). Sinon rien ne s'y écrit, ni par la page, ni par MQTT, et Home
+ * Assistant ne les voit pas : les heures et jours (MN_EEP_CHRONO*) sont les
+ * adresses des types Extraflame, inconnues ailleurs (MCZ_MICRONOVA). */
+bool mn_chrono_supported(void);
 esp_err_t mn_set_setpoint(int celsius);
 /* Consigne d'un programme horaire, à l'adresse EEPROM donnée : même borne. */
 esp_err_t mn_set_chrono_setpoint(mn_ram_addr_t addr, int celsius);

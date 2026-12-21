@@ -37,6 +37,7 @@ export interface StoveStatus {
   setpoint_settable: boolean;        // le type a une consigne reglable (mn_setpoint_settable)
   chrono_temp_min: number;           // bornes de la consigne d'un programme horaire, propres au type
   chrono_temp_max: number;
+  chrono_supported: boolean;         // le type declare ses programmes horaires (mn_chrono_supported) ; sinon rien ne s'y ecrit
   commands: Record<StoveCommand, boolean>;   // les commandes qui serviraient maintenant (stove_plan)
   hours_total: number;
   starts_total: number;

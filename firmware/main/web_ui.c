@@ -182,6 +182,8 @@ static esp_err_t handle_status_json(httpd_req_t *req)
                                                    || mn_command_would_write(STOVE_REQUEST_OFF));
     cJSON_AddBoolToObject(commands, "reset_alarm", mn_command_would_write(STOVE_REQUEST_CLEAR_ALARM));
     cJSON_AddItemToObject(stove, "commands", commands);
+    /* Programmes horaires déclarés pour ce type (mn_chrono_supported) : la page les retire sinon. */
+    cJSON_AddBoolToObject(stove, "chrono_supported", mn_chrono_supported());
     /* Bornes de la consigne d'un programme horaire (eau sur chaudière et hydros). */
     cJSON_AddNumberToObject(stove, "chrono_temp_min", map->chrono_min);
     cJSON_AddNumberToObject(stove, "chrono_temp_max", map->chrono_max);
@@ -737,7 +739,9 @@ static esp_err_t handle_chrono(httpd_req_t *req)
         free(json);
         return ESP_OK;
     }
-    /* POST */
+    /* POST. Rien n'est écrit pour un type sans programmes déclarés : ni
+     * heures, ni jours, dont les adresses ne sont connues que chez Extraflame. */
+    if (!mn_chrono_supported()) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "no schedule declared for this stove type");
     char body[2048] = {0};
     int rd = httpd_req_recv(req, body, sizeof(body) - 1);
     if (rd <= 0) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "no body");

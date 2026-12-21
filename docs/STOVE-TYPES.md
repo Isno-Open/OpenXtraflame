@@ -143,6 +143,7 @@ Déclaré dans [`stoves/mcz-micronova.json`](../stoves/mcz-micronova.json), stat
 | 0x7F | EEPROM | puissance demandée | lue et écrite, de 1 à 5 |
 | 0x3E | RAM | température des fumées, °C | lue |
 | 0x7D | EEPROM | consigne, en demi-degrés (valeur × 2) | **pas déclarée** : le firmware écrit la consigne en degrés, une consigne de 21 °C partirait à 10,5 °C |
+| programmes horaires | EEPROM | absents de la source | **pas déclarés** : la page, MQTT et Home Assistant n'en montrent ni n'en écrivent aucun, les adresses des programmes d'Extraflame étant inconnues sur ce poêle |
 
 Pour la valider sur un vrai poêle, dans l'ordre, poêle froid et surveillé :
 1. Choisir `MCZ_MICRONOVA` dans la page, puis comparer à l'écran du poêle l'état (`0x21`), la température ambiante (`0x01`), la puissance (`0x7F`) et les fumées (`0x3E`), en lecture seule.

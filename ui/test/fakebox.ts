@@ -31,7 +31,7 @@ export const status = (): Status => ({
   time_epoch: 1797000000,
   stove: {
     online: true, state: 4, state_label: 'En marche', power: 3, power_min: 1, power_max: 5, setpoint: 21, setpoint_min: 6, setpoint_max: 38,
-    setpoint_settable: true, chrono_temp_min: 6, chrono_temp_max: 38, commands: { on: true, off: true, reset_alarm: true },
+    setpoint_settable: true, chrono_supported: true, chrono_temp_min: 6, chrono_temp_max: 38, commands: { on: true, off: true, reset_alarm: true },
     hours_total: 1200, starts_total: 310, hours_p1: 100, hours_p2: 200, hours_p3: 300, hours_p4: 400, hours_p5: 200,
     pellets_total_kg: 2400, pellets_since_refill_kg: 8, pellets_remaining_kg: 12, pellets_cost_lifetime_eur: 912.5, power_real: 3,
     stove_type: 'I023', stove_model: 'Teodora Evo', matricola: 'X123', t_ambient: 20.5, t_smoke: 150,

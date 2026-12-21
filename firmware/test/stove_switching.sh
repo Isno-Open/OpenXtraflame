@@ -3,7 +3,8 @@
 #  1. la table engendrée par tools/gen_stoves.py donne à stove_plan la façon de
 #     chaque type (test_stove_switching.c) ;
 #  2. l'APPEL : micronova.c passe à stove_plan la façon du type EN SERVICE, dans
-#     les deux seuls appels du firmware ;
+#     les deux seuls appels du firmware ; et les programmes horaires ne
+#     s'écrivent que sur un type qui les déclare (mn_chrono_supported) ;
 # puis les TEMOINS : chaque mutation ci-dessous doit faire échouer ces contrôles.
 #
 # Usage : sh firmware/test/stove_switching.sh   (python3 et cc requis)
@@ -38,6 +39,18 @@ body "$mc" "bool mn_command_would_write(stove_request_t request)" | grep -Fq -- 
 [ "$(grep -rnF -- "$call" "$main" | wc -l)" -eq 2 ] \
     || ko "un appel de stove_plan ne passe pas la façon du type en service"
 
+# Les programmes horaires : rien ne s'y écrit sur un type qui ne les déclare
+# pas (MCZ_MICRONOVA), ni par la page, ni par MQTT, ni la consigne.
+wu="$main/web_ui.c"; mq="$main/mqtt_bridge.c"
+body "$wu" "static esp_err_t handle_chrono(httpd_req_t *req)" | grep -Fq "if (!mn_chrono_supported()) return httpd_resp_send_err(" \
+    || ko "POST /api/chrono écrit sans vérifier que le type déclare ses programmes"
+grep -A3 -F 'const char *cp = strstr(topic, "/cmd/chrono_prog");' "$mq" | grep -Fq "if (!mn_chrono_supported())" \
+    || ko "les commandes MQTT des programmes s'appliquent sans vérifier que le type les déclare"
+grep -Fq "if (!mn_chrono_supported() || m->chrono_max == 0) return ESP_ERR_NOT_SUPPORTED;" "$mc" \
+    || ko "mn_set_chrono_setpoint écrit sans vérifier que le type déclare ses programmes"
+grep -Fq "return mn_stove_map()->chrono_en[0] != SM_NA;" "$mc" \
+    || ko "mn_chrono_supported ne lit plus la déclaration du type"
+
 [ "$fail" -eq 0 ] && [ -n "${SWITCHING_MUTANT:-}" ] && exit 0
 [ "$fail" -eq 0 ] || exit 1
 echo "appels : stove_plan reçoit la façon d'allumer du type en service"
@@ -70,5 +83,9 @@ mutate tools/gen_stoves.py 's/reg, on, off = "STOVE_REG_STATE", sw\["on"\], sw\[
     "le générateur ignore la façon déclarée" || tfail=1
 mutate stoves/mcz-micronova.json 's/"on": "0x01"/"on": "0x02"/' "valeur d'allumage MCZ changée" || tfail=1
 mutate stoves/mcz-micronova.json 's/"status": "reported"/"status": "verified", "verified_on": "témoin"/' "MCZ marqué vérifié" || tfail=1
-[ "$tfail" -eq 0 ] && echo "allumage : chaque témoin (appel, décision, générateur, déclaration, statut) est refusé"
+mutate firmware/main/web_ui.c 's/if (!mn_chrono_supported()) return httpd_resp_send_err(/if (0) return httpd_resp_send_err(/' \
+    "la page écrit les programmes d'un type qui ne les déclare pas" || tfail=1
+mutate firmware/main/mqtt_bridge.c 's/if (!mn_chrono_supported()) { ESP_LOGW/if (0) { ESP_LOGW/' \
+    "MQTT écrit les programmes d'un type qui ne les déclare pas" || tfail=1
+[ "$tfail" -eq 0 ] && echo "allumage : chaque témoin (appel, décision, générateur, déclaration, statut, programmes) est refusé"
 exit "$tfail"

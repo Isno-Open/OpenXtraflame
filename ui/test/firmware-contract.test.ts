@@ -43,6 +43,7 @@ describe('valeurs numerotees', () => {
       { properties: { status: { oneOf: { const: string }[] } } };
     expect(Object.values(STOVE_TABLE_STATUS).sort()).toEqual(schema.properties.status.oneOf.map(o => o.const).sort());
     expect(micronovaC.includes('(o, "status", stove_map_status_name(m->status))')).toBe(true);
+    expect(webUi.includes('(stove, "chrono_supported", mn_chrono_supported())')).toBe(true);
   });
   it('FAN_MODE suit les SM_FAN_MODE_* de stove_map.h, entree pour entree', () => {
     for (const [key, value] of Object.entries(FAN_MODE)) expect(define(stoveMapH, `SM_FAN_MODE_${upper(key)}`), key).toBe(value);

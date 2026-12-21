@@ -345,6 +345,11 @@ bool mn_setpoint_settable(void)
     return m->set_amb != SM_NA && m->amb_max != 0;
 }
 
+bool mn_chrono_supported(void)
+{
+    return mn_stove_map()->chrono_en[0] != SM_NA;
+}
+
 esp_err_t mn_set_setpoint(int celsius)
 {
     const stove_map_t *m = mn_stove_map();
@@ -356,7 +361,7 @@ esp_err_t mn_set_chrono_setpoint(mn_ram_addr_t addr, int celsius)
 {
     const stove_map_t *m = mn_stove_map();
     /* Bornes propres aux programmes (eau sur chaudière et hydros). */
-    if (m->chrono_max == 0) return ESP_ERR_NOT_SUPPORTED;
+    if (!mn_chrono_supported() || m->chrono_max == 0) return ESP_ERR_NOT_SUPPORTED;
     return mn_write_bounded(addr, celsius, m->chrono_min, m->chrono_max);
 }
 

@@ -121,6 +121,8 @@ static void handle_command(const char *topic, size_t tlen,
     /* /cmd/chrono_progN_field with N=1..4 and field=enable|start|stop|temp|power */
     const char *cp = strstr(topic, "/cmd/chrono_prog");
     if (cp) {
+        /* Rien pour un type sans programmes déclarés (mn_chrono_supported). */
+        if (!mn_chrono_supported()) { ESP_LOGW(TAG, "chrono command ignored: no schedule declared for this stove type"); return; }
         cp += strlen("/cmd/chrono_prog");
         if (*cp < '1' || *cp > '4') { ESP_LOGW(TAG, "bad prog id"); return; }
         int idx = *cp - '1';  /* 0..3 */
@@ -777,6 +779,21 @@ esp_err_t mqtt_bridge_publish_discovery(void)
         }
     }
 
+    /* Type sans programmes déclarés : leurs entités sont retirées de Home
+     * Assistant (configuration vide, retenue), aucune n'est publiée. */
+    if (!mn_chrono_supported()) {
+        static const char *const comp_obj[][2] = {
+            { "sensor", "sum_v3" }, { "number", "power" }, { "switch", "enable" },
+            { "number", "temp" }, { "time", "start" }, { "time", "stop" },
+        };
+        char t[192];
+        for (int i = 1; i <= 4; i++) {
+            for (size_t k = 0; k < sizeof(comp_obj) / sizeof(comp_obj[0]); k++) {
+                snprintf(t, sizeof(t), "homeassistant/%s/%s/chrono_prog%d_%s/config", comp_obj[k][0], device_id, i, comp_obj[k][1]);
+                esp_mqtt_client_publish(client, t, "", 0, 1, 1);
+            }
+        }
+    } else {
     /* Summary sensor per program - reste dans section Contrôles/Capteurs faute
      * de mieux (=sensor + entity_category "config" impossible en HA 2026,
      * text sans command_topic invisible). */
@@ -886,6 +903,7 @@ esp_err_t mqtt_bridge_publish_discovery(void)
             publish_disco("time", obj, p);
         }
     }
+    }   /* mn_chrono_supported */
 
     /* Stove state as text sensor with a mapping in value_template */
     {
