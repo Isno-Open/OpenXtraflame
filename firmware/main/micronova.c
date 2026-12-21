@@ -171,20 +171,8 @@ const char *mn_get_stove_secure_code(void) { return cached_secure_code; }
 
 const char *mn_stove_type_name(stove_type_t t)
 {
-    switch (t) {
-        case STOVE_TYPE_I_IDRO:    return "I_IDRO";
-        case STOVE_TYPE_I_IDRO_2:  return "I_IDRO_2";
-        case STOVE_TYPE_I_VENT:    return "I_VENT";
-        case STOVE_TYPE_I_VENT_2:  return "I_VENT_2";
-        case STOVE_TYPE_I_VENT_3:  return "I_VENT_3";
-        case STOVE_TYPE_I_VENT_4:  return "I_VENT_4";
-        case STOVE_TYPE_I_VENT_5:  return "I_VENT_5";
-        case STOVE_TYPE_I_CANAL:   return "I_CANAL";
-        case STOVE_TYPE_I_CANAL_2: return "I_CANAL_2";
-        case STOVE_TYPE_I_CANAL_3: return "I_CANAL_3";
-        case STOVE_TYPE_I_CANAL_4: return "I_CANAL_4";
-        default:                   return "UNKNOWN";
-    }
+    /* Le nom déclaré dans stoves/<id>.json, pas une liste recopiée. */
+    return stove_map_type_valid((int)t) ? stove_map_get(t)->name : "UNKNOWN";
 }
 
 esp_err_t mn_set_ram(mn_ram_addr_t addr, uint8_t value)
@@ -293,7 +281,7 @@ bool mn_command_would_write(stove_request_t request)
 {
     if (mn_cmd_mutex == NULL || xSemaphoreTake(mn_cmd_mutex, pdMS_TO_TICKS(50)) != pdTRUE) return false;
     const mn_cmd_view_t v = mn_cmd_view();
-    const bool writes = stove_plan(request, v.known, v.state, v.pending).kind == STOVE_PLAN_WRITE;
+    const bool writes = stove_plan(request, &mn_stove_map()->switching, v.known, v.state, v.pending).kind == STOVE_PLAN_WRITE;
     xSemaphoreGive(mn_cmd_mutex);
     return writes;
 }
@@ -304,7 +292,8 @@ static esp_err_t mn_run_request_locked(stove_request_t request)
     const uint8_t state = view.state;
     const bool known = view.known;
     mn_pending = view.pending;
-    const stove_plan_t plan = stove_plan(request, known, state, mn_pending);
+    /* La façon d'allumer du type EN SERVICE (stoves/<id>.json, `switching`). */
+    const stove_plan_t plan = stove_plan(request, &mn_stove_map()->switching, known, state, mn_pending);
     if (plan.kind == STOVE_PLAN_REFUSED) {
         ESP_LOGW(TAG, "command refused (state %d): %s", (int)state, plan.reason);
         return ESP_ERR_INVALID_STATE;
@@ -356,6 +345,11 @@ bool mn_setpoint_settable(void)
     return m->set_amb != SM_NA && m->amb_max != 0;
 }
 
+bool mn_chrono_supported(void)
+{
+    return mn_stove_map()->chrono_en[0] != SM_NA;
+}
+
 esp_err_t mn_set_setpoint(int celsius)
 {
     const stove_map_t *m = mn_stove_map();
@@ -367,7 +361,7 @@ esp_err_t mn_set_chrono_setpoint(mn_ram_addr_t addr, int celsius)
 {
     const stove_map_t *m = mn_stove_map();
     /* Bornes propres aux programmes (eau sur chaudière et hydros). */
-    if (m->chrono_max == 0) return ESP_ERR_NOT_SUPPORTED;
+    if (!mn_chrono_supported() || m->chrono_max == 0) return ESP_ERR_NOT_SUPPORTED;
     return mn_write_bounded(addr, celsius, m->chrono_min, m->chrono_max);
 }
 
@@ -1724,6 +1718,7 @@ char *mn_stove_extra_json(void)
     cJSON_AddBoolToObject  (o, "type_selectable", selectable);
     cJSON_AddBoolToObject  (o, "type_chosen", selectable && mn_cfg_ref && stove_map_type_valid((int)mn_cfg_ref->stove_type));
     cJSON_AddBoolToObject  (o, "verified", m->verified);
+    cJSON_AddStringToObject(o, "status", stove_map_status_name(m->status));
     cJSON_AddBoolToObject  (o, "pr_table", m->pr_table);
     cJSON_AddBoolToObject  (o, "fan_modes", m->fan_modes);
     cJSON_AddNumberToObject(o, "amb_min",  m->amb_min);

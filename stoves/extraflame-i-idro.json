@@ -4,8 +4,9 @@
   "name": "I_IDRO",
   "number": 6,
   "brand": "Extraflame",
-  "verified": false,
+  "status": "module_table",
   "models": ["Raffaella Idro H15", "Raffaella Idro H18", "Rosanna Idro"],
+  "switching": {"method": "managed_register"},
   "black_label": {
     "eeprom": {
       "EEPROM_SET_POWER_ADDR": {"addr": "0x45", "min": 1, "max": 5},

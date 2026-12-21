@@ -1,7 +1,7 @@
 // Un faux module OpenXtraflame pour les essais : les routes du firmware (web_ui.c), avec des reponses typees par
 // src/api/types.ts (satisfies : une reponse qui ne suit plus le contrat ne compile pas). Chaque appel est note ;
 // une route inconnue repond 404 ET est notee a part, pour que l'essai qui l'a provoquee echoue.
-import { FRAME_DIR, GUARDIAN_ACTION, OTA_STATE, type OtaState } from '../src/domain';
+import { FRAME_DIR, GUARDIAN_ACTION, OTA_STATE, STOVE_TABLE_STATUS, type OtaState } from '../src/domain';
 import { OTA_RELEASES_URL } from '../src/ota';
 import type {
   AccessPoint, AlarmEvent, BusDump, Chrono, ChronoReply, Config, EepromSnapshot, MqttDiscovery, MqttTestReply, OkReply, OtaStatus,
@@ -17,7 +17,7 @@ export const OTA_ASSET = 'openxtraflame-isno-super-ota.bin';
 /* Le bloc model d'une Terry Plus (I_CANAL_2, type 3) choisie sur un module externe : registres propres, ventilation en
    mode, horloge du poele, et les codes d'alarme de ce type. */
 export const stoveModel = (): StoveModel => ({
-  type_id: 3, type_name: 'I_CANAL_2', type_selectable: true, type_chosen: true, verified: true, pr_table: false, fan_modes: true,
+  type_id: 3, type_name: 'I_CANAL_2', type_selectable: true, type_chosen: true, verified: true, status: STOVE_TABLE_STATUS.verified, pr_table: false, fan_modes: true,
   amb_min: 6, amb_max: 38, temp_min: 0, temp_max: 0,
   clock: { wday: 6, hour: 16, minute: 48, day: 12, month: 12, year: 2026 },
   extra: { t_chamber_k: 410, brazier_pos: 0, fan_can1: 2, fumes_fan: 1650, mystere: 7 },
@@ -31,7 +31,7 @@ export const status = (): Status => ({
   time_epoch: 1797000000,
   stove: {
     online: true, state: 4, state_label: 'En marche', power: 3, power_min: 1, power_max: 5, setpoint: 21, setpoint_min: 6, setpoint_max: 38,
-    setpoint_settable: true, chrono_temp_min: 6, chrono_temp_max: 38, commands: { on: true, off: true, reset_alarm: true },
+    setpoint_settable: true, chrono_supported: true, chrono_temp_min: 6, chrono_temp_max: 38, commands: { on: true, off: true, reset_alarm: true },
     hours_total: 1200, starts_total: 310, hours_p1: 100, hours_p2: 200, hours_p3: 300, hours_p4: 400, hours_p5: 200,
     pellets_total_kg: 2400, pellets_since_refill_kg: 8, pellets_remaining_kg: 12, pellets_cost_lifetime_eur: 912.5, power_real: 3,
     stove_type: 'I023', stove_model: 'Teodora Evo', matricola: 'X123', t_ambient: 20.5, t_smoke: 150,
@@ -45,9 +45,10 @@ export const config = (): Config => ({
   mqtt_host: '192.168.1.10', mqtt_port: 1883, mqtt_user: 'ha', mqtt_prefix: 'openxtraflame', mqtt_tls: false,
   stove_type: 3, stove_name: 'Salon', ha_discovery: true, publish_interval_ms: 5000,
   stove_types: [
-    { id: 1, name: 'I_CALD', models: [] },
-    { id: 3, name: 'I_CANAL_2', models: ['Terry Plus'] },
-    { id: 8, name: 'I_VENT', models: ['Teodora Evo', 'Amika'] },
+    { id: 1, name: 'I_CALD', status: STOVE_TABLE_STATUS.moduleTable, models: [] },
+    { id: 3, name: 'I_CANAL_2', status: STOVE_TABLE_STATUS.verified, models: ['Terry Plus'] },
+    { id: 8, name: 'I_VENT', status: STOVE_TABLE_STATUS.verified, models: ['Teodora Evo', 'Amika'] },
+    { id: 13, name: 'MCZ_MICRONOVA', status: STOVE_TABLE_STATUS.reported, models: [] },
   ],
   /* Le firmware dit I_VENT ; un autre nom ici prouve que la page lit celui du module au lieu de le recopier. */
   stove_type_default: 'I_VENT_2',

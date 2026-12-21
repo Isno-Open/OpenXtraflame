@@ -4,9 +4,10 @@
   "name": "I_CANAL_2",
   "number": 3,
   "brand": "Extraflame",
-  "verified": true,
+  "status": "verified",
   "verified_on": "Terry Plus, 2026-12-12 : état, TAMB, SET_POWER, SET_AMB et programmes horaires conformes à l'écran ; heures totales et démarrages lus en banque 1 (0x1EA/0x1EB, 0x1EE/0x1EF) avec des valeurs plausibles, alors que les mêmes adresses en banque 0 ne sont pas des compteurs.",
   "models": ["Terry Plus"],
+  "switching": {"method": "managed_register"},
   "black_label": {
     "eeprom": {
       "EEPROM_SET_POWER_ADDR": {"addr": "0x7F", "min": 1, "max": 5},

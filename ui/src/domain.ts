@@ -40,6 +40,11 @@ export type StoveState = ValueOf<typeof STOVE_STATE>;
 export const FAN_MODE = { off: 0, comfort: 1, auto: 2 } as const;
 export type FanMode = ValueOf<typeof FAN_MODE>;
 
+/* Ce qui fonde les adresses d'un type de poele (champ status) : les valeurs de `status` dans
+   stoves/stove.schema.json, que le firmware rend telles quelles (stove_map_status_name). */
+export const STOVE_TABLE_STATUS = { verified: 'verified', moduleTable: 'module_table', reported: 'reported' } as const;
+export type StoveTableStatus = ValueOf<typeof STOVE_TABLE_STATUS>;
+
 /* Sens d'une trame du bus Micronova (champ dir de /debug/uart) : MN_DIR_* de firmware/main/micronova.h. */
 export const FRAME_DIR = { rxRead: 0, rxWrite: 1, txReply: 2 } as const;
 export type FrameDir = ValueOf<typeof FRAME_DIR>;

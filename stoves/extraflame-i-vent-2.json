@@ -4,8 +4,9 @@
   "name": "I_VENT_2",
   "number": 9,
   "brand": "Extraflame",
-  "verified": false,
+  "status": "module_table",
   "models": ["Comfort P70 Air", "Comfort P85", "Inserto 700 Air (Dal Zotto)"],
+  "switching": {"method": "managed_register"},
   "black_label": {
     "eeprom": {
       "EEPROM_SET_POWER_ADDR": {"addr": "0x7F", "min": 1, "max": 5},

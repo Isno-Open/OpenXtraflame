@@ -172,14 +172,18 @@ static esp_err_t handle_status_json(httpd_req_t *req)
     /* Les commandes qui écriraient quelque chose maintenant, décidées par
      * stove_plan comme à l'exécution : la page n'active que celles-là. Les
      * clés sont les fins de route /api/stove/<commande>. « off » reste
-     * toujours offert (PR #13, revue Codex) : 0xAA est sans danger, et la
-     * page ne relit l'état que toutes les 5 s, elle ne doit pas cacher
-     * l'arrêt d'un allumage qu'elle ne voit pas encore. */
+     * toujours offert par le registre de commande (PR #13, revue Codex) :
+     * 0xAA est sans danger, et la page ne relit l'état que toutes les 5 s,
+     * elle ne doit pas cacher l'arrêt d'un allumage qu'elle ne voit pas
+     * encore. Par le registre d'état, seulement quand il écrirait. */
     cJSON *commands = cJSON_CreateObject();
     cJSON_AddBoolToObject(commands, "on",          mn_command_would_write(STOVE_REQUEST_ON));
-    cJSON_AddBoolToObject(commands, "off",         true);
+    cJSON_AddBoolToObject(commands, "off",         map->switching.method == STOVE_SWITCH_MANAGED_REGISTER
+                                                   || mn_command_would_write(STOVE_REQUEST_OFF));
     cJSON_AddBoolToObject(commands, "reset_alarm", mn_command_would_write(STOVE_REQUEST_CLEAR_ALARM));
     cJSON_AddItemToObject(stove, "commands", commands);
+    /* Programmes horaires déclarés pour ce type (mn_chrono_supported) : la page les retire sinon. */
+    cJSON_AddBoolToObject(stove, "chrono_supported", mn_chrono_supported());
     /* Bornes de la consigne d'un programme horaire (eau sur chaudière et hydros). */
     cJSON_AddNumberToObject(stove, "chrono_temp_min", map->chrono_min);
     cJSON_AddNumberToObject(stove, "chrono_temp_max", map->chrono_max);
@@ -252,6 +256,7 @@ static esp_err_t handle_config_get(httpd_req_t *req)
             cJSON *e = cJSON_CreateObject();
             cJSON_AddNumberToObject(e, "id", t);
             cJSON_AddStringToObject(e, "name", m->name);
+            cJSON_AddStringToObject(e, "status", stove_map_status_name(m->status));
             cJSON *models = cJSON_CreateArray();
             for (const char *const *n = m->models; n && *n; n++) cJSON_AddItemToArray(models, cJSON_CreateString(*n));
             cJSON_AddItemToObject(e, "models", models);
@@ -734,7 +739,9 @@ static esp_err_t handle_chrono(httpd_req_t *req)
         free(json);
         return ESP_OK;
     }
-    /* POST */
+    /* POST. Rien n'est écrit pour un type sans programmes déclarés : ni
+     * heures, ni jours, dont les adresses ne sont connues que chez Extraflame. */
+    if (!mn_chrono_supported()) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "no schedule declared for this stove type");
     char body[2048] = {0};
     int rd = httpd_req_recv(req, body, sizeof(body) - 1);
     if (rd <= 0) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "no body");

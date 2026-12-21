@@ -218,8 +218,8 @@ esp_err_t mn_write_register(mn_ram_addr_t addr, uint8_t value);
 #define MN_POWER_MAX       5
 /* Bornes de la consigne et des programmes : celles du type (stove_map_t
  * amb_min/amb_max, chrono_min/chrono_max). */
-/* Allumer, éteindre, acquitter, toujours par 0xE8 comme le module d'origine
- * (stove_command.h). ESP_ERR_INVALID_STATE : refusé (bus hors ligne, poêle en
+/* Allumer, éteindre, acquitter, comme le type en service le déclare
+ * (`switching`, stove_command.h). ESP_ERR_INVALID_STATE : refusé (bus hors ligne, poêle en
  * alarme pour l'allumage), rien n'est écrit. */
 esp_err_t mn_turn_on(void);
 esp_err_t mn_turn_off(void);
@@ -233,6 +233,11 @@ esp_err_t mn_set_power(int level);
 /* Le type en service a une consigne ambiante réglable (adresse connue, bornes
  * non nulles) ; sinon mn_set_setpoint refuse (I_CALD par exemple). */
 bool mn_setpoint_settable(void);
+/* Le type en service déclare ses programmes horaires (adresses d'activation,
+ * chrono_en). Sinon rien ne s'y écrit, ni par la page, ni par MQTT, et Home
+ * Assistant ne les voit pas : les heures et jours (MN_EEP_CHRONO*) sont les
+ * adresses des types Extraflame, inconnues ailleurs (MCZ_MICRONOVA). */
+bool mn_chrono_supported(void);
 esp_err_t mn_set_setpoint(int celsius);
 /* Consigne d'un programme horaire, à l'adresse EEPROM donnée : même borne. */
 esp_err_t mn_set_chrono_setpoint(mn_ram_addr_t addr, int celsius);

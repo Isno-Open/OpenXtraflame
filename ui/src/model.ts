@@ -2,7 +2,7 @@
 // page, les registres propres au type, les libelles des alarmes. Le firmware fournit les types, leurs modeles, les
 // cles des registres et celles des alarmes (stove_map.c, micronova.c) ; la page ne fait que les nommer. Les cles
 // nommees ici sont verifiees contre le firmware par test/firmware-contract.test.ts, dans les deux sens.
-import { FAN_MODE, type FanMode } from './domain';
+import { FAN_MODE, STOVE_TABLE_STATUS, type FanMode, type StoveTableStatus } from './domain';
 import type { StoveModel, StoveStatus, StoveTypeChoice } from './api/types';
 import { t, type Message } from './i18n/index';
 
@@ -170,17 +170,28 @@ export function alarmHelp(code: number, model: StoveModel | undefined): { cause:
   return key !== undefined && isAlarmKey(key) ? ALARM_HELP[key] ?? null : null;
 }
 
+/* Ce que la page dit des adresses d'un type, selon ce qui les fonde : rien de plus que leur statut. */
+export const TABLE_STATUS_LABEL = {
+  [STOVE_TABLE_STATUS.verified]: 'adresses vérifiées sur un poêle réel',
+  [STOVE_TABLE_STATUS.moduleTable]: 'adresses du module officiel, non vérifiées sur ce type',
+  [STOVE_TABLE_STATUS.reported]: 'adresses relevées par un projet tiers, jamais essayées sur un poêle',
+} satisfies Record<StoveTableStatus, Message>;
+
 /* Un choix de la liste « Modele de poele » : le type ecrit dans la configuration (0 = aucun choix), et le modele
    commercial, garde dans le navigateur pour l'affichage. */
 export interface ModelChoice { type: number; model: string; label: string }
 export const NO_TYPE = 0;
 
-/* La liste : « aucun choix », puis pour chaque type ses modeles et « Autre modele <type> ». */
+/* La liste : « aucun choix », puis pour chaque type ses modeles et « Autre modele <type> ». Un type releve par un
+   projet tiers le dit dans la liste meme : le choisir ne doit rien laisser croire de plus. */
 export function modelChoices(types: readonly StoveTypeChoice[], defaultName: string): ModelChoice[] {
   const out: ModelChoice[] = [{ type: NO_TYPE, model: '', label: t('Aucun choix ({0} par défaut)', defaultName) }];
   for (const type of types) {
-    for (const model of type.models) out.push({ type: type.id, model, label: `${model} (${type.name})` });
-    out.push({ type: type.id, model: '', label: t('Autre modèle {0}', type.name) });
+    const reported = type.status === STOVE_TABLE_STATUS.reported;
+    for (const model of type.models) {
+      out.push({ type: type.id, model, label: reported ? t('{0} ({1}, relevé par un tiers, non vérifié)', model, type.name) : `${model} (${type.name})` });
+    }
+    out.push({ type: type.id, model: '', label: reported ? t('Autre modèle {0} (relevé par un tiers, non vérifié)', type.name) : t('Autre modèle {0}', type.name) });
   }
   return out;
 }

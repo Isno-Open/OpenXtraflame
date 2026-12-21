@@ -4,8 +4,9 @@
   "name": "I_CANAL",
   "number": 2,
   "brand": "Extraflame",
-  "verified": false,
+  "status": "module_table",
   "models": ["Angela Plus Evo", "Dahiana Plus", "Gabriella Plus", "Giusy Plus Evo 2.0", "Klaudia Plus", "Leyla Elite (Dal Zotto)", "Marilena Plus", "Marilena Plus AD"],
+  "switching": {"method": "managed_register"},
   "black_label": {
     "eeprom": {
       "EEPROM_SET_POWER_ADDR": {"addr": "0x7F", "min": 1, "max": 5},

@@ -6,7 +6,7 @@
 // echouent, au lieu d'une page qui affiche « Etat 3 » ou qui envoie un champ que plus personne ne lit.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { FAN_MODE, FRAME_DIR, OTA_STATE, STOVE_COMMAND, STOVE_STATE } from '../src/domain';
+import { FAN_MODE, FRAME_DIR, OTA_STATE, STOVE_COMMAND, STOVE_STATE, STOVE_TABLE_STATUS } from '../src/domain';
 import { FIRMWARE_TEXTS } from '../src/i18n/dict';
 import type { ConfigUpdate, PelletConfig } from '../src/api/types';
 import { ALARM_KEY_LABEL, MODEL_EXTRA } from '../src/model';
@@ -37,6 +37,13 @@ describe('valeurs numerotees', () => {
   it('STOVE_STATE suit mn_stove_state_t (MN_STATE_*) de micronova.h, entree pour entree', () => {
     for (const [key, value] of Object.entries(STOVE_STATE)) expect(define(micronovaH, `MN_STATE_${upper(key)}`), key).toBe(value);
     expect((micronovaH.match(/\bMN_STATE_[A-Z_]+\s*=/g) ?? []).length).toBe(Object.keys(STOVE_STATE).length);
+  });
+  it('STOVE_TABLE_STATUS suit les `status` de stoves/stove.schema.json, entree pour entree', () => {
+    const schema = JSON.parse(readFileSync(new URL('../../stoves/stove.schema.json', import.meta.url), 'utf8')) as
+      { properties: { status: { oneOf: { const: string }[] } } };
+    expect(Object.values(STOVE_TABLE_STATUS).sort()).toEqual(schema.properties.status.oneOf.map(o => o.const).sort());
+    expect(micronovaC.includes('(o, "status", stove_map_status_name(m->status))')).toBe(true);
+    expect(webUi.includes('(stove, "chrono_supported", mn_chrono_supported())')).toBe(true);
   });
   it('FAN_MODE suit les SM_FAN_MODE_* de stove_map.h, entree pour entree', () => {
     for (const [key, value] of Object.entries(FAN_MODE)) expect(define(stoveMapH, `SM_FAN_MODE_${upper(key)}`), key).toBe(value);
@@ -74,8 +81,9 @@ describe('type de poele', () => {
   });
   it('allumer et acquitter sont decides par stove_plan, comme a l\'execution', () => {
     expect(webUi).toContain('mn_command_would_write(STOVE_REQUEST_ON)');
+    expect(webUi).toContain('mn_command_would_write(STOVE_REQUEST_OFF)');
     expect(webUi).toContain('mn_command_would_write(STOVE_REQUEST_CLEAR_ALARM)');
-    expect(micronovaC).toContain('const bool writes = stove_plan(request, v.known, v.state, v.pending).kind == STOVE_PLAN_WRITE;');
+    expect(micronovaC).toContain('const bool writes = stove_plan(request, &mn_stove_map()->switching, v.known, v.state, v.pending).kind == STOVE_PLAN_WRITE;');
   });
   it('la liste des types et l\'heure du module sont ecrites par web_ui.c', () => {
     expect(webUi).toContain('(o, "time_epoch"');

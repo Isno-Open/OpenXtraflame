@@ -1,0 +1,26 @@
+{
+  "$schema": "./stove.schema.json",
+  "id": "mcz-micronova",
+  "name": "MCZ_MICRONOVA",
+  "number": 13,
+  "brand": "MCZ",
+  "status": "reported",
+  "source": "Adresses relevées dans le projet micronova_controller de philibertc (https://github.com/philibertc/micronova_controller, fichier micronova_controller.ino, lu le 2026-12-21), écrit pour des poêles du groupe MCZ (MCZ, Freepoint, Cadel, Red, Brisach, Pegaso) sur carte Micronova. Ce projet n'a pas de licence : seules les adresses et les valeurs, qui sont des faits, en sont reprises, aucun code.",
+  "models": [],
+  "switching": {"method": "state_register", "on": "0x01", "off": "0x06"},
+  "firmware": {
+    "set_power": "0x7F",
+    "tamb": "0x01",
+    "t_fumes": "0x3E"
+  },
+  "notes": {
+    "switching": "La source allume en écrivant 1 dans le registre d'état RAM 0x21 (trame 80 21 01 A2) et éteint en y écrivant 6 (80 21 06 A7), au lieu de 0xE8 du module Black Label. Elle écrit aussi 0 pour forcer l'arrêt ; ce firmware ne le fait pas.",
+    "set_power": "Puissance en EEPROM 0x7F, écrite telle quelle (trame A0 7F n), lue par loc 0x20.",
+    "tamb": "Température ambiante en RAM 0x01, en demi-degrés (octet / 2), comme chez Extraflame.",
+    "t_fumes": "Température des fumées en RAM 0x3E, °C sans conversion.",
+    "set_amb": "La consigne est en EEPROM 0x7D, mais en demi-degrés (la source écrit la consigne × 2), alors que le firmware l'écrit en degrés pour Extraflame : elle n'est pas déclarée tant que cette échelle n'est pas prise en charge, sinon une consigne de 21 °C partirait à 10,5 °C.",
+    "chrono": "La source ne donne pas les programmes horaires : aucun n'est déclaré, et le firmware n'en écrit aucun pour ce type (mn_chrono_supported).",
+    "states": "La source nomme les états 0 à 10 : 0 arrêt, 1 démarrage, 2 chargement des pellets, 3 allumage, 4 en marche, 5 nettoyage du brasero, 6 nettoyage final, 7 veille, 8 pellets manquants, 9 échec d'allumage, 10 alarme. Le firmware refuse toute commande au-delà de 9 et n'allume ni n'éteint en 8 ou 9.",
+    "unverified": "Rien de ce fichier n'a été essayé sur un poêle par OpenXtraflame : les codes d'alarme (RAM 0x33) et la puissance réelle (RAM 0x34) sont lus comme chez Extraflame, sans savoir s'ils veulent dire la même chose."
+  }
+}

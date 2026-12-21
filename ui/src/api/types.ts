@@ -1,6 +1,6 @@
 // Les reponses du firmware (firmware/main/web_ui.c et les modules qu'il appelle), champ pour champ. Les ecrans ne
 // lisent que ces types ; les fausses reponses des essais (test/fakebox.ts) sont verifiees contre eux.
-import type { FrameDir, GuardianAction, OtaState, StoveCommand } from '../domain';
+import type { FrameDir, GuardianAction, OtaState, StoveCommand, StoveTableStatus } from '../domain';
 
 /* GET /status.json */
 export interface WifiStatus { connected: boolean; ssid: string; ip: string; hostname: string }
@@ -14,6 +14,7 @@ export interface StoveModel {
   type_selectable: boolean;          // faux sur Black Label : le type vient de secret1, la page cache le choix
   type_chosen: boolean;              // un type a ete choisi (sinon le type par defaut)
   verified: boolean;                 // adresses verifiees sur un poele reel
+  status: StoveTableStatus;          // ce qui fonde les adresses : verifie, table du module, ou projet tiers
   pr_table: boolean;
   fan_modes: boolean;                // ventilations en mode (OFF, COMFORT, AUTO), pas en niveau
   amb_min: number; amb_max: number;
@@ -36,6 +37,7 @@ export interface StoveStatus {
   setpoint_settable: boolean;        // le type a une consigne reglable (mn_setpoint_settable)
   chrono_temp_min: number;           // bornes de la consigne d'un programme horaire, propres au type
   chrono_temp_max: number;
+  chrono_supported: boolean;         // le type declare ses programmes horaires (mn_chrono_supported) ; sinon rien ne s'y ecrit
   commands: Record<StoveCommand, boolean>;   // les commandes qui serviraient maintenant (stove_plan)
   hours_total: number;
   starts_total: number;
@@ -78,7 +80,7 @@ export interface PelletConfig {
   pellet_calorific: number;
 }
 /* Un type de poele (stove_map.c) et ses modeles commerciaux. */
-export interface StoveTypeChoice { id: number; name: string; models: string[] }
+export interface StoveTypeChoice { id: number; name: string; status: StoveTableStatus; models: string[] }
 export interface Config {
   provisioned: boolean;
   wifi_ssid: string;

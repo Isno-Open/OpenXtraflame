@@ -10,6 +10,9 @@ sh "$here/ota_target.sh"
 # La LED d'état : ce que la carte déclare, le code couleur commun, et l'appel par le
 # Wi-Fi, avec ses témoins de mutation (voir led_status.sh).
 sh "$here/led_status.sh"
+# L'allumage déclaré par type : de stoves/<id>.json à l'écriture, l'appel par
+# micronova.c, et ses témoins de mutation (voir stove_switching.sh).
+sh "$here/stove_switching.sh"
 ${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
     "$here/test_stove_command.c" "$here/../main/stove_command.c" -o "$out/test_stove_command"
 "$out/test_stove_command"
@@ -35,7 +38,7 @@ for f in mn_turn_on mn_turn_off mn_clear_alarm; do
     grep -Eq "^esp_err_t $f\(void\) *\{ *return mn_run_request\(" "$mc" \
         || { echo "ÉCHEC : $f ne passe pas par mn_run_request"; fail=1; }
 done
-need "const stove_plan_t plan = stove_plan(request, known, state, mn_pending);" "mn_run_request n'appelle pas stove_plan avec l'état connu"
+need "const stove_plan_t plan = stove_plan(request, &mn_stove_map()->switching, known, state, mn_pending);" "mn_run_request n'appelle pas stove_plan avec l'état connu et la façon du type"
 need "const bool known = snap.online && mn_state_read;" "l'état connu n'exige plus une vraie lecture de 0x21"
 need "if (state_reg && cksum_ok) mn_state_read = true;" "une lecture de 0x21 à la somme fausse rend l'état connu"
 need "if (reg_addr < MN_RAM_MAX && !(state_reg && !cksum_ok)) {" "une lecture de 0x21 à la somme fausse entre en mémoire"
@@ -57,7 +60,7 @@ grep -A1 "mn_snapshot.online = false;" "$mc" | grep -q "mn_state_read = false;" 
 
 # Aucun autre écrivain des registres de commande : ni littéral, ni nom, ni
 # conversion, dans aucun fichier du firmware.
-regs='(\(mn_ram_addr_t\) *)?(0x21|0xE8|0xe8|MN_RAM_STOVE_STATE|MN_RAM_STOVE_STATUS|STOVE_REG_STATE|STOVE_REG_MANAGED)\b'
+regs='(\(mn_ram_addr_t\) *)?(0x21|0xE8|0xe8|MN_RAM_STOVE_STATE|MN_RAM_STOVE_STATUS|STOVE_REG_STATE|switching\.reg)\b'
 if grep -rnE "(mn_write_register|mn_write_bounded|mn_enqueue_write|mn_set_ram) *\( *$regs" "$main"; then
     echo "ÉCHEC : écriture directe de 0x21 ou 0xE8 (passer par stove_command.c)"; fail=1
 fi
