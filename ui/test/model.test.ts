@@ -45,6 +45,14 @@ describe('historique du poele', () => {
     // 31 a 00:00, 30 min apres l'horloge : dans la marge, mais avril n'a pas de 31, donc mars.
     expect(log?.map(e => [e.day, e.month, e.year])).toEqual([[31, 3, 2027]]);
   });
+  it('dans la marge de l horloge, le 1er apres un 31 decembre est de janvier', () => {
+    const log = stoveAlarmLog({
+      ...stoveModel(), clock: { wday: 4, hour: 23, minute: 59, day: 31, month: 12, year: 2026 },
+      alarm_log: [{ code: 16, day: 1, hour: 0, minute: 0 }, { code: 16, day: 31, hour: 20, minute: 0 }],
+    });
+    // L'horloge relue a une minute de retard : le 1er est de janvier 2027, le 31 qui suit de decembre 2026.
+    expect(log?.map(e => [e.day, e.month, e.year])).toEqual([[1, 1, 2027], [31, 12, 2026]]);
+  });
   it('sans horloge, pas de mois', () => {
     expect(stoveAlarmLog({ ...stoveModel(), clock: undefined })?.every(e => e.month === null)).toBe(true);
   });

@@ -151,24 +151,24 @@ export function stoveAlarmLog(model: StoveModel | undefined): StoveAlarmLine[] |
   if (!model?.alarm_log) return null;
   const at = (d: number, h: number, m: number): number => (d * 24 + h) * 60 + m;
   const clock = model.clock;
-  let month = clock?.month ?? null;
-  let year = clock?.year ?? null;
-  let next = clock ? at(clock.day, clock.hour, clock.minute) : null;
-  let slack = CLOCK_SLACK_MINUTES;
+  /* La marge s'ajoute a la date de l'horloge, pas a son jour du mois : au 31 decembre 23:59, une alarme du 1er a
+     00:00 est de janvier. En UTC pour que l'heure d'ete ne decale rien. */
+  const anchor = clock ? new Date(Date.UTC(clock.year, clock.month - 1, clock.day, clock.hour, clock.minute + CLOCK_SLACK_MINUTES)) : null;
+  let month = anchor ? anchor.getUTCMonth() + 1 : null;
+  let year = anchor ? anchor.getUTCFullYear() : null;
+  let next = anchor ? at(anchor.getUTCDate(), anchor.getUTCHours(), anchor.getUTCMinutes()) : null;
   /* Un mois en arriere ; puis encore tant que le mois n'a pas le jour garde (un 31 n'est pas de fevrier ni
-     d'avril : c'est un mois de 31 jours plus tot). Le mois de depart aussi doit avoir ce jour : un 31 a 00:00
-     dans la marge d'une horloge au 30 avril 23:30 n'est pas d'avril. */
-  const daysIn = (y: number, m: number): number => new Date(y, m, 0).getDate();
+     d'avril : c'est un mois de 31 jours plus tot). */
+  const daysIn = (y: number, m: number): number => new Date(Date.UTC(y, m, 0)).getUTCDate();
   return model.alarm_log.map(e => {
     const here = at(e.day, e.hour, e.minute);
-    if (month !== null && year !== null && next !== null && (here > next + slack || e.day > daysIn(year, month))) {
+    if (month !== null && year !== null && next !== null && here > next) {
       do {
         month -= 1;
         if (month === 0) { month = 12; year -= 1; }
       } while (e.day > daysIn(year, month));
     }
     next = here;
-    slack = 0;
     return { ...e, month, year };
   });
 }
