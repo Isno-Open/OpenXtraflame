@@ -81,11 +81,20 @@ mutate firmware/main/stove_command.c 's/push(\&p, sw->reg, sw->on);/push(\&p, 0x
     "stove_plan allume toujours par 0xE8" || tfail=1
 mutate tools/gen_stoves.py 's/reg, on, off = "STOVE_REG_STATE", sw\["on"\], sw\["off"\]/reg, on, off = "0xE8", "0x55", "0xAA"/' \
     "le générateur ignore la façon déclarée" || tfail=1
+# Les gardes par état des types Extraflame (oracle de main, test_stove_switching.c).
+mutate firmware/main/stove_command.c 's/if (is_alarm(state)) return plan_of(STOVE_PLAN_REFUSED, "poêle en alarme : l.acquitter avant d.allumer");/if (0) return plan_of(STOVE_PLAN_REFUSED, "");/' \
+    "allumage permis en alarme" || tfail=1
+mutate firmware/main/stove_command.c 's/if (!managed \&\& is_alarm(state)) {/if (is_alarm(state)) {/' \
+    "extinction Extraflame refusée en alarme" || tfail=1
+mutate firmware/main/stove_command.c 's/push(\&p, STOVE_REG_STATE, STOVE_STATE_CLEARED);/push(\&p, STOVE_REG_STATE, 1);/' \
+    "acquittement de l'état 9 qui écrit 1 dans 0x21" || tfail=1
+mutate firmware/main/stove_command.c 's/if (state == STOVE_STATE_IGNITION_ALARM) {/if (is_alarm(state)) {/' \
+    "acquittement de l'état 8 qui écrit 0x21" || tfail=1
 mutate stoves/mcz-micronova.json 's/"on": "0x01"/"on": "0x02"/' "valeur d'allumage MCZ changée" || tfail=1
 mutate stoves/mcz-micronova.json 's/"status": "reported"/"status": "verified", "verified_on": "témoin"/' "MCZ marqué vérifié" || tfail=1
 mutate firmware/main/web_ui.c 's/if (!mn_chrono_supported()) return httpd_resp_send_err(/if (0) return httpd_resp_send_err(/' \
     "la page écrit les programmes d'un type qui ne les déclare pas" || tfail=1
 mutate firmware/main/mqtt_bridge.c 's/if (!mn_chrono_supported()) { ESP_LOGW/if (0) { ESP_LOGW/' \
     "MQTT écrit les programmes d'un type qui ne les déclare pas" || tfail=1
-[ "$tfail" -eq 0 ] && echo "allumage : chaque témoin (appel, décision, générateur, déclaration, statut, programmes) est refusé"
+[ "$tfail" -eq 0 ] && echo "allumage : chaque témoin (appel, décision, gardes Extraflame, générateur, déclaration, statut, programmes) est refusé"
 exit "$tfail"
