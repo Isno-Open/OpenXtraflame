@@ -173,6 +173,17 @@ export function stoveAlarmLog(model: StoveModel | undefined): StoveAlarmLine[] |
   });
 }
 
+/* La date d'une ligne de l'historique, telle que le poele l'a notee : jour, mois, heure et minute recopies, sans
+   passer par le fuseau du navigateur (02:30 un jour de passage a l'heure d'ete du navigateur n'existe pas pour lui,
+   mais existe pour un poele d'un autre fuseau). Sans horloge, pas de mois : le jour et l'heure seuls. */
+export function stoveAlarmDate(e: StoveAlarmLine, locale: string): string {
+  if (e.month === null || e.year === null) {
+    return t('le {0} à {1}', e.day, `${String(e.hour).padStart(2, '0')}:${String(e.minute).padStart(2, '0')}`);
+  }
+  return new Date(Date.UTC(e.year, e.month - 1, e.day, e.hour, e.minute))
+    .toLocaleString(locale, { timeZone: 'UTC', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
 /* Causes et solutions d'une alarme, d'apres le tableau ALARMES du manuel utilisateur Extraflame (Terry Plus,
    004280236 rev 001, p. 36) ; apres un allumage rate, le manuel demande aussi de vider le brasier (p. 38). Les
    alarmes absentes du manuel (hydro, PWM) n'en ont pas. */

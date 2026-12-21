@@ -18,7 +18,7 @@ import {
   PR_TABLE, RAW_MAX, RAW_MIN, allClearText, byAddress, deviation, diagnose, editable, scaled,
   type Diagnosis, type TechParamDef,
 } from '../../maintenance';
-import { alarmText, registerRows, stoveAlarmLog, withUnit } from '../../model';
+import { alarmText, registerRows, stoveAlarmDate, stoveAlarmLog, withUnit } from '../../model';
 import { ask } from '#isno-ui/ask';
 import OpCard from '#isno-ui/components/OpCard.vue';
 import OpButton from '#isno-ui/components/OpButton.vue';
@@ -143,12 +143,9 @@ const alarmRows = computed(() => (alarms.value ?? []).slice().reverse().map(e =>
 const stoveLogColumns = computed<Column[]>(() => [
   { key: 'date', label: t('Date') }, { key: 'code', label: t('Code'), mono: true }, { key: 'type', label: t('Type') },
 ]);
-const hhmm = (h: number, m: number): string => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 const stoveLogRows = computed(() => stoveAlarmLog(model.value)?.map((e, i) => ({
   key: i,
-  date: e.month !== null && e.year !== null
-    ? new Date(e.year, e.month - 1, e.day, e.hour, e.minute).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
-    : t('le {0} à {1}', e.day, hhmm(e.hour, e.minute)),
+  date: stoveAlarmDate(e, locale()),
   code: `0x${e.code.toString(16).padStart(2, '0')}`, type: alarmText(e.code, model.value),
 })) ?? null);
 </script>

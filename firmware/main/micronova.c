@@ -598,17 +598,26 @@ static int hist_ok = 0;   /* lectures réussies pendant le tour en cours */
  * 0 = rien prévu. */
 #define HIST_RETRY_MS 30000
 static TickType_t hist_retry_at = 0;
-/* Ce que rend /status.json : une copie des 20 octets, prise seulement à la fin
- * d'un tour COMPLET (20 lectures réussies, aucune nouvelle demande arrivée
- * entre-temps). Pendant qu'un tour relit l'historique décalé par une alarme,
- * la mémoire des registres mélange octets neufs et anciens : la page garde
- * l'historique précédent jusqu'au tour suivant complet. Protégée par mn_mutex.
+/* Les 20 octets du dernier tour complet, pris à la fin du tour (seule la
+ * tâche du bus écrit ces registres) : le tour suivant leur est comparé. Une
+ * alarme qui décale l'historique pendant un tour donne un mélange d'octets
+ * d'avant et d'après, quel que soit le moment où le poêle écrit son EEPROM ou
+ * où le code d'alarme est relu ; deux tours de suite identiques ne peuvent pas
+ * en être un. Un tour qui diffère du précédent en redemande un aussitôt, au
+ * plus HIST_MISMATCH_MAX fois de suite, puis après HIST_RETRY_MS. */
+static uint8_t hist_last[HIST_N];
+static bool hist_last_ok = false;
+static int hist_mismatch = 0;
+#define HIST_MISMATCH_MAX 4
+/* Ce que rend /status.json : une copie de hist_last, prise seulement quand un
+ * tour complet est identique au précédent et qu'aucune nouvelle demande n'est
+ * arrivée entre-temps. Pendant la relecture, la page garde l'historique
+ * précédent. Protégée par mn_mutex.
  * Même ordre que hist_addrs : 5 codes, 5 minutes, 5 heures, 5 jours. */
 static uint8_t hist_pub[HIST_N];
 static bool hist_pub_ok = false;
-/* Un tour complet dont la copie n'a pas encore pu être prise (mn_mutex occupé
- * plus de 50 ms) : retentée aux ticks suivants, sans relire le poêle. Les 20
- * octets ne bougent pas entre deux tours. */
+/* Un tour stable dont la copie n'a pas encore pu être prise (mn_mutex occupé
+ * plus de 50 ms) : retentée aux ticks suivants, sans relire le poêle. */
 static bool hist_pub_due = false;
 
 /* Un registre est lu en continu s'il est dans la liste chaude ou dans la froide. */
@@ -722,6 +731,8 @@ static void build_poll_lists(stove_type_t t)
     hist_active = false;
     hist_pub_ok = false;      /* l'historique publié était celui de l'autre type */
     hist_pub_due = false;
+    hist_last_ok = false;     /* le tour d'avant était celui de l'autre type */
+    hist_mismatch = 0;
     hist_retry_at = 0;
     mn_hist_pending = true;   /* nouveau type : relire son historique */
 
@@ -1079,12 +1090,12 @@ static void mn_slave_task(void *arg)
             hist_retry_at = 0;
             mn_hist_pending = true;
         }
-        /* Copie d'un tour complet pour /status.json, retentée tant que mn_mutex
+        /* Copie d'un tour stable pour /status.json, retentée tant que mn_mutex
          * ne se prend pas ; abandonnée si un nouveau tour est demandé (il
          * publiera lui-même). */
         if (hist_pub_due && !hist_active && !mn_hist_pending) {
             if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
-                for (int i = 0; i < HIST_N; i++) hist_pub[i] = mn_ram_shadow[hist_addrs[i]];
+                memcpy(hist_pub, hist_last, HIST_N);
                 hist_pub_ok = true;
                 hist_pub_due = false;
                 xSemaphoreGive(mn_mutex);
@@ -1109,13 +1120,33 @@ static void mn_slave_task(void *arg)
             if (++hist_idx >= hist_n) {
                 hist_idx = 0;
                 hist_active = false;
-                const bool complete = hist_ok == hist_n;
-                hist_retry_at = complete
-                    ? 0 : xTaskGetTickCount() + pdMS_TO_TICKS(HIST_RETRY_MS);
-                /* Publié seulement s'il est complet et qu'aucune alarme n'a
-                 * redemandé un tour pendant celui-ci (octets peut-être d'avant
-                 * et d'après le décalage) : le tour redemandé publiera. */
-                hist_pub_due = complete && !mn_hist_pending && hist_n == HIST_N;
+                const bool complete = hist_ok == hist_n && hist_n == HIST_N;
+                bool stable = false;
+                hist_retry_at = 0;
+                if (complete) {
+                    uint8_t cur[HIST_N];
+                    for (int i = 0; i < HIST_N; i++) cur[i] = mn_ram_shadow[hist_addrs[i]];
+                    stable = hist_last_ok && memcmp(cur, hist_last, HIST_N) == 0;
+                    memcpy(hist_last, cur, HIST_N);
+                    hist_last_ok = true;
+                    if (stable) {
+                        hist_mismatch = 0;
+                    } else if (++hist_mismatch < HIST_MISMATCH_MAX) {
+                        mn_hist_pending = true;   /* un tour de plus pour confirmer */
+                    } else {
+                        hist_mismatch = 0;
+                        hist_retry_at = xTaskGetTickCount() + pdMS_TO_TICKS(HIST_RETRY_MS);
+                    }
+                } else {
+                    /* Un tour incomplet ne sert pas de référence : deux tours
+                     * complets de suite sont nécessaires. */
+                    hist_last_ok = false;
+                    hist_retry_at = xTaskGetTickCount() + pdMS_TO_TICKS(HIST_RETRY_MS);
+                }
+                /* Publié seulement s'il est identique au tour complet d'avant
+                 * et qu'aucune alarme n'a redemandé un tour pendant celui-ci :
+                 * le tour redemandé publiera. */
+                hist_pub_due = stable && !mn_hist_pending;
             }
         } else if (poll_list_count > 0) {
             uint16_t addr = poll_list[poll_idx % poll_list_count];
@@ -1901,9 +1932,9 @@ char *mn_stove_extra_json(void)
             }
         }
         /* Historique d'alarmes du poêle, la plus récente d'abord : rendu
-         * seulement après un tour de lecture complet (hist_pub, copie prise à
-         * la fin du tour : jamais un mélange d'avant et d'après une alarme
-         * qui décale l'historique). Une ligne vide (code 0)
+         * seulement après deux tours de lecture complets et identiques
+         * (hist_pub : jamais un mélange d'avant et d'après une alarme qui
+         * décale l'historique). Une ligne vide (code 0)
          * ou une heure impossible est sautée. Le code 0xFF est une vraie
          * alarme (blackout pendant l'allumage) : gardé si son heure est
          * valide ; une case jamais écrite (0xFF partout) tombe sur l'heure

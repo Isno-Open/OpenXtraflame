@@ -1,7 +1,7 @@
 // Les dates de l'historique du poele (stoveAlarmLog) : mois et annee deduits de l'horloge du poele.
 import { describe, expect, it } from 'vitest';
 import type { StoveAlarmLogEntry } from '../src/api/types';
-import { stoveAlarmLog } from '../src/model';
+import { stoveAlarmDate, stoveAlarmLog } from '../src/model';
 import { stoveModel } from './fakebox';
 
 const months = (log: StoveAlarmLogEntry[]): (string | null)[] =>
@@ -52,6 +52,22 @@ describe('historique du poele', () => {
     });
     // L'horloge relue a une minute de retard : le 1er est de janvier 2027, le 31 qui suit de decembre 2026.
     expect(log?.map(e => [e.day, e.month, e.year])).toEqual([[1, 1, 2027], [31, 12, 2026]]);
+  });
+  it('la date garde l heure du poele, meme dans une heure sautee par le fuseau du navigateur', () => {
+    const tz = process.env.TZ;
+    process.env.TZ = 'America/New_York';   // passage a l'heure d'ete le 14 mars 2027 : 02:00-03:00 n'y existe pas
+    try {
+      const [e] = stoveAlarmLog({
+        ...stoveModel(), clock: { wday: 6, hour: 10, minute: 0, day: 20, month: 3, year: 2027 },
+        alarm_log: [{ code: 16, day: 14, hour: 2, minute: 30 }],
+      }) ?? [];
+      expect(e && stoveAlarmDate(e, 'it-IT')).toMatch(/14\/03\D+02:30/);
+    } finally {
+      if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
+    }
+  });
+  it('sans mois, le jour et l heure seuls', () => {
+    expect(stoveAlarmDate({ code: 16, day: 5, hour: 7, minute: 3, month: null, year: null }, 'it-IT')).toMatch(/\b5\D+07:03/);
   });
   it('sans horloge, pas de mois', () => {
     expect(stoveAlarmLog({ ...stoveModel(), clock: undefined })?.every(e => e.month === null)).toBe(true);
