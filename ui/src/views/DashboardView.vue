@@ -30,9 +30,12 @@ const fixed = (n: number | undefined, digits: number): string => (n == null ? '-
 const setpoint = ref(0);
 const power = ref(0);
 const editing = { setpoint: false, power: false };
+/* Un numero par geste : la reponse d'un envoi ne clot la modification que si rien n'a ete touche depuis. */
+const edits = { setpoint: 0, power: 0 };
 const timers: Partial<Record<keyof typeof editing, ReturnType<typeof setTimeout>>> = {};
 function touch(what: keyof typeof editing): void {
   editing[what] = true;
+  edits[what] += 1;
   clearTimeout(timers[what]);
   timers[what] = setTimeout(() => { editing[what] = false; sync(); }, EDIT_TIMEOUT_MS);
 }
@@ -74,11 +77,15 @@ const setPower = (v: number): void => {
 const powerPending = computed(() => !!stove.value && power.value !== stove.value.power);
 
 async function send(setting: StoveSetting, value: number): Promise<void> {
+  const what = setting === STOVE_SETTING.power ? 'power' : 'setpoint';
+  const sent = edits[what];
   try {
     await api.stoveSetting(setting, value);
-    const what = setting === STOVE_SETTING.power ? 'power' : 'setpoint';
-    editing[what] = false;
-    clearTimeout(timers[what]);
+    /* Une valeur choisie pendant l'envoi reste a l'ecran, avec son delai a elle. */
+    if (edits[what] === sent) {
+      editing[what] = false;
+      clearTimeout(timers[what]);
+    }
     setTimeout(refresh, REFRESH_AFTER_SETTING_MS);
   } catch (e) { toast(t('Commande poêle refusée ({0})', failureText(e))); }
 }
@@ -267,7 +274,9 @@ const secondRow = computed(() => (['smoke', 'pellets', 'hours', 'starts'] as con
                         :aria-label="t('Niveau {0}', level)" :aria-pressed="level === power" @click="setPower(level)" />
               </div>
               <!-- La puissance reelle, la flamme que le poele fait vraiment : sous les segments, niveau pour niveau. -->
-              <div class="real" :title="t('La puissance que le poêle fait maintenant')">
+              <div class="real" role="meter" :aria-label="t('Puissance réelle')" :title="t('La puissance que le poêle fait maintenant')"
+                   :aria-valuemin="stove?.power_min" :aria-valuemax="stove?.power_max" :aria-valuenow="stove?.power_real"
+                   :aria-valuetext="stove ? `P${stove.power_real}` : undefined">
                 <span v-for="level in powerLevels" :key="level" :class="{ on: !!stove && level <= stove.power_real }" />
               </div>
             </div>

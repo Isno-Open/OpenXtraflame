@@ -18,7 +18,14 @@ let timer: ReturnType<typeof setInterval> | undefined;
 onMounted(() => { timer = setInterval(() => { now.value = Date.now(); }, SECONDS_PER_TICK * 1000); });
 onUnmounted(() => clearInterval(timer));
 const offset = computed(() => moduleOffsetMs(state.status?.time_epoch, state.statusOkAt));
-const tagline = computed(() => clockLine(now.value, offset.value, state.status?.stove.model?.clock, locale()));
+/* Sur telephone (la largeur ou OpHeader rend les indicateurs compacts), la ligne courte : une ligne, pas quatre. */
+const NARROW = '(max-width: 520px)';
+const narrowQuery = typeof matchMedia === 'function' ? matchMedia(NARROW) : null;
+const narrow = ref(!!narrowQuery?.matches);
+const onWidth = (e: MediaQueryListEvent): void => { narrow.value = e.matches; };
+onMounted(() => narrowQuery?.addEventListener('change', onWidth));
+onUnmounted(() => narrowQuery?.removeEventListener('change', onWidth));
+const tagline = computed(() => clockLine(now.value, offset.value, state.status?.stove.model?.clock, locale(), narrow.value));
 </script>
 
 <template>

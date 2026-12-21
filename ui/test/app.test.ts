@@ -110,6 +110,28 @@ describe('tableau de bord, selon le poele', () => {
     box.stove = {};
     await settle(5000);
   });
+  it('la puissance reelle se lit aussi au lecteur d\'ecran', () => {
+    const real = app.find('.real');
+    expect(real.attributes('role')).toBe('meter');
+    expect(real.attributes('aria-label')).toBe('Puissance réelle');
+    expect(real.attributes('aria-valuenow')).toBe('3');
+    expect(real.attributes('aria-valuetext')).toBe('P3');
+  });
+  it('une consigne choisie pendant un envoi reste a l\'ecran quand la reponse arrive', async () => {
+    let release!: () => void;
+    box.settingHold = new Promise<void>(r => { release = r; });
+    const shown = () => app.find('.dial .big').text();
+    await app.find('button[aria-label="Monter la consigne"]').trigger('click');   // 21 -> 22
+    await app.find('button[aria-label="Envoyer la consigne"]').trigger('click');  // part, la reponse attend
+    await app.find('button[aria-label="Monter la consigne"]').trigger('click');   // -> 23, pendant l'envoi
+    box.settingHold = null;
+    release();
+    await settle(5000);                                                          // le statut redit 21
+    expect(shown()).toContain('23');
+    await app.find('button[aria-label="Baisser la consigne"]').trigger('click');
+    await app.find('button[aria-label="Baisser la consigne"]').trigger('click');  // de retour a 21
+    await settle(5000);
+  });
   it('le bouton d\'envoi devient principal tant que le choix differe du poele', async () => {
     const sendSetpoint = () => app.find('button[aria-label="Envoyer la consigne"]');
     expect(sendSetpoint().classes()).not.toContain('primary');
