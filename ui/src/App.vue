@@ -48,7 +48,7 @@ onMounted(async () => {
   <div class="page">
     <AppHeader :theme="theme" @toggle-theme="chooseTheme(theme === THEME.dark ? THEME.light : THEME.dark)" />
     <OpNotice v-if="state.offline">{{ t('Module injoignable : nouvelle tentative toutes les 5 s.') }}<template v-if="lastOkTime"> {{ t('Affiché : l\'état de {0}.', lastOkTime) }}</template></OpNotice>
-    <OpTabs :tabs="tabs" :active="route.tab" @choose="id => navigate(id)" />
+    <OpTabs :tabs="tabs" :active="route.tab" :bottom-limit="5" @choose="id => navigate(id)" />
     <main class="content">
       <OpSubtabs v-if="subtabs.length" :items="subtabs" :active="section" @choose="id => navigate(`${route.tab}/${id}`)" />
       <DashboardView v-if="route.tab === TAB.dashboard" />
