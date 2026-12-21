@@ -376,12 +376,16 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .dial-steps{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:.8rem}
 
 /* Puissance demandee : les segments choisis en couleur d'accent, la puissance reelle dessous en orange. */
-.seg-row{display:flex;align-items:center;gap:10px;width:100%;justify-content:center}
-.levels{display:grid;gap:7px}
-.segments,.real{display:flex;gap:6px}
-.seg{width:1.6rem;height:2.1rem;padding:0;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2);cursor:pointer}
+/* La rangee tient dans la case : les segments et la puissance reelle se partagent la place entre - et +, au plus
+   1,6 rem chacun, et restent alignes niveau pour niveau. */
+.seg-row{display:flex;align-items:center;gap:8px;width:100%}
+.step{flex:none}
+.levels{flex:1;min-width:0;display:grid;gap:7px}
+.segments,.real{display:flex;justify-content:center;gap:5px}
+.seg,.real span{flex:1 1 0;min-width:0;max-width:1.6rem}
+.seg{height:2.1rem;padding:0;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2);cursor:pointer}
 .seg.on{background:var(--accent);border-color:var(--accent)}
-.real span{flex:1;height:5px;border-radius:999px;background:var(--border)}
+.real span{height:5px;border-radius:999px;background:var(--border)}
 .real span.on{background:var(--warn)}
 
 /* Ambiante et fumees */
@@ -417,7 +421,7 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
   .state-text,.alarm{font-size:1.35rem}
   .big{font-size:1.9rem}
   .seg-row .step{display:none}
-  .seg{width:auto;flex:1;height:1.3rem}
-  .segments,.levels{flex:1}
+  .seg,.real span{max-width:none}
+  .seg{height:1.3rem}
 }
 </style>
