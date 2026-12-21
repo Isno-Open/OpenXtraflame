@@ -31,6 +31,23 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
                  "${CMAKE_CURRENT_LIST_DIR}/../../tools/check_board_reference.py" ${BOARD_REFS})
 endif()
 
+# La table des types de poele (stove_types.h, stove_table.h) est ENGENDREE a la configuration depuis
+# stoves/<id>.json par tools/gen_stoves.py, dans le dossier de construction comme board_pins.h : le firmware ne lit
+# pas de JSON, et rien d'engendre n'est commis. La validation par le schema se fait en CI (gen_stoves.py --check) :
+# le Python d'ESP-IDF n'a pas jsonschema.
+set(STOVES_DIR "${CMAKE_CURRENT_LIST_DIR}/../../stoves")
+set(STOVES_HDR_DIR "${CMAKE_BINARY_DIR}/stoves")
+if(NOT CMAKE_BUILD_EARLY_EXPANSION)
+    execute_process(COMMAND "${TOOLS_PY}" "${CMAKE_CURRENT_LIST_DIR}/../../tools/gen_stoves.py" --c "${STOVES_HDR_DIR}"
+                    RESULT_VARIABLE r)
+    if(NOT r EQUAL 0)
+        message(FATAL_ERROR "gen_stoves.py a refuse les types de stoves/")
+    endif()
+    file(GLOB STOVE_FILES "${STOVES_DIR}/*.json")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${STOVE_FILES} "${STOVES_DIR}"
+                 "${CMAKE_CURRENT_LIST_DIR}/../../tools/gen_stoves.py")
+endif()
+
 # L'interface web est embarquee COMPRESSEE (gzip), envoyee telle quelle (Content-Encoding: gzip, voir send_asset
 # dans web_ui.c). index.html, app.js et style.css sont CONSTRUITS depuis ui/ (Vue + Vite) par tools/build_ui.sh,
 # dans ui/dist ; les .gz sont engendres a la configuration dans le dossier de construction, comme board_pins.h.
@@ -79,6 +96,7 @@ idf_component_register(
     INCLUDE_DIRS
         "."
         "${BOARD_HDR_DIR}"
+        "${STOVES_HDR_DIR}"
     EMBED_FILES
         "${WEB_GZ_DIR}/index.html.gz"
         "${WEB_GZ_DIR}/style.css.gz"

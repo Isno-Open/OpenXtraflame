@@ -59,6 +59,15 @@ jobs:
       # commit source compris. gen_board.py l'appelle aussi a chaque construction.
       - name: Copies de declaration identiques a leur original fige
         run: python3 tools/check_board_reference.py
+      # Un type de poele se declare dans stoves/<id>.json : chaque fichier suit stoves/stove.schema.json, et les
+      # tableaux engendres de docs/REGISTRES.md disent ce que les fichiers declarent. La table C, elle, est engendree
+      # a chaque construction (rien d'engendre n'est commis) ; le Python d'ESP-IDF n'a pas jsonschema, la
+      # validation par le schema se fait donc ici.
+      - name: Types de poele conformes au schema, documentation a jour
+        run: |
+          python3 -m venv /tmp/stoves-venv
+          /tmp/stoves-venv/bin/pip install -q jsonschema==4.26.0
+          /tmp/stoves-venv/bin/python tools/gen_stoves.py --check
       # Temoins : chaque controle doit refuser ce qu'il interdit. Un controle qui ne sait plus echouer passe au vert
       # sans rien regarder ; ces etapes echouent alors.
       - name: Temoin, une boite du navigateur est refusee
@@ -72,6 +81,24 @@ jobs:
           git diff --quiet boards/isno-super.json && { echo "::error::temoin sans effet"; exit 1; }
           if python3 tools/check_board_reference.py; then echo "::error::check_board_reference.py accepte une polarite inversee"; exit 1; fi
           git checkout boards/isno-super.json
+      - name: Temoin, une adresse changee dans un type sans regenerer la documentation est refusee
+        run: |
+          sed -i 's/"EEPROM_SET_POWER_ADDR": {"addr": "0x7F"/"EEPROM_SET_POWER_ADDR": {"addr": "0x7E"/' stoves/extraflame-i-vent.json
+          git diff --quiet stoves/extraflame-i-vent.json && { echo "::error::temoin sans effet"; exit 1; }
+          if /tmp/stoves-venv/bin/python tools/gen_stoves.py --check; then echo "::error::gen_stoves.py --check accepte une documentation perimee"; exit 1; fi
+          git checkout stoves/extraflame-i-vent.json
+      - name: Temoin, un tableau engendre modifie a la main est refuse
+        run: |
+          sed -i 's/^| 0 | `EEPROM_SET_POWER_ADDR` | 0x7F |/| 0 | `EEPROM_SET_POWER_ADDR` | 0x7E |/' docs/REGISTRES.md
+          git diff --quiet docs/REGISTRES.md && { echo "::error::temoin sans effet"; exit 1; }
+          if /tmp/stoves-venv/bin/python tools/gen_stoves.py --check; then echo "::error::gen_stoves.py --check accepte un tableau retouche"; exit 1; fi
+          git checkout docs/REGISTRES.md
+      - name: Temoin, un type qui ne suit pas le schema est refuse
+        run: |
+          sed -i 's/"brand": "Extraflame",/"brand": "Extraflame", "unknown_field": 1,/' stoves/extraflame-i-vent.json
+          git diff --quiet stoves/extraflame-i-vent.json && { echo "::error::temoin sans effet"; exit 1; }
+          if /tmp/stoves-venv/bin/python tools/gen_stoves.py --check; then echo "::error::gen_stoves.py --check accepte une propriete inconnue"; exit 1; fi
+          git checkout stoves/extraflame-i-vent.json
       - name: Temoin, une copie d'un composant d'isno-ui est refusee
         run: |
           cp ui/shared/src/components/OpCard.vue ui/src/OpCard.vue

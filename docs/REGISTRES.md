@@ -4,6 +4,8 @@ Les adresses que le module Wi-Fi officiel d'Extraflame (Black Label T009_3, firm
 
 Ce document ne contient que des faits d'interopérabilité : adresses et noms de registres. Ni binaire, ni code décompilé, ni donnée propre à un poêle ou à un compte.
 
+Les tableaux par type (bornes, constantes, registres EEPROM et RAM) sont engendrés depuis les fichiers `stoves/<id>.json`, un par type, d'où le firmware tire aussi sa table : pour corriger une valeur, corriger le fichier du type, puis lancer `python3 tools/gen_stoves.py --doc`. La CI refuse un tableau qui ne correspond plus aux fichiers.
+
 ## Comment la table est rangée dans le firmware
 
 - Un tableau de **102 pointeurs vers les noms** des registres : 82 registres EEPROM (`EEPROM_*`), puis 20 registres RAM (`RAM_*`). Les compteurs `EEPROM_ADDRS_COUNT` et `RAM_ADDRS_COUNT` du firmware donnent ces deux nombres. Il est suivi de **37 noms de constantes** : codes d'alarme et valeurs d'état.
@@ -190,6 +192,7 @@ La méthode de la communauté (écrire 1 ou 6 dans `0x21`) fonctionne sur la Teo
 
 Les valeurs que le module officiel accepte d'écrire, par type. Les programmes horaires 2 à 4 ont les mêmes bornes que le programme 1. Les consignes sont en °C, les heures de début et de fin en dizaines de minutes. Un firmware qui écrit dans ces registres devrait s'y tenir.
 
+<!-- gen_stoves bounds : tableau engendré par tools/gen_stoves.py depuis stoves/*.json, ne pas le modifier à la main -->
 | Registre | CALD | CANAL | CANAL_2 | CANAL_3 | CANAL_4 | IDRO | IDRO_2 | VENT | VENT_2 | VENT_3 | VENT_4 | VENT_5 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `SET_POWER` | 1 à 5 | 1 à 5 | 1 à 5 | 1 à 5 | 1 à 5 | 1 à 5 | 1 à 5 | 1 à 5 | 1 à 5 | 1 à 5 | 1 à 5 | 1 à 5 |
@@ -224,6 +227,7 @@ Les valeurs que le module officiel accepte d'écrire, par type. Les programmes h
 | `SET_TIME_MONTH` | 0 à 255 | 0 à 255 | 0 à 255 | 0 à 255 | 0 à 255 | 0 à 255 | 0 à 255 | 0 à 255 | 0 à 255 | 0 à 255 | 0 à 255 | 0 à 255 |
 | `SET_TIME_YEAR` | 0 à 255 | 0 à 255 | 0 à 255 | 0 à 255 | 0 à 255 | 0 à 255 | 0 à 255 | 0 à 255 | 0 à 255 | 0 à 255 | 0 à 255 | 0 à 255 |
 | `SET_CHECKPELLET_ENABLED` |  |  |  | 0 à 1 | 0 à 1 |  |  |  | 0 à 1 |  |  |  |
+<!-- /gen_stoves bounds -->
 
 Pour la famille ventilée de base, la consigne d'ambiance va donc de 6 à 38 °C et la puissance de 1 à 5. Les registres de l'horloge (heures, minutes, date, mois, année) n'ont pas de borne dans la table (0 à 255).
 
@@ -231,6 +235,7 @@ Pour la famille ventilée de base, la consigne d'ambiance va donc de 6 à 38 °C
 
 Les 37 constantes du firmware, avec leur valeur par type (hexadécimal, `00` = sans objet pour ce type). Les noms sont ceux d'Extraflame, en italien. Les codes d'alarme sont ceux qu'on lit dans `RAM_ALLARM_ADDR` (`0x33`), que le module publie tel quel (`{"alarmCode": n}`).
 
+<!-- gen_stoves constants : tableau engendré par tools/gen_stoves.py depuis stoves/*.json, ne pas le modifier à la main -->
 | Constante | Sens | CALD | CANAL | CANAL_2 | CANAL_3 | CANAL_4 | IDRO | IDRO_2 | VENT | VENT_2 | VENT_3 | VENT_4 | VENT_5 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `NESSUN_ALLARME` | aucune alarme | 00 | 00 | 00 | 00 | 00 | 00 | 00 | 00 | 00 | 00 | 00 | 00 |
@@ -270,11 +275,13 @@ Les 37 constantes du firmware, avec leur valeur par type (hexadécimal, `00` = s
 | `SONDA_CAMERA_BIT` | sonde de chambre | CD | 00 | CD | 00 | 00 | 00 | 00 | 00 | 00 | CD | 00 | 00 |
 | `CORRENTE_MAX_BIT` | courant maximal | C1 | 00 | 88 | 00 | 00 | 00 | C1 | 00 | 00 | 88 | 00 | 88 |
 | `BULBO_ON_VALUE` | thermostat à bulbe actif | F0 | 00 | 00 | 00 | 00 | 00 | 00 | 00 | 00 | 00 | 00 | 00 |
+<!-- /gen_stoves constants -->
 
 La traduction des noms est la mienne, le sens exact de plusieurs constantes (notamment les `PWM_*` et `PUL_ORD_*`) reste à confirmer. Pour un poêle ventilé de base, les alarmes utiles sont donc : `01` sonde de fumées, `02` fumées trop chaudes, `03` sonde en court-circuit, `04` extracteur, `08` allumage manqué, `10` flamme perdue, `20` dépression, `81` vis sans fin bloquée, `82` commande de la vis.
 
 ## Registres EEPROM (82)
 
+<!-- gen_stoves eeprom : tableau engendré par tools/gen_stoves.py depuis stoves/*.json, ne pas le modifier à la main -->
 | # | Nom Extraflame | CALD | CANAL | CANAL_2 | CANAL_3 | CANAL_4 | IDRO | IDRO_2 | VENT | VENT_2 | VENT_3 | VENT_4 | VENT_5 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 0 | `EEPROM_SET_POWER_ADDR` | 0x7F | 0x7F | 0x7F | 0x7F | 0x7F | 0x45 | 0x45 | 0x7F | 0x7F | 0x7F | 0x7F | 0x7F |
@@ -359,9 +366,11 @@ La traduction des noms est la mienne, le sens exact de plusieurs constantes (not
 | 79 | `EEPROM_SET_AUTOMATIC_MODE` |  |  |  |  |  |  |  |  |  |  |  |  |
 | 80 | `EEPROM_SET_AIR_ZONE_CONTROL` |  |  |  |  |  |  |  |  |  |  |  |  |
 | 81 | `EEPROM_SET_AIR_ZONE_CONTROL_AVAIL` |  |  |  |  |  |  |  |  |  |  |  |  |
+<!-- /gen_stoves eeprom -->
 
 ## Registres RAM (20)
 
+<!-- gen_stoves ram : tableau engendré par tools/gen_stoves.py depuis stoves/*.json, ne pas le modifier à la main -->
 | # | Nom Extraflame | CALD | CANAL | CANAL_2 | CANAL_3 | CANAL_4 | IDRO | IDRO_2 | VENT | VENT_2 | VENT_3 | VENT_4 | VENT_5 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 82 | `RAM_STOVE_STATUS_ADDR` | 0x21 | 0x21 | 0x21 | 0x21 | 0x21 | 0x21 | 0x21 | 0x21 | 0x21 | 0x21 | 0x21 | 0x21 |
@@ -384,3 +393,4 @@ La traduction des noms est la mienne, le sens exact de plusieurs constantes (not
 | 99 | `RAM_CAUSA_STATO7_ADDR` | 0xC1 |  |  | 0x75 | 0x75 | 0x75 |  |  | 0x75 |  |  |  |
 | 100 | `RAM_MOD_ADDR` | 0xFC | 0xA5 |  | 0x73 | 0x73 | 0xFC |  | 0xA5 | 0x73 | 0x73 | 0xA5 |  |
 | 101 | `RAM_SERBATORIO_VUOTO_ADDR` |  |  |  | 0xB2 | 0xB2 |  |  |  | 0xB2 |  |  |  |
+<!-- /gen_stoves ram -->

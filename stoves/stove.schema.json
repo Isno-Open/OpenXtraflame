@@ -1,0 +1,796 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Isno-Open/OpenXtraflame/blob/main/stoves/stove.schema.json",
+  "title": "Type de poêle OpenXtraflame",
+  "description": "Un fichier stoves/<id>.json par type de poêle. Propriétaire : le dépôt Isno-Open/OpenXtraflame, seul endroit où un type se déclare. tools/gen_stoves.py en engendre la table C du firmware (à la construction, rien d'engendré n'est commis) et les tableaux de docs/REGISTRES.md. L'ordre des propriétés de black_label est celui de la table Addrs_dyn du module Black Label v1.8 ; x-field nomme le champ de stove_map_t qui reçoit la valeur, x-bounds les deux champs qui reçoivent les bornes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "number",
+    "brand",
+    "verified",
+    "models"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "id": {
+      "description": "Nom du fichier sans .json : marque puis type, en minuscules.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "name": {
+      "description": "Nom du type pour le firmware et l'API (type_name), et STOVE_TYPE_<name> en C.",
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]*$"
+    },
+    "number": {
+      "description": "Numéro du type, enregistré dans la configuration (NVS) et rendu par l'API (type_id) : il ne change jamais. Numérotation propre à OpenXtraflame : le firmware d'origine numérote ses 12 types de 0 à 11, dans un autre ordre (docs/STOVE-TYPES.md). Les numéros se suivent sans trou, depuis 1.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 255
+    },
+    "brand": {
+      "type": "string",
+      "minLength": 1
+    },
+    "verified": {
+      "description": "Registres contrôlés sur un poêle réel. Faux = relevé dans une table, jamais essayé.",
+      "type": "boolean"
+    },
+    "verified_on": {
+      "description": "Le poêle, la date et ce qui a été contrôlé.",
+      "type": "string",
+      "minLength": 1
+    },
+    "models": {
+      "description": "Modèles commerciaux de ce type (docs/POELES.md), proposés au choix dans la page ; le firmware ne retient que le type.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "black_label": {
+      "description": "Le bloc de ce type dans la table Addrs_dyn du module Black Label v1.8 (docs/REGISTRES.md), lu tel quel. Un registre absent : ce type ne l'a pas.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "eeprom",
+        "ram",
+        "constants"
+      ],
+      "properties": {
+        "eeprom": {
+          "description": "Les 82 registres EEPROM, adresse Extraflame (0x100 à 0x1FF = banque 1) et bornes que le module accepte d'écrire. Les programmes horaires 2 à 4 ont les mêmes bornes que le programme 1, non recopiées.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "EEPROM_SET_POWER_ADDR": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "set_power"
+            },
+            "EEPROM_SET_AMB_ADDR": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "set_amb",
+              "x-bounds": [
+                "amb_min",
+                "amb_max"
+              ]
+            },
+            "EEPROM_SET_TEMP_ADDR": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "set_temp",
+              "x-bounds": [
+                "temp_min",
+                "temp_max"
+              ]
+            },
+            "EEPROM_SET_TANG_ENABLE_ADDR": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "tang_enable"
+            },
+            "EEPROM_SET_TANG_VEL_ADDR": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "tang_vel"
+            },
+            "EEPROM_SET_CAN1_VEL_ADDR": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "can1_vel"
+            },
+            "EEPROM_SET_CAN2_VEL_ADDR": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "can2_vel"
+            },
+            "EEPROM_SET_CAN1_TEMP_ADDR": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "can1_temp"
+            },
+            "EEPROM_SET_CAN2_TEMP_ADDR": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "can2_temp"
+            },
+            "EEPROM_SET_CHRONO_ENABLE_ADDR": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "chrono_enable"
+            },
+            "EEPROM_SET_CHRONO_ENABLE1_ADDR": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "chrono_en[0]"
+            },
+            "EEPROM_SET_CHRONO_ENABLE2_ADDR": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "chrono_en[1]"
+            },
+            "EEPROM_SET_CHRONO_ENABLE3_ADDR": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "chrono_en[2]"
+            },
+            "EEPROM_SET_CHRONO_ENABLE4_ADDR": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "chrono_en[3]"
+            },
+            "EEPROM_SET_CHRONO1_START_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO1_STOP_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO1_DAY1_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO1_DAY2_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO1_DAY3_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO1_DAY4_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO1_DAY5_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO1_DAY6_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO1_DAY7_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO1_TEMP_ADDR": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-bounds": [
+                "chrono_min",
+                "chrono_max"
+              ]
+            },
+            "EEPROM_SET_CHRONO1_POWER_ADDR": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "chrono_power[0]"
+            },
+            "EEPROM_SET_CHRONO2_START_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO2_STOP_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO2_DAY1_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO2_DAY2_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO2_DAY3_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO2_DAY4_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO2_DAY5_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO2_DAY6_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO2_DAY7_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO2_TEMP_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO2_POWER_ADDR": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "chrono_power[1]"
+            },
+            "EEPROM_SET_CHRONO3_START_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO3_STOP_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO3_DAY1_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO3_DAY2_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO3_DAY3_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO3_DAY4_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO3_DAY5_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO3_DAY6_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO3_DAY7_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO3_TEMP_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO3_POWER_ADDR": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "chrono_power[2]"
+            },
+            "EEPROM_SET_CHRONO4_START_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO4_STOP_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO4_DAY1_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO4_DAY2_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO4_DAY3_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO4_DAY4_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO4_DAY5_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO4_DAY6_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO4_DAY7_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO4_TEMP_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHRONO4_POWER_ADDR": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "chrono_power[3]"
+            },
+            "EEPROM_SET_TIME_DAY_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_TIME_HOURS_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_TIME_MINUTES_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_TIME_DATE_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_TIME_MONTH_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_TIME_YEAR_ADDR": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_CHECKPELLET_ENABLED": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "checkpellet"
+            },
+            "EEPROM_COUNTERS_H_1_MSB": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "h_msb[0]"
+            },
+            "EEPROM_COUNTERS_H_1_LSB": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "h_lsb[0]"
+            },
+            "EEPROM_COUNTERS_H_2_MSB": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "h_msb[1]"
+            },
+            "EEPROM_COUNTERS_H_2_LSB": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "h_lsb[1]"
+            },
+            "EEPROM_COUNTERS_H_3_MSB": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "h_msb[2]"
+            },
+            "EEPROM_COUNTERS_H_3_LSB": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "h_lsb[2]"
+            },
+            "EEPROM_COUNTERS_H_4_MSB": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "h_msb[3]"
+            },
+            "EEPROM_COUNTERS_H_4_LSB": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "h_lsb[3]"
+            },
+            "EEPROM_COUNTERS_H_5_MSB": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "h_msb[4]"
+            },
+            "EEPROM_COUNTERS_H_5_LSB": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "h_lsb[4]"
+            },
+            "EEPROM_COUNTERS_H_TOT_MSB": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "tot_msb"
+            },
+            "EEPROM_COUNTERS_H_TOT_LSB": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "tot_lsb"
+            },
+            "EEPROM_COUNTERS_STARTS_MSB": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "starts_msb"
+            },
+            "EEPROM_COUNTERS_STARTS_LSB": {
+              "$ref": "#/$defs/eeprom_register",
+              "x-field": "starts_lsb"
+            },
+            "EEPROM_SET_AUTOMATIC_MODE": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_AIR_ZONE_CONTROL": {
+              "$ref": "#/$defs/eeprom_register"
+            },
+            "EEPROM_SET_AIR_ZONE_CONTROL_AVAIL": {
+              "$ref": "#/$defs/eeprom_register"
+            }
+          }
+        },
+        "ram": {
+          "description": "Les 20 registres RAM. RAM_ACCENDI et RAM_SPEGNI sont des valeurs (écrites dans RAM_STATO_GESTITO), pas des adresses.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "RAM_STOVE_STATUS_ADDR": {
+              "$ref": "#/$defs/ram_address"
+            },
+            "RAM_TH20_ADDR": {
+              "$ref": "#/$defs/ram_address",
+              "x-field": "th20"
+            },
+            "RAM_TAMB_ADDR": {
+              "$ref": "#/$defs/ram_address",
+              "x-field": "tamb"
+            },
+            "RAM_ALLARM_ADDR": {
+              "$ref": "#/$defs/ram_address"
+            },
+            "RAM_STATO_GESTITO": {
+              "$ref": "#/$defs/ram_address"
+            },
+            "RAM_RESET_UTENTE": {
+              "$ref": "#/$defs/ram_address"
+            },
+            "RAM_ACCENDI": {
+              "$ref": "#/$defs/ram_address"
+            },
+            "RAM_SPEGNI": {
+              "$ref": "#/$defs/ram_address"
+            },
+            "RAM_T_FUMI_ADDR": {
+              "$ref": "#/$defs/ram_address"
+            },
+            "RAM_POT_REALE_ADDR": {
+              "$ref": "#/$defs/ram_address"
+            },
+            "RAM_BULBO_ADDR": {
+              "$ref": "#/$defs/ram_address"
+            },
+            "RAM_SBLOCCO_ADDR": {
+              "$ref": "#/$defs/ram_address"
+            },
+            "RAM_T_CAMERA_ADDR": {
+              "$ref": "#/$defs/ram_address",
+              "x-field": "t_camera"
+            },
+            "RAM_T_PUFFER_SUP_ADDR": {
+              "$ref": "#/$defs/ram_address",
+              "x-field": "t_puffer_sup"
+            },
+            "RAM_T_PUFFER_INF_ADDR": {
+              "$ref": "#/$defs/ram_address",
+              "x-field": "t_puffer_inf"
+            },
+            "RAM_T_BOILER_ADDR": {
+              "$ref": "#/$defs/ram_address",
+              "x-field": "t_boiler"
+            },
+            "RAM_T_H20_RIT_ADDR": {
+              "$ref": "#/$defs/ram_address",
+              "x-field": "t_h2o_rit"
+            },
+            "RAM_CAUSA_STATO7_ADDR": {
+              "$ref": "#/$defs/ram_address",
+              "x-field": "causa_st7"
+            },
+            "RAM_MOD_ADDR": {
+              "$ref": "#/$defs/ram_address",
+              "x-field": "mod"
+            },
+            "RAM_SERBATORIO_VUOTO_ADDR": {
+              "$ref": "#/$defs/ram_address",
+              "x-field": "serbatoio_vuoto"
+            }
+          }
+        },
+        "constants": {
+          "description": "Les 37 constantes : codes d'alarme lus dans RAM_ALLARM_ADDR et valeurs d'état ; 0x00 = sans objet pour ce type.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "NESSUN_ALLARME",
+            "SONDA_FUMI_BIT",
+            "HOT_FUMI_BIT",
+            "SONDA_FUMI_CORTO_BIT",
+            "ASPIRATORE_GUASTO_BIT",
+            "MANCATA_ACCENSIONE_BIT",
+            "MANCATA_FIAMMA_BIT",
+            "ALL_DEPR_BIT",
+            "SONDA_H20_BIT",
+            "ALLARME_COMANDO_COCLEA_BIT",
+            "ALLARME_PRESSIONE_H20_MIN_BIT",
+            "SONDA_BOILER_BIT",
+            "SONDA_PUFFER_BIT",
+            "PWM_INTERFACCIA_BIT",
+            "PWM_CALDO_BIT",
+            "PWM_STOP_BIT",
+            "PWM_STOP2_BIT",
+            "PWM_BLOCCO_BIT",
+            "PWM_FLUSSO_BIT",
+            "ALLARME_PRESSIONE_H20_MAX_BIT",
+            "ALLARME_ACCENSIONE_BLACKOUT_BIT",
+            "ALLARME_SOVRATEMPERATURA_H2O_BIT",
+            "CAN1_STATUS_REQUEST_BY_SHORT_BIT",
+            "CAN1_STATUS_REQUEST_BY_SENSOR_BIT",
+            "CAN2_STATUS_REQUEST_BY_SHORT_BIT",
+            "CAN2_STATUS_REQUEST_BY_SENSOR_BIT",
+            "GESTIONE_PUL_ORD_APRI_BIT",
+            "GESTIONE_PUL_ORD_CHIUDI_BIT",
+            "STATO_PUL_ORD_OFF_VALUE",
+            "STATO_PUL_ORD_APERTURA_VALUE",
+            "STATO_PUL_ORD_APERTO_VALUE",
+            "STATO_PUL_ORD_CHIUSURA_VALUE",
+            "GUASTO_BOTOLA_BIT",
+            "BLOCCO_COCLEA_BIT",
+            "SONDA_CAMERA_BIT",
+            "CORRENTE_MAX_BIT",
+            "BULBO_ON_VALUE"
+          ],
+          "properties": {
+            "NESSUN_ALLARME": {
+              "$ref": "#/$defs/byte",
+              "description": "aucune alarme"
+            },
+            "SONDA_FUMI_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "sonde de fumées"
+            },
+            "HOT_FUMI_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "fumées trop chaudes"
+            },
+            "SONDA_FUMI_CORTO_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "sonde de fumées en court-circuit"
+            },
+            "ASPIRATORE_GUASTO_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "extracteur de fumées en panne"
+            },
+            "MANCATA_ACCENSIONE_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "allumage manqué"
+            },
+            "MANCATA_FIAMMA_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "flamme perdue"
+            },
+            "ALL_DEPR_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "dépression"
+            },
+            "SONDA_H20_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "sonde d'eau",
+              "x-field": "al_sonda_h20"
+            },
+            "ALLARME_COMANDO_COCLEA_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "commande de la vis sans fin",
+              "x-field": "al_comando_coclea"
+            },
+            "ALLARME_PRESSIONE_H20_MIN_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "pression d'eau trop basse",
+              "x-field": "al_press_min"
+            },
+            "SONDA_BOILER_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "sonde du ballon sanitaire",
+              "x-field": "al_sonda_boiler"
+            },
+            "SONDA_PUFFER_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "sonde du ballon tampon",
+              "x-field": "al_sonda_puffer"
+            },
+            "PWM_INTERFACCIA_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "circulateur : interface",
+              "x-field": "al_pwm_interf"
+            },
+            "PWM_CALDO_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "circulateur : surchauffe",
+              "x-field": "al_pwm_caldo"
+            },
+            "PWM_STOP_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "circulateur : arrêt",
+              "x-field": "al_pwm_stop"
+            },
+            "PWM_STOP2_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "circulateur : arrêt 2",
+              "x-field": "al_pwm_stop2"
+            },
+            "PWM_BLOCCO_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "circulateur : blocage",
+              "x-field": "al_pwm_blocco"
+            },
+            "PWM_FLUSSO_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "circulateur : débit",
+              "x-field": "al_pwm_flusso"
+            },
+            "ALLARME_PRESSIONE_H20_MAX_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "pression d'eau trop haute",
+              "x-field": "al_press_max"
+            },
+            "ALLARME_ACCENSIONE_BLACKOUT_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "allumage après coupure de courant"
+            },
+            "ALLARME_SOVRATEMPERATURA_H2O_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "surchauffe de l'eau",
+              "x-field": "al_sovratemp_h2o"
+            },
+            "CAN1_STATUS_REQUEST_BY_SHORT_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "canalisation 1 : demande par contact"
+            },
+            "CAN1_STATUS_REQUEST_BY_SENSOR_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "canalisation 1 : demande par sonde"
+            },
+            "CAN2_STATUS_REQUEST_BY_SHORT_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "canalisation 2 : demande par contact"
+            },
+            "CAN2_STATUS_REQUEST_BY_SENSOR_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "canalisation 2 : demande par sonde"
+            },
+            "GESTIONE_PUL_ORD_APRI_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "nettoyage : ouvrir"
+            },
+            "GESTIONE_PUL_ORD_CHIUDI_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "nettoyage : fermer"
+            },
+            "STATO_PUL_ORD_OFF_VALUE": {
+              "$ref": "#/$defs/byte",
+              "description": "nettoyage : arrêté"
+            },
+            "STATO_PUL_ORD_APERTURA_VALUE": {
+              "$ref": "#/$defs/byte",
+              "description": "nettoyage : ouverture"
+            },
+            "STATO_PUL_ORD_APERTO_VALUE": {
+              "$ref": "#/$defs/byte",
+              "description": "nettoyage : ouvert"
+            },
+            "STATO_PUL_ORD_CHIUSURA_VALUE": {
+              "$ref": "#/$defs/byte",
+              "description": "nettoyage : fermeture"
+            },
+            "GUASTO_BOTOLA_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "trappe en panne",
+              "x-field": "al_guasto_botola"
+            },
+            "BLOCCO_COCLEA_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "vis sans fin bloquée",
+              "x-field": "al_blocco_coclea"
+            },
+            "SONDA_CAMERA_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "sonde de chambre",
+              "x-field": "al_sonda_camera"
+            },
+            "CORRENTE_MAX_BIT": {
+              "$ref": "#/$defs/byte",
+              "description": "courant maximal",
+              "x-field": "al_corrente_max"
+            },
+            "BULBO_ON_VALUE": {
+              "$ref": "#/$defs/byte",
+              "description": "thermostat à bulbe actif"
+            }
+          }
+        }
+      }
+    },
+    "firmware": {
+      "description": "Ce que le firmware ajoute à la table Black Label, seulement là où c'est vérifié sur un poêle, et ce qu'il en laisse de côté.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pr_table": {
+          "x-field": "pr_table",
+          "description": "Le tableau Pr01 à Pr30 de la page (valeurs d'usine I023 aria) vaut pour ce type. Ailleurs les mêmes adresses portent d'autres réglages : l'écrire serait dangereux.",
+          "type": "boolean"
+        },
+        "fan_modes": {
+          "x-field": "fan_modes",
+          "description": "TANG_VEL, CAN1_VEL et CAN2_VEL sont des modes (0 = OFF, 1 = COMFORT, 2 = AUTO), pas des vitesses.",
+          "type": "boolean"
+        },
+        "clock": {
+          "x-field": "clock",
+          "x-kind": "eeprom",
+          "description": "Horloge du poêle, 6 octets BCD consécutifs en EEPROM : jour de semaine, heure, minute, jour, mois, année.",
+          "$ref": "#/$defs/eeprom_address"
+        },
+        "fumes_fan": {
+          "x-field": "fumes_fan",
+          "description": "Extracteur de fumées, vitesse mesurée : tr/min = octet × 10 + fumes_rpm_offset.",
+          "$ref": "#/$defs/ram_byte_address"
+        },
+        "fumes_rpm_offset": {
+          "x-field": "fumes_rpm_offset",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "t_fumes": {
+          "x-field": "t_fumes",
+          "description": "Sonde des fumées, °C = octet. Absente : RAM 0x5A, l'adresse commune.",
+          "$ref": "#/$defs/ram_byte_address"
+        },
+        "t_chamber_k": {
+          "x-field": "t_chamber_k",
+          "description": "Thermocouple de la chambre de combustion, °C = octet.",
+          "$ref": "#/$defs/ram_byte_address"
+        },
+        "t_board": {
+          "x-field": "t_board",
+          "description": "Température de la carte, °C = octet / 2.",
+          "$ref": "#/$defs/ram_byte_address"
+        },
+        "brazier_pos": {
+          "x-field": "brazier_pos",
+          "description": "Position du brasero mobile (0 = fermé).",
+          "$ref": "#/$defs/ram_byte_address"
+        },
+        "al_porta_aperta": {
+          "x-field": "al_porta_aperta",
+          "description": "Code d'alarme d'une porte ouverte (réservoir, foyer ou tiroir à cendres).",
+          "$ref": "#/$defs/byte"
+        },
+        "unread": {
+          "description": "Registres RAM de black_label que le firmware ne lit pas, avec la raison. Une adresse RAM hors de 0x00 à 0xFF doit y figurer.",
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "RAM_TH20_ADDR",
+              "RAM_TAMB_ADDR",
+              "RAM_T_CAMERA_ADDR",
+              "RAM_T_PUFFER_SUP_ADDR",
+              "RAM_T_PUFFER_INF_ADDR",
+              "RAM_T_BOILER_ADDR",
+              "RAM_T_H20_RIT_ADDR",
+              "RAM_CAUSA_STATO7_ADDR",
+              "RAM_MOD_ADDR",
+              "RAM_SERBATORIO_VUOTO_ADDR"
+            ]
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "notes": {
+      "description": "Relevés et raisons, par champ.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "$defs": {
+    "byte": {
+      "type": "string",
+      "pattern": "^0x[0-9A-F]{2}$"
+    },
+    "eeprom_address": {
+      "description": "Adresse EEPROM Extraflame : 0x00 à 0xFF en banque 0, 0x100 à 0x1FF en banque 1.",
+      "type": "string",
+      "pattern": "^0x1?[0-9A-F]{2}$"
+    },
+    "ram_address": {
+      "description": "Adresse RAM telle que la table la donne (elle peut dépasser 0xFF).",
+      "type": "string",
+      "pattern": "^0x[0-9A-F]{2,3}$"
+    },
+    "ram_byte_address": {
+      "type": "string",
+      "pattern": "^0x[0-9A-F]{2}$"
+    },
+    "eeprom_register": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "addr"
+      ],
+      "properties": {
+        "addr": {
+          "$ref": "#/$defs/eeprom_address"
+        },
+        "min": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        }
+      },
+      "dependentRequired": {
+        "min": [
+          "max"
+        ],
+        "max": [
+          "min"
+        ]
+      }
+    }
+  }
+}
