@@ -4,12 +4,7 @@
 import { ISNO_ICON } from '#isno-ui/icons';
 import symbols from './assets/icons.svg.txt?raw';
 
-/* Les icones des onglets : au trait, de la couleur du libelle (gris, bleu a l'onglet ouvert). */
-const APP_ICON = {
-  gauge: 'gauge', stove: 'stove',
-  tabDashboard: 'tab-dashboard', tabStove: 'tab-stove', tabSchedule: 'tab-schedule', tabNetwork: 'tab-network',
-  tabOta: 'tab-ota', tabSystem: 'tab-system', tabAbout: 'tab-about',
-} as const;
+const APP_ICON = { gauge: 'gauge', stove: 'stove' } as const;
 type AppIconName = (typeof APP_ICON)[keyof typeof APP_ICON];
 
 /* Les noms d'OpenXtraflame entrent au registre d'isno-ui : OpIcon, OpButton... refusent un nom dessine nulle part. */
