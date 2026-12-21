@@ -6,3 +6,5 @@ export const LANG_STORAGE_KEY = 'lang';
 /* Le modele commercial choisi (Poele > Configuration) : le firmware ne garde que le type, le nom du modele n'est que
    pour l'affichage. La meme cle que l'ancienne page. */
 export const STOVE_MODEL_STORAGE_KEY = 'stove_model_name';
+/* Les cases du tableau de bord que l'utilisateur a masquees (gardees par ce navigateur, rien dans le module). */
+export const DASHBOARD_HIDDEN_STORAGE_KEY = 'dashboard_hidden';

@@ -46,10 +46,14 @@ describe('tableau de bord', () => {
     box.stoveRefuses = false;
   });
   it('la consigne et la puissance partent avec leur valeur', async () => {
-    await app.find('input[type=number]').setValue(23);
+    await app.find('button[aria-label="Monter la consigne"]').trigger('click');   // 21 -> 22
+    await app.find('button[aria-label="Monter la consigne"]').trigger('click');   // -> 23
+    await app.find('button[aria-label="Monter la consigne"]').trigger('click');   // -> 24
+    await app.find('button[aria-label="Baisser la consigne"]').trigger('click');  // -> 23
     const [setpoint, power] = app.findAll('button').filter(b => b.text().trim() === '✓');
     await setpoint!.trigger('click');
-    await app.find('select').setValue('4');
+    await app.find('button[aria-label="Niveau 4"]').trigger('click');
+    expect(app.text()).toContain('Poêle : P3');                                   // choisi, pas encore envoye
     await power!.trigger('click');
     await settle();
     expect(posted('/api/stove/setpoint/23')).toHaveLength(1);
@@ -97,6 +101,51 @@ describe('tableau de bord, selon le poele', () => {
     expect(app.text()).not.toContain('Consigne ambiance');
     box.stove = {};
     await settle(5000);
+  });
+  it('la puissance reelle se lit sous les segments, niveau pour niveau', async () => {
+    expect(app.findAll('.real span.on')).toHaveLength(3);                       // power_real 3
+    box.stove = { power_real: 1 };
+    await settle(5000);
+    expect(app.findAll('.real span.on')).toHaveLength(1);
+    box.stove = {};
+    await settle(5000);
+  });
+  it('le bouton d\'envoi devient principal tant que le choix differe du poele', async () => {
+    const sendSetpoint = () => app.find('button[aria-label="Envoyer la consigne"]');
+    expect(sendSetpoint().classes()).not.toContain('primary');
+    await app.find('button[aria-label="Monter la consigne"]').trigger('click');
+    expect(sendSetpoint().classes()).toContain('primary');
+    await app.find('button[aria-label="Baisser la consigne"]').trigger('click');  // de retour a la valeur du poele
+    expect(sendSetpoint().classes()).not.toContain('primary');
+  });
+  it('les ventilations du type se montrent, en mode et avec la consigne du canal', async () => {
+    const fans = () => app.findAll('.op-card').find(c => c.text().includes('Ventilations'));
+    expect(fans()?.text()).toContain('Canal 1');
+    expect(fans()?.text()).toContain('AUTO');                                  // fan_can1 2, type en modes
+    expect(fans()?.text()).not.toContain('Canal 2');                           // pas dans le bloc extra du type
+    box.stove = { model: { ...stoveModel(), extra: { fan_can1: 1, set_can1: 24 } } };
+    await settle(5000);
+    expect(fans()?.text()).toContain('COMFORT');
+    expect(fans()?.text()).toContain('consigne 24 °C');
+    box.stove = { model: { ...stoveModel(), extra: {} } };                     // aucune ventilation : la case disparait
+    await settle(5000);
+    expect(fans()).toBeUndefined();
+    box.stove = {};
+    await settle(5000);
+  });
+  it('Personnaliser masque une case, et ce navigateur s\'en souvient', async () => {
+    const tile = (title: string) => app.findAll('.op-card h2').some(h => h.text() === title);
+    expect(tile('Allumages')).toBe(true);
+    await click('Personnaliser');
+    const chip = () => app.findAll('.op-chip').find(c => c.text() === 'Allumages')!;
+    await chip().trigger('click');
+    expect(tile('Allumages')).toBe(false);
+    expect(chip().attributes('aria-pressed')).toBe('false');
+    expect(JSON.parse(localStorage.getItem('dashboard_hidden') ?? '[]')).toEqual(['starts']);
+    await chip().trigger('click');
+    expect(tile('Allumages')).toBe(true);
+    expect(JSON.parse(localStorage.getItem('dashboard_hidden') ?? '[]')).toEqual([]);
+    await click('Personnaliser');
   });
   it('l\'en-tete montre l\'heure du module et l\'horloge du poele, avec son ecart', () => {
     expect(app.text()).toContain('Horloge poêle');
