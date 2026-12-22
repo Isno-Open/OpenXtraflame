@@ -18,24 +18,24 @@ export interface Tab {
 }
 
 export const TABS: Tab[] = [
-  { id: TAB.dashboard, label: 'Tableau de bord', short: 'Accueil', icon: ICON.tabDashboard },
+  { id: TAB.dashboard, label: 'Tableau de bord', short: 'Accueil', icon: ICON.gauge },
   {
-    id: TAB.stove, label: 'Poêle', icon: ICON.tabStove,
+    id: TAB.stove, label: 'Poêle', icon: ICON.stove,
     sections: [
       { id: SECTION.consumption, label: 'Consommation' },
       { id: SECTION.maintenance, label: 'Maintenance' },
       { id: SECTION.settings, label: 'Configuration' },
     ],
   },
-  { id: TAB.schedule, label: 'Programmations', short: 'Horaires', icon: ICON.tabSchedule },
+  { id: TAB.schedule, label: 'Programmations', short: 'Horaires', icon: ICON.schedule },
   {
-    id: TAB.network, label: 'Réseau', icon: ICON.tabNetwork,
+    id: TAB.network, label: 'Réseau', icon: ICON.network,
     sections: [{ id: SECTION.wifi, label: 'Wi-Fi' }, { id: SECTION.mqtt, label: 'MQTT' }, { id: SECTION.cloud, label: 'Cloud', cloudOnly: true }],
   },
-  { id: TAB.ota, label: 'OTA', icon: ICON.tabOta },
+  { id: TAB.ota, label: 'OTA', icon: ICON.ota },
   {
-    id: TAB.system, label: 'Système', icon: ICON.tabSystem,
+    id: TAB.system, label: 'Système', icon: ICON.system,
     sections: [{ id: SECTION.device, label: 'Appareil' }, { id: SECTION.bus, label: 'Bus Micronova' }, { id: SECTION.log, label: 'Journal' }],
   },
-  { id: TAB.about, label: 'À propos', icon: ICON.tabAbout },
+  { id: TAB.about, label: 'À propos', icon: ICON.info },
 ];
