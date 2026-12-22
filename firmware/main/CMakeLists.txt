@@ -26,6 +26,8 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     endif()
     # gen_board.py compare aussi une copie a son original fige (boards/reference/) : tout
     # ce qu'il lit refait la configuration quand il change.
+    # Le meme chemin, ecrit pareil, que celui donne a OpenIsnoClick (../CMakeLists.txt) : ninja refuse deux ecritures.
+    get_filename_component(BOARD_JSON "${BOARD_JSON}" ABSOLUTE)
     file(GLOB BOARD_REFS "${CMAKE_CURRENT_LIST_DIR}/../../boards/reference/*.json")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${BOARD_JSON}" "${CMAKE_CURRENT_LIST_DIR}/../../tools/gen_board.py"
                  "${CMAKE_CURRENT_LIST_DIR}/../../tools/check_board_reference.py" ${BOARD_REFS})
@@ -76,6 +78,7 @@ idf_component_register(
         "alarm_log.c"
         "pellet_forecast.c"
         "params_diff.c"
+        "click.c"
     INCLUDE_DIRS
         "."
         "${BOARD_HDR_DIR}"
@@ -104,4 +107,5 @@ idf_component_register(
         esp_driver_ledc
         esp_timer
         espressif__cjson
+        openisnoclick        # carte Click du mikroBUS (sous-module click/)
 )

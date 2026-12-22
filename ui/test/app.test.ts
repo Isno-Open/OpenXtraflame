@@ -6,8 +6,9 @@ import type { VueWrapper } from '@vue/test-utils';
 import OpFileInput from '#isno-ui/components/OpFileInput.vue';
 import { askState } from '#isno-ui/ask';
 import { toastState } from '#isno-ui/toast';
-import { state } from '../src/store';
-import { OTA_STATE, STOVE_STATE } from '../src/domain';
+import { loadConfig, state } from '../src/store';
+import { LANG, OTA_STATE, STOVE_STATE } from '../src/domain';
+import { setLang } from '../src/i18n/index';
 import { OTA_ASSET, stoveModel, type FakeBox } from './fakebox';
 import { bench, type Bench } from './harness';
 
@@ -755,6 +756,28 @@ describe('systeme', () => {
     expect(app.text()).toContain('Pas encore pris en compte par le firmware');
     expect(app.find<HTMLInputElement>('input[role=switch]').element.disabled).toBe(true);
     expect(posted('/config.json')).toHaveLength(before);
+  });
+  it('Carte Click : ses mesures dans la langue de la page, et le choix enregistre', async () => {
+    await go('system/click');
+    expect(app.text()).toContain('Ambient 6 Click');
+    expect(app.text()).toContain('Luminosité : 412 lx');
+    setLang(LANG.en);
+    await settle();
+    expect(app.text()).toContain('Illuminance : 412 lx');
+    setLang(LANG.fr);
+    await settle();
+    await app.find('#click-select').setValue('none');
+    await click('Enregistrer');
+    expect(posted('/api/click').at(-1)?.body).toEqual({ choice: 'none' });
+  });
+  it('Carte Click : absente d\'une carte sans mikroBUS', async () => {
+    box.mikrobus = false;
+    await loadConfig();
+    await settle();
+    expect(app.text()).not.toContain('Carte Click');
+    box.mikrobus = true;
+    await loadConfig();
+    await settle();
   });
   it('bus Micronova et journal : relus en direct', async () => {
     await go('system/bus');

@@ -20,6 +20,7 @@
 #include <time.h>
 #include <sys/param.h>   /* for MIN() macro */
 #include "web_ui.h"
+#include "click.h"
 #include "hardware_config.h"   /* TARGET_NAME, OTA_ASSET_NAME (boards/<carte>.json) */
 #include "wifi_bridge.h"
 #include "mqtt_bridge.h"
@@ -228,6 +229,7 @@ static esp_err_t handle_config_get(httpd_req_t *req)
 {
     cJSON *o = cJSON_CreateObject();
     cJSON_AddBoolToObject(o,   "provisioned",  g_cfg->provisioned);
+    cJSON_AddBoolToObject(o,   "click_available", click_available());
     cJSON_AddStringToObject(o, "wifi_ssid",    g_cfg->wifi_ssid);
     /* Never echo the passwords themselves, but flag whether they exist so
      * the UI can render 'already set, leave blank to keep' instead of an
@@ -472,6 +474,7 @@ static esp_err_t handle_reboot(httpd_req_t *req)
 static esp_err_t handle_factory(httpd_req_t *req)
 {
     config_nvs_reset();
+    click_forget_choice();
     httpd_resp_send(req, "{\"ok\":true,\"rebooting\":true}", 27);
     vTaskDelay(pdMS_TO_TICKS(500));
     esp_restart();
@@ -1353,6 +1356,34 @@ static esp_err_t handle_ota_pull(httpd_req_t *req)
     return httpd_resp_send(req, "{\"ok\":true}", 11);
 }
 
+/* La carte Click du mikroBUS (click.c). GET : choix, état, mesures. POST {"choice"} : le met en service. */
+static esp_err_t send_json_owned(httpd_req_t *req, char *js)
+{
+    if (!js) {
+        httpd_resp_set_status(req, "503 Service Unavailable");
+        return httpd_resp_sendstr(req, "indisponible");
+    }
+    httpd_resp_set_type(req, "application/json");
+    esp_err_t e = httpd_resp_sendstr(req, js);
+    free(js);
+    return e;
+}
+static esp_err_t handle_click(httpd_req_t *req)
+{
+    if (req->method == HTTP_POST) {
+        char buf[96];
+        if (read_body(req, buf, sizeof(buf)) != ESP_OK) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body");
+        cJSON *o = cJSON_Parse(buf);
+        cJSON *c = cJSON_GetObjectItem(o, "choice");
+        const bool ok = cJSON_IsString(c) && click_choose(c->valuestring);
+        cJSON_Delete(o);
+        if (!ok) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "choice");
+    }
+    return send_json_owned(req, oic_service_status_json());
+}
+/* Les Click publiées pour cette carte. Lit GitHub : quelques secondes. */
+static esp_err_t handle_click_catalog(httpd_req_t *req) { return send_json_owned(req, oic_service_catalog_json()); }
+
 esp_err_t web_ui_start(app_config_t *cfg)
 {
     g_cfg = cfg;
@@ -1393,6 +1424,9 @@ esp_err_t web_ui_start(app_config_t *cfg)
         { .uri = "/api/stove/reset_alarm",.method = HTTP_POST, .handler = handle_stove_cmd,    },
         { .uri = "/api/stove/setpoint/*", .method = HTTP_POST, .handler = handle_stove_cmd,    },
         { .uri = "/api/stove/power/*",    .method = HTTP_POST, .handler = handle_stove_cmd,    },
+        { .uri = "/api/click",            .method = HTTP_GET,  .handler = handle_click,             },
+        { .uri = "/api/click",            .method = HTTP_POST, .handler = handle_click,             },
+        { .uri = "/api/click/catalog",    .method = HTTP_GET,  .handler = handle_click_catalog,     },
         /* OTA */
         { .uri = "/ota/upload",           .method = HTTP_POST, .handler = handle_ota_upload,   },
         { .uri = "/ota/rollback",         .method = HTTP_POST, .handler = handle_ota_rollback, },

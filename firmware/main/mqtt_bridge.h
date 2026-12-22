@@ -9,6 +9,7 @@
 
 #include "esp_err.h"
 #include "config_nvs.h"
+#include "oic_ha.h"
 
 /* cfg : la configuration en service (celle de main.c, partagée avec la page).
  * Les commandes MQTT qui enregistrent la config modifient et enregistrent
@@ -20,6 +21,11 @@ esp_err_t mqtt_bridge_publish_state(void);
 
 /* Publish HA MQTT discovery config for auto-integration */
 esp_err_t mqtt_bridge_publish_discovery(void);
+
+/* Pour la carte Click (click.c) : publie en « retain ». Faux si le broker n'est pas là. */
+bool mqtt_bridge_publish_retained(const char *topic, const char *payload);
+/* Les noms du poêle dans MQTT et Home Assistant. Faux : pas encore connecté, ou découverte coupée. */
+bool mqtt_bridge_box(oic_box_t *box);
 
 /* Quick connectivity test to a broker. Spins up a transient client with
  * the given credentials, waits up to 5 s for CONNECTED or ERROR, then

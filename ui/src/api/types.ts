@@ -1,6 +1,6 @@
 // Les reponses du firmware (firmware/main/web_ui.c et les modules qu'il appelle), champ pour champ. Les ecrans ne
 // lisent que ces types ; les fausses reponses des essais (test/fakebox.ts) sont verifiees contre eux.
-import type { FrameDir, GuardianAction, OtaState, StoveCommand } from '../domain';
+import type { ClickState, FrameDir, GuardianAction, OtaState, StoveCommand } from '../domain';
 
 /* GET /status.json */
 export interface WifiStatus { connected: boolean; ssid: string; ip: string; hostname: string }
@@ -97,6 +97,7 @@ export interface Config {
   ha_discovery: boolean;
   publish_interval_ms: number;
   cloud_enabled: boolean;
+  click_available?: boolean;         // la carte a un mikroBUS ; absent sur un firmware d'avant
   cloud_supported: boolean;          // le profil de la carte a le pont cloud (carte d'origine)
   tc2_username?: string;             // seulement si cloud_supported
   tc2_password_set?: boolean;
@@ -182,3 +183,8 @@ export interface Release { tag_name?: string; name?: string; assets?: ReleaseAss
 
 /* Les reponses courtes { ok } des commandes. */
 export interface OkReply { ok: boolean }
+
+/* /api/click et /api/click/catalog : la carte du mikroBUS. choice : un CLICK_CHOICE, ou l'id d'une Click. */
+export interface ClickValue { label: string; label_en: string; value: string; unit: string }
+export interface ClickStatus { choice: string; state: ClickState; id?: string; name?: string; values: ClickValue[] }
+export interface ClickCatalog { clicks: { id: string; name: string }[] }

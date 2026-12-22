@@ -22,5 +22,14 @@ message(STATUS "openextraflame : carte ${BOARD}")
 # the Web UI header and the OTA tab. Bump on each release.
 set(PROJECT_VER "v0.1.0-rc10")
 
+# Les cartes Click du mikroBUS : composant d'OpenIsnoClick (sous-module), a qui on dit nos entites et la carte.
+if(NOT EXISTS "${CMAKE_CURRENT_LIST_DIR}/../click/openisnoclick/CMakeLists.txt")
+    message(FATAL_ERROR "sous-module click/ absent : git submodule update --init")
+endif()
+set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../click/openisnoclick")
+
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+get_filename_component(OIC_BOARD_ABS "${CMAKE_CURRENT_LIST_DIR}/../boards/${BOARD}.json" ABSOLUTE)
+idf_build_set_property(OIC_ENTITIES "${CMAKE_CURRENT_LIST_DIR}/../entities.yaml")
+idf_build_set_property(OIC_BOARD "${OIC_BOARD_ABS}")
 project(openextraflame)

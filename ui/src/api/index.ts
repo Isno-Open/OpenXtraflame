@@ -5,7 +5,7 @@ import { json, post } from '#isno-ui/lib/http';
 import { OTA_RELEASES_URL } from '../ota';
 import type { StoveCommand, StoveSetting } from '../domain';
 import type {
-  AccessPoint, AlarmEvent, BusDump, Chrono, ChronoProgramUpdate, ChronoReply, Config, ConfigUpdate, EepromSnapshot,
+  AccessPoint, AlarmEvent, BusDump, ClickCatalog, ClickStatus, Chrono, ChronoProgramUpdate, ChronoReply, Config, ConfigUpdate, EepromSnapshot,
   MqttDiscovery, MqttTestReply, MqttTestRequest, OkReply, OtaStatus, Release, Status, TechParams, TechWriteReply,
 } from './types';
 
@@ -65,6 +65,11 @@ const api = {
   }),
   /* La derniere version publiee, demandee par le navigateur a GitHub (le module n'a pas besoin d'Internet pour ca). */
   latestRelease: (): Promise<Release> => json<Release>(OTA_RELEASES_URL),
+
+  click: (): Promise<ClickStatus> => json<ClickStatus>('/api/click'),
+  chooseClick: (choice: string): Promise<ClickStatus> => post<ClickStatus>('/api/click', { choice }),
+  /* Le module lit la liste chez GitHub : quelques secondes. */
+  clickCatalog: (): Promise<ClickCatalog> => json<ClickCatalog>('/api/click/catalog'),
 
   busFrames: (): Promise<BusDump> => json<BusDump>('/debug/uart'),
   firmwareLog: (): Promise<string> => fetch('/debug/logs').then(r => (r.ok ? r.text() : Promise.reject(r.status))),

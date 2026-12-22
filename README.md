@@ -131,6 +131,10 @@ Voir [docs/MAINTENANCE.md](docs/MAINTENANCE.md) pour la documentation détaillé
 - ✅ Reply MQTT avec correlationid pour ack
 - ✅ Switch HA cloud on/off (=conditionnel si login TC2 configuré)
 
+## Capteur sur le mikroBUS (carte ISNO Super)
+
+Une carte Click de MikroElektronika branchée sur le mikroBUS se reconnaît toute seule : le module télécharge son pilote, vérifie sa signature, et ses mesures arrivent dans Home Assistant, dans un appareil à part rattaché au poêle. Réglage et état : **Système > Carte Click**. Première Click prise en charge : l'Ambient 6 (luminosité, MIKROE-3444), **pas encore essayée sur une vraie carte**. Une Click s'ajoute sans changer ce firmware, par un seul fichier dans [OpenIsnoClick](https://github.com/Isno-Open/OpenIsnoClick).
+
 ## Aperçu de l'interface
 
 Interface web locale servie directement par le module, sans aucun cloud.
@@ -205,7 +209,7 @@ Voir :
 bash scripts/release.sh
 
 # Ou une seule carte, à la main : l'interface web (ui/) d'abord, le firmware l'embarque
-git submodule update --init ui/shared
+git submodule update --init ui/shared click
 tools/build_ui.sh
 docker compose build
 docker compose run --rm esp-idf idf.py -B build-blacklabel -DBOARD=blacklabel build
