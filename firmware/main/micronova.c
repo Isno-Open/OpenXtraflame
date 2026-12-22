@@ -982,6 +982,11 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
 
     if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
         mn_snapshot.rx_frames_count++;
+        /* Le poêle répond de nouveau après une coupure (le watchdog l'avait
+         * mis hors ligne) : une alarme a pu entrer dans son historique et en
+         * sortir pendant ce temps, sans que le code relu ait changé. Son
+         * historique est relu (revue PR #33). */
+        if (!mn_snapshot.online) mn_hist_pending = true;
         mn_snapshot.online = true;
         xSemaphoreGive(mn_mutex);
     }
