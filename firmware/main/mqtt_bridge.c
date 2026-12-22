@@ -175,6 +175,8 @@ static void mqtt_event_handler(void *arg, esp_event_base_t base,
         char topic[160];
         snprintf(topic, sizeof(topic), "%s/cmd/#", sub_topic_prefix);
         esp_mqtt_client_subscribe(client, topic, 1);
+        snprintf(topic, sizeof(topic), "%s/click/+/set", sub_topic_prefix);   /* ordres d'une carte Click */
+        if (click_available()) esp_mqtt_client_subscribe(client, topic, 1);
         if (local_cfg.ha_discovery_enabled) {
             disco_map = mn_stove_map();
             mqtt_bridge_publish_discovery();
@@ -187,6 +189,8 @@ static void mqtt_event_handler(void *arg, esp_event_base_t base,
         xEventGroupClearBits(app_event_group, MQTT_CONNECTED_BIT);
         break;
     case MQTT_EVENT_DATA:
+        /* Jamais un ordre RETENU : un relais ne doit pas se fermer tout seul parce que le module redémarre. */
+        if (!event->retain && event->total_data_len == event->data_len && oic_service_message(event->topic, event->topic_len, event->data, event->data_len)) break;
         handle_command(event->topic, event->topic_len,
                         event->data,  event->data_len);
         break;

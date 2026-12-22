@@ -24,6 +24,10 @@ export type SectionId = ValueOf<typeof SECTION>;
 export const CLICK_CHOICE = { auto: 'auto', none: 'none' } as const;
 export const CLICK_STATE = { off: 'off', missing: 'missing', waiting: 'waiting', noRoom: 'no_room', fetching: 'fetching', running: 'running' } as const;
 export type ClickState = ValueOf<typeof CLICK_STATE>;
+/* Une entite qui se commande : sa nature (celle de Home Assistant, oic_ha.c) et les ordres d'une marche-arret. */
+export const CLICK_KIND = { switch: 'switch', light: 'light', number: 'number' } as const;
+export type ClickKind = (typeof CLICK_KIND)[keyof typeof CLICK_KIND];
+export const CLICK_ORDER = { on: 'ON', off: 'OFF' } as const;
 
 /* Commandes du poele : la fin de la route /api/stove/<commande> (web_ui.c, handle_stove_cmd). */
 export const STOVE_COMMAND = { on: 'on', off: 'off', resetAlarm: 'reset_alarm' } as const;

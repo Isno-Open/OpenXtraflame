@@ -10,11 +10,12 @@ import type { LANG } from '../domain';
 export type Translation = readonly [it: string, en: string];
 
 export const DICT = {
+  'Ordre refusé': ['Comando rifiutato', 'Order refused'],
   'Carte Click': ['Scheda Click', 'Click board'],
   'Carte sur le mikroBUS': ['Scheda sul mikroBUS', 'Board on the mikroBUS'],
   'Une carte Click de MikroElektronika. Ses mesures arrivent aussi dans Home Assistant.': ['Una scheda Click di MikroElektronika. Le sue misure arrivano anche in Home Assistant.', 'A MikroElektronika Click board. Its readings also show up in Home Assistant.'],
   'Carte': ['Scheda', 'Board'],
-  'Automatique : le module reconnaît la carte et télécharge son pilote.': ['Automatico: il modulo riconosce la scheda e scarica il suo driver.', 'Automatic: the module recognises the board and downloads its driver.'],
+  'Automatique : le module reconnaît un capteur et télécharge son pilote. Un relais ou une lumière se choisit ici.': ['Automatico: il modulo riconosce un sensore e scarica il suo driver. Un relè o una luce si sceglie qui.', 'Automatic: the module recognises a sensor and downloads its driver. A relay or a light is chosen here.'],
   'Automatique': ['Automatico', 'Automatic'],
   'Aucune': ['Nessuna', 'None'],
   'La liste des cartes n\'a pas pu être lue.': ['Impossibile leggere l\'elenco delle schede.', 'The list of boards could not be read.'],
