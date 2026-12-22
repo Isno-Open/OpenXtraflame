@@ -15,6 +15,7 @@
 
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static bool s_wanted, s_running;
+static bool s_started;   /* click_start est passée : pas en safe mode */
 
 static void announce_task(void *arg)
 {
@@ -59,6 +60,7 @@ void click_start(void)
     size_t size = sizeof(choice);
     nvs_handle_t h;
     if (!click_available()) return;
+    s_started = true;
     if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &h) == ESP_OK) {
         if (nvs_get_str(h, NVS_CHOICE, choice, &size) != ESP_OK) strlcpy(choice, OIC_AUTO, sizeof(choice));
         nvs_close(h);
@@ -72,6 +74,15 @@ bool click_choose(const char *choice)
     if (!click_available() || !oic_choice_ok(choice) || nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) return false;
     const bool saved = nvs_set_str(h, NVS_CHOICE, choice) == ESP_OK && nvs_commit(h) == ESP_OK;
     nvs_close(h);
-    if (saved) oic_service_apply(&HOST, choice, false);
+    if (saved && s_started) oic_service_apply(&HOST, choice, false);
     return saved;
+}
+
+void click_forget_choice(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_erase_key(h, NVS_CHOICE);
+    nvs_commit(h);
+    nvs_close(h);
 }

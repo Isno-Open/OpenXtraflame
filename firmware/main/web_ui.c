@@ -474,6 +474,7 @@ static esp_err_t handle_reboot(httpd_req_t *req)
 static esp_err_t handle_factory(httpd_req_t *req)
 {
     config_nvs_reset();
+    click_forget_choice();
     httpd_resp_send(req, "{\"ok\":true,\"rebooting\":true}", 27);
     vTaskDelay(pdMS_TO_TICKS(500));
     esp_restart();
