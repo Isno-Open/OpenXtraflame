@@ -6,6 +6,9 @@ import type { ClickKind, ClickState, FrameDir, GuardianAction, OtaState, StoveCo
 export interface WifiStatus { connected: boolean; ssid: string; ip: string; hostname: string }
 /* L'horloge du poele, lue dans son EEPROM (heure locale, a la minute) : seulement la ou elle est verifiee. */
 export interface StoveClock { wday: number; hour: number; minute: number; day: number; month: number; year: number }
+/* Une ligne de l'historique d'alarmes que le poele garde lui-meme : le code, et le jour du mois, l'heure et la minute
+   (le poele ne garde ni le mois ni l'annee). */
+export interface StoveAlarmLogEntry { code: number; day: number; hour: number; minute: number }
 /* Le bloc model : le type en service, sa table, et les registres propres a ce type (mn_stove_extra_json, micronova.c).
    Les cles de extra et les valeurs de alarms sont celles du firmware : la page les nomme dans model.ts. */
 export interface StoveModel {
@@ -19,6 +22,7 @@ export interface StoveModel {
   amb_min: number; amb_max: number;
   temp_min: number; temp_max: number;
   clock?: StoveClock;
+  alarm_log?: StoveAlarmLogEntry[];  // les 5 dernieres alarmes du poele, la plus recente d'abord ; absent tant que non lu
   extra: Record<string, number>;
   alarm_key: string | null;
   alarms: Record<string, string>;    // code decimal -> cle d'alarme du type

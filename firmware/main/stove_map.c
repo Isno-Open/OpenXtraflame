@@ -24,8 +24,11 @@
                  .h_msb = { E(0xD1), E(0xD3), E(0xD5), E(0xD7), E(0xD9) }
 #define H_BANK1  .h_lsb = { E(0x1D0), E(0x1D2), E(0x1D4), E(0x1D6), E(0x1D8) }, \
                  .h_msb = { E(0x1D1), E(0x1D3), E(0x1D5), E(0x1D7), E(0x1D9) }
-#define TOT_BANK0 .tot_lsb = E(0xEA),  .tot_msb = E(0xEB),  .starts_lsb = E(0xEE),  .starts_msb = E(0xEF)
-#define TOT_BANK1 .tot_lsb = E(0x1EA), .tot_msb = E(0x1EB), .starts_lsb = E(0x1EE), .starts_msb = E(0x1EF)
+/* Compteurs, et l'historique d'alarmes du poêle dans la même banque (cf. al_hist). */
+#define TOT_BANK0 .tot_lsb = E(0xEA),  .tot_msb = E(0xEB),  .starts_lsb = E(0xEE),  .starts_msb = E(0xEF), \
+                  .al_hist = E(0xC0)
+#define TOT_BANK1 .tot_lsb = E(0x1EA), .tot_msb = E(0x1EB), .starts_lsb = E(0x1EE), .starts_msb = E(0x1EF), \
+                  .al_hist = E(0x1C0)
 #define CHR_EN_AF .chrono_en = { E(0xAF), E(0xB0), E(0xB1), E(0xB2) }
 #define CHR_EN_B9 .chrono_en = { E(0xB9), E(0xBA), E(0xBB), E(0xBC) }
 #define CHR_P_8E  .chrono_power = { E(0x8E), E(0x8F), E(0x90), E(0x91) }
@@ -158,6 +161,9 @@ static const stove_map_t MAPS[13] = {
         .verified = true, .pr_table = true, AMB_6_38,
         .set_power = E(0x7F), .set_amb = E(0x7D), .tang_vel = E(0x44),
         CHR_EN_AF, CHR_P_8E, H_BANK0, TOT_BANK0,
+        /* Horloge BCD EEPROM 0xF8-0xFD, lue sur Teodora Evo le 2026-12-17 :
+         * 04 21 41 17 12 26 = jeudi 21:41, 17/12/26. */
+        .clock = E(0xF8),
         .tamb = 0x01, .mod = 0xA5,
         .al_comando_coclea = 0x82, .al_blocco_coclea = 0x81,
     },

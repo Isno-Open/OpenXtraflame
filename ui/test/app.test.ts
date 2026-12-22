@@ -307,6 +307,16 @@ describe('poele', () => {
     expect(text).toContain('code 99 (inconnu pour ce type)');
     box.alarms = null;
   });
+  it('maintenance : historique du poele, mois deduits de son horloge, libelles selon le type', () => {
+    const card = app.findAll('.op-card').find(c => c.text().includes('Historique du poêle'));
+    expect(card).toBeDefined();
+    const text = card?.text() ?? '';
+    expect(text).toMatch(/12\/12\D+09:05/);
+    expect(text).toMatch(/28\/11\D+20:10/);
+    expect(text).toMatch(/30\/10\D+07:00/);
+    expect(text).toContain('Échec allumage');
+    expect(text).toContain('Porte ouverte (réservoir, foyer ou tiroir à cendres)');
+  });
   it('maintenance : des fumees froides ne se signalent que poele en marche', async () => {
     box.stove = { state: STOVE_STATE.off, t_smoke: 40 };
     await settle(5000);

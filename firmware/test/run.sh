@@ -45,7 +45,11 @@ need "const esp_err_t r = mn_run_request_locked(request);" "mn_run_request n'est
 need "return ESP_ERR_NO_MEM;   /* jamais un succès pour une écriture perdue */" "une écriture jetée par la file passe pour un succès"
 need "mn_ram_known_flag[addr] = 0;" "une valeur seulement mise en file passe pour lue"
 need "superseded = mn_write_pending[reg_addr] != 0;" "une lecture croisant une écriture en file n'est plus écartée"
-need "mn_ram_known_flag[reg_addr] = (!is_write && cksum_ok && !superseded) ? 1 : 0;" "une lecture périmée rend la valeur connue"
+need "mn_ram_known_flag[reg_addr] = (!is_write && cksum_ok && !superseded && stored) ? 1 : 0;" "une lecture périmée, ou pas mise en mémoire, rend la valeur connue"
+need "stored = mn_set_ram((mn_ram_addr_t)reg_addr, is_write ? value_to_write : value) == ESP_OK;" "une lecture que la mémoire n'a pas prise passe pour lue"
+need "stable = hist_last_ok && memcmp(cur, hist_last, HIST_N) == 0;" "un tour de l'historique du poêle est publié sans être comparé au précédent"
+need "hist_pub_due = stable && !mn_hist_pending;" "un tour de l'historique du poêle qui diffère du précédent est publié"
+need "if (!mn_snapshot.online) mn_hist_pending = true;" "l'historique du poêle n'est pas relu quand le poêle répond de nouveau après une coupure"
 # La confirmation se décide sous le verrou de la file, avec un dernier contrôle des écritures en file.
 grep -B2 -A3 -F "if (!is_write && mn_write_pending[reg_addr] != 0) { superseded = true; state_reg = false; }" "$mc" \
     | grep -q "taskENTER_CRITICAL(&write_q_lock);" \

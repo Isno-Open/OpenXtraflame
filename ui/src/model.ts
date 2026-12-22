@@ -141,6 +141,51 @@ export function alarmText(code: number, model: StoveModel | undefined): string {
   return isAlarmKey(key) ? t(ALARM_KEY_LABEL[key]) : key;
 }
 
+/* L'historique d'alarmes du poele, date. Le poele ne garde que le jour du mois, l'heure et la minute : le mois et
+   l'annee sont deduits de son horloge en remontant le temps, de la plus recente a la plus ancienne. Une ligne plus
+   « tard dans le mois » que celle qui la suit (ou que l'horloge, pour la premiere) est du mois d'avant. Un mois sans
+   aucune alarme ne se voit pas : la date reste une estimation, d'ou month null sans horloge.
+   L'horloge est relue avec la liste lente : elle peut avoir quelques minutes de retard sur une alarme toute recente.
+   Contre elle seule, une marge d'une heure evite de prendre cette alarme pour une du mois d'avant. */
+export interface StoveAlarmLine { code: number; day: number; hour: number; minute: number; month: number | null; year: number | null }
+const CLOCK_SLACK_MINUTES = 60;
+export function stoveAlarmLog(model: StoveModel | undefined): StoveAlarmLine[] | null {
+  if (!model?.alarm_log) return null;
+  const at = (d: number, h: number, m: number): number => (d * 24 + h) * 60 + m;
+  const clock = model.clock;
+  /* La marge s'ajoute a la date de l'horloge, pas a son jour du mois : au 31 decembre 23:59, une alarme du 1er a
+     00:00 est de janvier. En UTC pour que l'heure d'ete ne decale rien. */
+  const anchor = clock ? new Date(Date.UTC(clock.year, clock.month - 1, clock.day, clock.hour, clock.minute + CLOCK_SLACK_MINUTES)) : null;
+  let month = anchor ? anchor.getUTCMonth() + 1 : null;
+  let year = anchor ? anchor.getUTCFullYear() : null;
+  let next = anchor ? at(anchor.getUTCDate(), anchor.getUTCHours(), anchor.getUTCMinutes()) : null;
+  /* Un mois en arriere ; puis encore tant que le mois n'a pas le jour garde (un 31 n'est pas de fevrier ni
+     d'avril : c'est un mois de 31 jours plus tot). */
+  const daysIn = (y: number, m: number): number => new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return model.alarm_log.map(e => {
+    const here = at(e.day, e.hour, e.minute);
+    if (month !== null && year !== null && next !== null && here > next) {
+      do {
+        month -= 1;
+        if (month === 0) { month = 12; year -= 1; }
+      } while (e.day > daysIn(year, month));
+    }
+    next = here;
+    return { ...e, month, year };
+  });
+}
+
+/* La date d'une ligne de l'historique, telle que le poele l'a notee : jour, mois, heure et minute recopies, sans
+   passer par le fuseau du navigateur (02:30 un jour de passage a l'heure d'ete du navigateur n'existe pas pour lui,
+   mais existe pour un poele d'un autre fuseau). Sans horloge, pas de mois : le jour et l'heure seuls. */
+export function stoveAlarmDate(e: StoveAlarmLine, locale: string): string {
+  if (e.month === null || e.year === null) {
+    return t('le {0} à {1}', e.day, `${String(e.hour).padStart(2, '0')}:${String(e.minute).padStart(2, '0')}`);
+  }
+  return new Date(Date.UTC(e.year, e.month - 1, e.day, e.hour, e.minute))
+    .toLocaleString(locale, { timeZone: 'UTC', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
 /* Causes et solutions d'une alarme, d'apres le tableau ALARMES du manuel utilisateur Extraflame (Terry Plus,
    004280236 rev 001, p. 36) ; apres un allumage rate, le manuel demande aussi de vider le brasier (p. 38). Les
    alarmes absentes du manuel (hydro, PWM) n'en ont pas. */

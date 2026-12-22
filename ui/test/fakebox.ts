@@ -20,6 +20,8 @@ export const stoveModel = (): StoveModel => ({
   type_id: 3, type_name: 'I_CANAL_2', type_selectable: true, type_chosen: true, verified: true, pr_table: false, fan_modes: true,
   amb_min: 6, amb_max: 38, temp_min: 0, temp_max: 0,
   clock: { wday: 6, hour: 16, minute: 48, day: 12, month: 12, year: 2026 },
+  /* La plus recente d'abord : le 12 de ce mois, puis le 28 (donc novembre), puis le 30 (donc octobre). */
+  alarm_log: [{ code: 16, day: 12, hour: 9, minute: 5 }, { code: 144, day: 28, hour: 20, minute: 10 }, { code: 16, day: 30, hour: 7, minute: 0 }],
   extra: { t_chamber_k: 410, brazier_pos: 0, fan_can1: 2, fumes_fan: 1650, mystere: 7 },
   alarm_key: null,
   alarms: { 16: 'mancata_accensione', 144: 'porta_aperta', 145: 'cle_inconnue' },
