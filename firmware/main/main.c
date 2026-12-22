@@ -284,8 +284,8 @@ void app_main(void)
         leds_set_state(LED_STATE_AP_MODE);
     }
 
-    /* 6b. Carte Click du mikroBUS (capteur). Rien en safe mode, ni sur une carte sans mikroBUS. */
-    if (!safe_boot) click_start();
+    /* 6b. Carte Click du mikroBUS (capteur, relais, écran). Rien en safe mode, ni sur une carte sans mikroBUS. */
+    if (!safe_boot) click_start(&cfg);
 
     /* 7. Start web UI (=always, works in AP and STA modes) */
     web_ui_start(&cfg);

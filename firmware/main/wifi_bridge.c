@@ -344,6 +344,12 @@ char *wifi_bridge_scan_json(void)
     return out;
 }
 
+void wifi_bridge_address(char *out, size_t size)
+{
+    const bool joined = xEventGroupGetBits(app_event_group) & WIFI_STA_CONNECTED_BIT;
+    strlcpy(out, joined ? curr_ip : "", size);
+}
+
 char *wifi_bridge_status_json(void)
 {
     cJSON *o = cJSON_CreateObject();

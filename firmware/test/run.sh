@@ -10,6 +10,8 @@ sh "$here/ota_target.sh"
 # La LED d'état : ce que la carte déclare, le code couleur commun, et l'appel par le
 # Wi-Fi, avec ses témoins de mutation (voir led_status.sh).
 sh "$here/led_status.sh"
+# Les écrans posés sur le mikroBUS (voir screens.sh).
+sh "$here/screens.sh"
 ${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
     "$here/test_stove_command.c" "$here/../main/stove_command.c" -o "$out/test_stove_command"
 "$out/test_stove_command"

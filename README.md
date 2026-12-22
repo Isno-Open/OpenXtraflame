@@ -135,6 +135,20 @@ Voir [docs/MAINTENANCE.md](docs/MAINTENANCE.md) pour la documentation détaillé
 
 Une carte Click de MikroElektronika branchée sur le mikroBUS se reconnaît toute seule : le module télécharge son pilote, vérifie sa signature, et ses mesures arrivent dans Home Assistant, dans un appareil à part rattaché au poêle. Réglage et état : **Système > Carte Click**. Première Click prise en charge : l'Ambient 6 (luminosité, MIKROE-3444), **pas encore essayée sur une vraie carte**. Une Click s'ajoute sans changer ce firmware, par un seul fichier dans [OpenIsnoClick](https://github.com/Isno-Open/OpenIsnoClick).
 
+### Un écran sur la Super
+
+Un écran **OLED C Click** (MIKROE-1585, 96 x 96 points) montre le poêle d'un coup d'œil : température de la pièce, consigne, fumées, puissance, état et alarme. L'adresse du module s'affiche pendant 15 secondes au démarrage. Il se choisit dans **Système > Carte Click**. **Pas encore essayé sur une vraie carte.**
+
+![En marche, en alarme, au démarrage : trois écrans avec des valeurs d'exemple](docs/screenshots/click-screen.webp)
+
+L'écran baisse après une minute sans changement, et s'éteint dix minutes après le poêle ; une alarme le garde allumé. Ce qu'il montre est un fichier par vue, dans [screens/](screens), au [format d'OpenIsnoClick](https://github.com/Isno-Open/OpenIsnoClick#écrans-décrits-comme-les-cartes-de-home-assistant). Pour le changer, sans boîtier :
+
+```bash
+python3 click/tools/preview_screen.py ecran.png entities.yaml boards/isno-super.json valeurs.yaml screens/stove.yaml
+```
+
+`valeurs.yaml` donne des valeurs d'exemple (`stove.room_temp: 20.5`). Une donnée nouvelle s'ajoute dans `firmware/main/screens.c`, et `firmware/test/screens.sh` vérifie qu'aucune ne manque.
+
 ## Aperçu de l'interface
 
 Interface web locale servie directement par le module, sans aucun cloud.

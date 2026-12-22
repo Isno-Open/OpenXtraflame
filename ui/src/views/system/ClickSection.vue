@@ -83,7 +83,7 @@ onUnmounted(() => clearInterval(timer));
 <template>
   <OpCard :title="t('Carte sur le mikroBUS')" :sub="t('Une carte Click de MikroElektronika. Ses mesures arrivent aussi dans Home Assistant.')">
     <div class="form">
-      <OpField :label="t('Carte')" control="click-select" :hint="t('Automatique : le module reconnaît un capteur et télécharge son pilote. Un relais ou une lumière se choisit ici.')">
+      <OpField :label="t('Carte')" control="click-select" :hint="t('Automatique : le module reconnaît un capteur et télécharge son pilote. Un écran, un relais ou une lumière se choisit ici.')">
         <OpSelect id="click-select" v-model="choice" :options="options" />
       </OpField>
       <OpStatline v-if="listFailed" :tone="TONE.warning">{{ t('La liste des cartes n\'a pas pu être lue.') }}

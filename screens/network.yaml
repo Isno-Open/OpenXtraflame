@@ -1,0 +1,7 @@
+# L'adresse à taper dans un navigateur : tant que le boîtier n'est pas sur le réseau, et un moment après.
+screen: network
+size: [96, 96]
+items:
+  - { type: text, text: OpenXtraflame, at: [48, 0], align: center, color: grey }
+  - { type: icon, icon: wifi, at: [32, 20], scale: 4, color: cyan }
+  - { type: text, text: "{network.address}", at: [48, 64], align: center, empty: PAS DE WI-FI }

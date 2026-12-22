@@ -32,4 +32,7 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 get_filename_component(OIC_BOARD_ABS "${CMAKE_CURRENT_LIST_DIR}/../boards/${BOARD}.json" ABSOLUTE)
 idf_build_set_property(OIC_ENTITIES "${CMAKE_CURRENT_LIST_DIR}/../entities.yaml")
 idf_build_set_property(OIC_BOARD "${OIC_BOARD_ABS}")
+# Ce que montre un ecran pose sur le mikroBUS : un fichier par ecran (main/screens.c choisit lequel).
+file(GLOB OIC_SCREEN_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/../screens/*.yaml")
+idf_build_set_property(OIC_SCREENS "${OIC_SCREEN_FILES}")
 project(openextraflame)
