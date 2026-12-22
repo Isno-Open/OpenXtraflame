@@ -1,0 +1,245 @@
+# Ce qu'OpenXtraflame met à disposition : ses entités, dans le vocabulaire d'OpenIsnoClick.
+#
+# Un écran (YAML) les affiche, une carte Click ou un autre module les utilise, sans connaître le firmware.
+# Format et règles : https://github.com/Isno-Open/OpenIsnoClick (schema/entities.schema.json).
+#
+# Déclarer une entité ne la publie nulle part : Home Assistant et le portail ne changent pas.
+# Volontairement absents : les secrets (mots de passe, clés, codes d'accès, graine de la simulation de
+# présence) et les réglages, qui se changent dans l'interface.
+#
+# `stove.state` suit l'ordre de MN_STATE_*, et stove.alarm.* celui des bits d'alarme (firmware/main/micronova.h).
+# Une donnée que le poêle branché n'a pas (l'eau sur un poêle à air) reste sans valeur.
+firmware: openxtraflame
+provides:
+  # Le poêle.
+  - name: stove.name
+    kind: text
+    label: { fr: Nom, en: Name }
+  - name: stove.type
+    kind: text
+    category: diagnostic
+    label: { fr: Type de poêle, en: Stove type }
+  - name: stove.online
+    kind: binary
+    class: connectivity
+    label: { fr: Liaison avec le poêle, en: Stove link }
+  - name: stove.state
+    kind: enum
+    values: [off, starting, loading_pellets, ignition, work, brazier_cleaning, final_cleaning, standby, alarm, memory_alarm]
+    label: { fr: État, en: State }
+  - name: stove.power
+    kind: number
+    label: { fr: Puissance demandée, en: Power setting }
+  - name: stove.power_real
+    kind: number
+    label: { fr: Puissance réelle, en: Actual power }
+  - name: stove.modulation
+    kind: number
+    unit: "%"
+    label: { fr: Modulation, en: Modulation }
+
+  # Les températures.
+  - name: stove.setpoint
+    kind: number
+    class: temperature
+    label: { fr: Consigne, en: Setpoint }
+  - name: stove.room_temp
+    kind: number
+    class: temperature
+    precision: 1
+    label: { fr: Température ambiante, en: Room temperature }
+  - name: stove.smoke_temp
+    kind: number
+    class: temperature
+    label: { fr: Température des fumées, en: Flue gas temperature }
+  - name: stove.water_temp
+    kind: number
+    class: temperature
+    precision: 1
+    label: { fr: "Température de l'eau", en: Water temperature }
+
+  # Les alarmes.
+  - name: stove.alarm.active
+    kind: binary
+    class: problem
+    label: { fr: Alarme, en: Alarm }
+  - name: stove.alarm.code
+    kind: number
+    label: { fr: "Code d'alarme", en: Alarm code }
+  - name: stove.alarm.smoke_probe
+    kind: binary
+    class: problem
+    label: { fr: Sonde des fumées défectueuse, en: Flue probe fault }
+  - name: stove.alarm.smoke_hot
+    kind: binary
+    class: heat
+    label: { fr: Fumées trop chaudes, en: Flue gas too hot }
+  - name: stove.alarm.smoke_probe_short
+    kind: binary
+    class: problem
+    label: { fr: Sonde des fumées en court-circuit, en: Flue probe shorted }
+  - name: stove.alarm.fan
+    kind: binary
+    class: problem
+    label: { fr: Aspirateur défectueux, en: Smoke fan fault }
+  - name: stove.alarm.ignition
+    kind: binary
+    class: problem
+    label: { fr: "Échec de l'allumage", en: Ignition failed }
+  - name: stove.alarm.flame
+    kind: binary
+    class: problem
+    label: { fr: Perte de flamme, en: Flame lost }
+  - name: stove.alarm.depression
+    kind: binary
+    class: problem
+    label: { fr: Dépression insuffisante, en: Insufficient draught }
+  - name: stove.alarm.auger
+    kind: binary
+    class: problem
+    label: { fr: Commande de la vis sans fin, en: Auger command }
+  - name: stove.combustion
+    kind: enum
+    values: [ok, info, warning, critical]
+    label: { fr: Diagnostic de combustion, en: Combustion check }
+  - name: stove.params_changed
+    kind: number
+    category: diagnostic
+    label: { fr: "Paramètres techniques modifiés", en: Changed technical parameters }
+
+  # Les compteurs.
+  - name: stove.hours_total
+    kind: number
+    unit: "h"
+    state_class: total_increasing
+    category: diagnostic
+    label: { fr: Heures de marche, en: Running hours }
+  - name: stove.hours.{level}
+    kind: number
+    unit: "h"
+    state_class: total_increasing
+    ids: [p1, p2, p3, p4, p5]
+    category: diagnostic
+    label: { fr: Heures en puissance, en: Hours at power }
+  - name: stove.starts_total
+    kind: number
+    state_class: total_increasing
+    category: diagnostic
+    label: { fr: "Nombre d'allumages", en: Ignition count }
+
+  # L'entretien.
+  - name: service.hours_since
+    kind: number
+    unit: "h"
+    state_class: total_increasing
+    category: diagnostic
+    label: { fr: "Heures depuis l'entretien", en: Hours since service }
+  - name: service.hours_before
+    kind: number
+    unit: "h"
+    label: { fr: "Heures avant l'entretien", en: Hours before service }
+  - name: service.starts_since
+    kind: number
+    state_class: total_increasing
+    category: diagnostic
+    label: { fr: Allumages depuis le nettoyage, en: Ignitions since cleaning }
+  - name: service.starts_before
+    kind: number
+    label: { fr: Allumages avant le nettoyage, en: Ignitions before cleaning }
+
+  # Les granulés.
+  - name: pellets.remaining
+    kind: number
+    class: weight
+    precision: 1
+    label: { fr: Granulés restants, en: Pellets left }
+  - name: pellets.since_refill
+    kind: number
+    class: weight
+    precision: 1
+    label: { fr: Consommés depuis le remplissage, en: Used since refill }
+  - name: pellets.total
+    kind: number
+    class: weight
+    state_class: total_increasing
+    label: { fr: Granulés consommés, en: Pellets used }
+  - name: pellets.per_day
+    kind: number
+    unit: "kg/d"
+    precision: 2
+    label: { fr: Consommation par jour, en: Use per day }
+  - name: pellets.days_left
+    kind: number
+    unit: "d"
+    precision: 1
+    label: { fr: Jours restants, en: Days left }
+  - name: pellets.empty_time
+    kind: timestamp
+    label: { fr: Trémie vide prévue, en: Hopper empty at }
+  - name: pellets.cost_total
+    kind: number
+    class: monetary
+    precision: 2
+    label: { fr: Coût des granulés, en: Pellet cost }
+
+  # Les quatre programmes horaires du poêle.
+  - name: program.{n}.enabled
+    kind: binary
+    class: running
+    ids: [p1, p2, p3, p4]
+    label: { fr: Programme actif, en: Program enabled }
+  - name: program.{n}.start
+    kind: text
+    ids: [p1, p2, p3, p4]
+    label: { fr: Début du programme, en: Program start }
+  - name: program.{n}.stop
+    kind: text
+    ids: [p1, p2, p3, p4]
+    label: { fr: Fin du programme, en: Program end }
+  - name: program.{n}.setpoint
+    kind: number
+    class: temperature
+    ids: [p1, p2, p3, p4]
+    label: { fr: Consigne du programme, en: Program setpoint }
+  - name: program.{n}.power
+    kind: number
+    ids: [p1, p2, p3, p4]
+    label: { fr: Puissance du programme, en: Program power }
+
+  # Le réseau et les liaisons.
+  - name: network.ssid
+    kind: text
+    category: diagnostic
+    label: { fr: Nom du Wi-Fi, en: Wi-Fi name }
+  - name: network.address
+    kind: text
+    label: { fr: Adresse, en: Address }
+  - name: mqtt.connected
+    kind: binary
+    class: connectivity
+    label: { fr: Liaison MQTT, en: MQTT link }
+  - name: cloud.connected
+    kind: binary
+    class: connectivity
+    label: { fr: Liaison cloud, en: Cloud link }
+
+  # Le boîtier.
+  - name: device.version
+    kind: text
+    category: diagnostic
+    label: { fr: Version, en: Version }
+  - name: device.uptime
+    kind: number
+    class: duration
+    state_class: total_increasing
+    category: diagnostic
+    label: { fr: Allumé depuis, en: Uptime }
+
+# Ce que le firmware saura utiliser. Jamais branché d'office : l'utilisateur choisit dans les réglages.
+consumes:
+  - name: room_temperature
+    class: temperature
+    label: { fr: "Sonde d'ambiance de la consigne", en: "Room probe for the setpoint" }
+  - name: outdoor_temperature
+    class: temperature
+    label: { fr: "Température extérieure, pour anticiper l'allumage", en: "Outdoor temperature, to start ahead" }
