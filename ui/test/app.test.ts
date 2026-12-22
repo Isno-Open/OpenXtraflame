@@ -7,7 +7,7 @@ import OpFileInput from '#isno-ui/components/OpFileInput.vue';
 import { askState } from '#isno-ui/ask';
 import { toastState } from '#isno-ui/toast';
 import { loadConfig, state } from '../src/store';
-import { LANG, OTA_STATE, STOVE_STATE } from '../src/domain';
+import { CLICK_KIND, LANG, OTA_STATE, STOVE_STATE } from '../src/domain';
 import { setLang } from '../src/i18n/index';
 import { OTA_ASSET, stoveModel, type FakeBox } from './fakebox';
 import { bench, type Bench } from './harness';
@@ -769,6 +769,24 @@ describe('systeme', () => {
     await app.find('#click-select').setValue('none');
     await click('Enregistrer');
     expect(posted('/api/click').at(-1)?.body).toEqual({ choice: 'none' });
+  });
+  it('Carte Click : un relais et une lumiere se commandent, l\'etat montre est celui du module', async () => {
+    box.click = { ...box.click, id: 'relay-click', name: 'Relay Click', values: [
+      { label: 'Relais 1', label_en: 'Relay 1', value: 'OFF', unit: '', order: 'relay_1', kind: CLICK_KIND.switch },
+      { label: 'Lampe', label_en: 'Lamp', value: '40', unit: '', order: 'lamp', kind: CLICK_KIND.light }] };
+    await settle(5000);
+    const relay = app.find<HTMLInputElement>('.control input[role=switch]');
+    expect(relay.element.checked).toBe(false);
+    await relay.setValue(true);
+    await settle(500);
+    expect(posted('/api/click').at(-1)?.body).toEqual({ order: 'relay_1', value: 'ON' });
+    expect(app.find<HTMLInputElement>('.control input[role=switch]').element.checked).toBe(true);
+    const lamp = app.find<HTMLInputElement>('.control input[type=range]');
+    lamp.element.value = '75';
+    await lamp.trigger('change');
+    await settle(500);
+    expect(posted('/api/click').at(-1)?.body).toEqual({ order: 'lamp', value: '75' });
+    expect(app.text()).toContain('Lampe : 75 %');
   });
   it('Carte Click : absente d\'une carte sans mikroBUS', async () => {
     box.mikrobus = false;

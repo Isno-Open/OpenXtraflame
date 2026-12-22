@@ -4,17 +4,19 @@
 // mesure vient de la declaration de la Click, en francais et en anglais : l'italien lit l'anglais.
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import api from '../../api/index';
-import type { ClickStatus } from '../../api/types';
+import type { ClickStatus, ClickValue } from '../../api/types';
 import { failureText, toast } from '../../store';
 import { i18n, t, type Message } from '../../i18n/index';
-import { BUTTON, CLICK_CHOICE, CLICK_STATE, LANG, TONE, type ClickState } from '../../domain';
+import { BUTTON, CLICK_CHOICE, CLICK_KIND, CLICK_ORDER, CLICK_STATE, LANG, TONE, type ClickState } from '../../domain';
 import OpCard from '#isno-ui/components/OpCard.vue';
 import OpField from '#isno-ui/components/OpField.vue';
 import OpSelect, { type SelectOption } from '#isno-ui/components/OpSelect.vue';
 import OpButton from '#isno-ui/components/OpButton.vue';
+import OpSwitch from '#isno-ui/components/OpSwitch.vue';
 import OpStatline from '#isno-ui/components/OpStatline.vue';
 
 const REFRESH_MS = 5000;
+const ORDER_SETTLE_MS = 400;
 const choice = ref<string | number>(CLICK_CHOICE.auto);   // le type d'OpSelect
 const status = ref<ClickStatus | null>(null);
 const published = ref<SelectOption[]>([]);
@@ -48,6 +50,20 @@ async function read(): Promise<void> {
   const s = await api.click().catch(() => null);
   if (s && !saving.value) apply(s);
 }
+/* Ce qui se lit, et ce qui se commande (relais, lumiere, niveau). */
+const readings = computed(() => (status.value?.values ?? []).filter(v => !v.order));
+const controls = computed(() => (status.value?.values ?? []).filter(v => v.order));
+const ordering = ref(false);
+const levelOf = (e: Event): string => (e.target instanceof HTMLInputElement ? e.target.value : '0');
+async function order(v: ClickValue, value: string): Promise<void> {
+  if (!v.order) return;
+  ordering.value = true;
+  try { status.value = await api.orderClick(v.order, value); } catch { toast(t('Ordre refusé')); }
+  /* L'ordre s'execute dans la tache de la carte : l'etat relu est celui qu'elle annonce, pas celui qu'on espere. */
+  await new Promise(resolve => setTimeout(resolve, ORDER_SETTLE_MS));
+  ordering.value = false;
+  await read();
+}
 async function readList(): Promise<void> {
   listFailed.value = false;
   try { published.value = (await api.clickCatalog()).clicks.map(c => ({ value: c.id, label: c.name })); }
@@ -67,14 +83,21 @@ onUnmounted(() => clearInterval(timer));
 <template>
   <OpCard :title="t('Carte sur le mikroBUS')" :sub="t('Une carte Click de MikroElektronika. Ses mesures arrivent aussi dans Home Assistant.')">
     <div class="form">
-      <OpField :label="t('Carte')" control="click-select" :hint="t('Automatique : le module reconnaît la carte et télécharge son pilote.')">
+      <OpField :label="t('Carte')" control="click-select" :hint="t('Automatique : le module reconnaît un capteur et télécharge son pilote. Un relais ou une lumière se choisit ici.')">
         <OpSelect id="click-select" v-model="choice" :options="options" />
       </OpField>
       <OpStatline v-if="listFailed" :tone="TONE.warning">{{ t('La liste des cartes n\'a pas pu être lue.') }}
         <OpButton small @click="readList">{{ t('Réessayer') }}</OpButton></OpStatline>
       <template v-if="status">
         <OpStatline v-if="status.state === CLICK_STATE.running" :tone="TONE.ok"><b>{{ status.name }}</b>
-          <span v-for="v in status.values" :key="v.label" class="value">{{ i18n.lang === LANG.fr ? v.label : v.label_en }} : {{ v.value }} {{ v.unit }}</span></OpStatline>
+          <span v-for="v in readings" :key="v.label" class="value">{{ i18n.lang === LANG.fr ? v.label : v.label_en }} : {{ v.value }} {{ v.unit }}</span></OpStatline>
+        <template v-if="status.state === CLICK_STATE.running">
+          <div v-for="v in controls" :key="v.order" class="control">
+            <OpSwitch v-if="v.kind === CLICK_KIND.switch" :model-value="v.value === CLICK_ORDER.on" :disabled="ordering" @update:model-value="on => order(v, on ? CLICK_ORDER.on : CLICK_ORDER.off)">{{ i18n.lang === LANG.fr ? v.label : v.label_en }}</OpSwitch>
+            <label v-else class="level"><span>{{ i18n.lang === LANG.fr ? v.label : v.label_en }} : {{ v.value }} %</span>
+              <input type="range" min="0" max="100" step="5" :value="Number(v.value) || 0" :disabled="ordering" @change="e => order(v, levelOf(e))"></label>
+          </div>
+        </template>
         <OpStatline v-else>{{ t(STATE_TEXT[status.state]) }}</OpStatline>
       </template>
       <div class="row end">
@@ -87,4 +110,6 @@ onUnmounted(() => clearInterval(timer));
 <style scoped>
 .form{display:grid;gap:14px}
 .value{margin-left:12px;white-space:nowrap}
+.level{display:grid;gap:4px;font-size:.9rem}
+.level input{width:100%;accent-color:var(--accent)}
 </style>

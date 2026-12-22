@@ -68,6 +68,7 @@ const api = {
 
   click: (): Promise<ClickStatus> => json<ClickStatus>('/api/click'),
   chooseClick: (choice: string): Promise<ClickStatus> => post<ClickStatus>('/api/click', { choice }),
+  orderClick: (order: string, value: string): Promise<ClickStatus> => post<ClickStatus>('/api/click', { order, value }),
   /* Le module lit la liste chez GitHub : quelques secondes. */
   clickCatalog: (): Promise<ClickCatalog> => json<ClickCatalog>('/api/click/catalog'),
 

@@ -1,6 +1,6 @@
 // Les reponses du firmware (firmware/main/web_ui.c et les modules qu'il appelle), champ pour champ. Les ecrans ne
 // lisent que ces types ; les fausses reponses des essais (test/fakebox.ts) sont verifiees contre eux.
-import type { ClickState, FrameDir, GuardianAction, OtaState, StoveCommand } from '../domain';
+import type { ClickKind, ClickState, FrameDir, GuardianAction, OtaState, StoveCommand } from '../domain';
 
 /* GET /status.json */
 export interface WifiStatus { connected: boolean; ssid: string; ip: string; hostname: string }
@@ -185,6 +185,6 @@ export interface Release { tag_name?: string; name?: string; assets?: ReleaseAss
 export interface OkReply { ok: boolean }
 
 /* /api/click et /api/click/catalog : la carte du mikroBUS. choice : un CLICK_CHOICE, ou l'id d'une Click. */
-export interface ClickValue { label: string; label_en: string; value: string; unit: string }
+export interface ClickValue { label: string; label_en: string; value: string; unit: string; order?: string; kind?: ClickKind }
 export interface ClickStatus { choice: string; state: ClickState; id?: string; name?: string; values: ClickValue[] }
 export interface ClickCatalog { clicks: { id: string; name: string }[] }

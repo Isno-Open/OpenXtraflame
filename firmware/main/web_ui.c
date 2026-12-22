@@ -1356,7 +1356,8 @@ static esp_err_t handle_ota_pull(httpd_req_t *req)
     return httpd_resp_send(req, "{\"ok\":true}", 11);
 }
 
-/* La carte Click du mikroBUS (click.c). GET : choix, état, mesures. POST {"choice"} : le met en service. */
+/* La carte Click du mikroBUS (click.c). GET : choix, état, mesures. POST {"choice"} : le met en service ; POST
+ * {"order","value"} : commande une de ses entités (relais, lumière). */
 static esp_err_t send_json_owned(httpd_req_t *req, char *js)
 {
     if (!js) {
@@ -1371,13 +1372,14 @@ static esp_err_t send_json_owned(httpd_req_t *req, char *js)
 static esp_err_t handle_click(httpd_req_t *req)
 {
     if (req->method == HTTP_POST) {
-        char buf[96];
+        char buf[128];
         if (read_body(req, buf, sizeof(buf)) != ESP_OK) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body");
         cJSON *o = cJSON_Parse(buf);
-        cJSON *c = cJSON_GetObjectItem(o, "choice");
-        const bool ok = cJSON_IsString(c) && click_choose(c->valuestring);
+        const cJSON *c = cJSON_GetObjectItem(o, "choice"), *order = cJSON_GetObjectItem(o, "order"), *v = cJSON_GetObjectItem(o, "value");
+        const bool ok = cJSON_IsString(order) ? cJSON_IsString(v) && oic_service_order(order->valuestring, v->valuestring)
+                                              : cJSON_IsString(c) && click_choose(c->valuestring);
         cJSON_Delete(o);
-        if (!ok) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "choice");
+        if (!ok) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "choice ou order");
     }
     return send_json_owned(req, oic_service_status_json());
 }

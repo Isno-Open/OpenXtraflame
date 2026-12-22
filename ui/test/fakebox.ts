@@ -154,7 +154,12 @@ export function fakeBox(): FakeBox {
     { method: 'POST', path: /^\/api\/stove\/(on|off|reset_alarm)$/, reply: ok, status: stove },
     { method: 'POST', path: /^\/api\/stove\/(setpoint|power)\/\d+$/, reply: ok, status: stove, wait: () => box.settingHold },
     { method: 'GET', path: '/api/click', reply: () => box.click },
-    { method: 'POST', path: '/api/click', reply: c => { box.click = { ...box.click, choice: textField(c.body, 'choice') }; return box.click; } },
+    { method: 'POST', path: '/api/click', reply: c => {
+      const order = c.body && typeof c.body === 'object' && 'order' in c.body ? textField(c.body, 'order') : null;
+      box.click = order === null ? { ...box.click, choice: textField(c.body, 'choice') }
+        : { ...box.click, values: box.click.values.map(v => (v.order === order ? { ...v, value: textField(c.body, 'value') } : v)) };
+      return box.click;
+    } },
     { method: 'GET', path: '/api/click/catalog', reply: () => ({ clicks: [{ id: 'ambient6-click', name: 'Ambient 6 Click' }] }) satisfies ClickCatalog },
     { method: 'POST', path: '/mqtt/test', reply: () => ({ ok: false, message: 'Broker : refuse (CONNACK=5)' }) satisfies MqttTestReply },
     { method: 'GET', path: '/mqtt/discover', reply: () => ({ host: '192.168.1.20', port: 1884 }) satisfies MqttDiscovery },
