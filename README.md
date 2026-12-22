@@ -253,13 +253,14 @@ OpenXtraflame/
 │   ├── OTA.md                   # procédure mise à jour
 │   ├── RELATED_PROJECTS.md
 │   └── IDEAS.md                 # backlog features
+├── stoves/                      # un fichier par type de poêle (adresses, bornes, alarmes), et son schéma
 ├── ui/                          # interface web (Vue 3 + TypeScript + Vite), embarquée compressée
 │   ├── src/                     # écrans, couche API, dictionnaire (i18n/dict.ts)
 │   ├── test/                    # essais Vitest contre un faux module
 │   └── shared/                  # isno-ui (sous-module) : composants et charte communs ISNO
 ├── analysis/                    # reverse engineering notes brutes
 ├── ha-config/                   # exemples HA yaml
-└── tools/                       # build_ui.sh, gen_board.py, gzip_web.py, contrôles, helpers reverse
+└── tools/                       # build_ui.sh, gen_board.py, gen_stoves.py, gzip_web.py, contrôles, helpers reverse
 ```
 
 ## Roadmap
