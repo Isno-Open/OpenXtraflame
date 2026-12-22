@@ -25,6 +25,9 @@ char *wifi_bridge_scan_json(void);
 /* Get current status as JSON (=for /status.json endpoint) */
 char *wifi_bridge_status_json(void);
 
+/* L'adresse sur le réseau du client, vide si le boîtier n'y est pas. */
+void wifi_bridge_address(char *out, size_t size);
+
 /* Recherche du broker par mDNS (_mqtt._tcp puis homeassistant.local). Ecrit
  * "IP:port" dans `out`, chaine vide si rien n'est trouve (~4,5 s au plus).
  * Reutilise la pile mDNS demarree a l'obtention de l'adresse IP, qui annonce
