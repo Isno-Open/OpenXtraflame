@@ -29,9 +29,9 @@ function remember(key: string, value: string): void { try { localStorage.setItem
 function chooseTheme(next: Theme): void { theme.value = next; html.dataset.theme = next; remember(THEME_STORAGE_KEY, next); }
 
 /* La barre d'onglets et celle des sections, traduites. La section Cloud n'existe que si le firmware a le pont
-   (cloud_supported, carte d'origine). */
+   (cloud_supported, carte d'origine), Carte Click que si la carte a un mikroBUS. */
 const tabs = computed<TabItem<TabId>[]>(() => TABS.map(x => ({ id: x.id, label: t(x.label), icon: x.icon, ...(x.short ? { short: t(x.short) } : {}) })));
-const sections = computed(() => (TABS.find(x => x.id === route.tab)?.sections ?? []).filter(s => !s.cloudOnly || !!state.config?.cloud_supported));
+const sections = computed(() => (TABS.find(x => x.id === route.tab)?.sections ?? []).filter(s => (!s.cloudOnly || !!state.config?.cloud_supported) && (!s.mikrobusOnly || !!state.config?.click_available)));
 const subtabs = computed<SubtabItem<SectionId>[]>(() => sections.value.map(s => ({ id: s.id, label: t(s.label) })));
 const section = computed<SectionId | null>(() => (sections.value.some(s => s.id === route.section) ? route.section : sections.value[0]?.id ?? null));
 const lastOkTime = computed(() => (state.statusOkAt ? new Date(state.statusOkAt).toLocaleTimeString(locale()) : ''));

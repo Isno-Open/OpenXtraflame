@@ -3,6 +3,7 @@
 // direct et le journal du firmware (#system/device, #system/bus, #system/log).
 import { SECTION, type SectionId } from '../domain';
 import DeviceSection from './system/DeviceSection.vue';
+import ClickSection from './system/ClickSection.vue';
 import BusSection from './system/BusSection.vue';
 import LogSection from './system/LogSection.vue';
 defineProps<{ section: SectionId | null }>();
@@ -10,6 +11,7 @@ defineProps<{ section: SectionId | null }>();
 
 <template>
   <BusSection v-if="section === SECTION.bus" />
+  <ClickSection v-else-if="section === SECTION.click" />
   <LogSection v-else-if="section === SECTION.log" />
   <DeviceSection v-else />
 </template>

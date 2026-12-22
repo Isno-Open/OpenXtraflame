@@ -7,6 +7,7 @@
 #include <string.h>
 #include <stdio.h>
 #include "wifi_bridge.h"
+#include "click.h"
 #include "hardware_config.h"
 #include "esp_log.h"
 #include "esp_event.h"
@@ -173,6 +174,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
          * recherche du broker MQTT. Sans effet aux reconnexions suivantes : la
          * pile suit elle-meme les changements d'adresse. */
         mdns_ensure_started();
+        oic_network_ready();   /* la recherche d'une carte Click peut lire l'index des pilotes */
     }
 }
 

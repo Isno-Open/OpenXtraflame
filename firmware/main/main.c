@@ -28,6 +28,7 @@
 
 #include "hardware_config.h"
 #include "config_nvs.h"
+#include "click.h"
 #include "wifi_bridge.h"
 #include "mqtt_bridge.h"
 #include "cloud_bridge.h"
@@ -282,6 +283,9 @@ void app_main(void)
         wifi_bridge_start_ap();
         leds_set_state(LED_STATE_AP_MODE);
     }
+
+    /* 6b. Carte Click du mikroBUS (capteur). Rien en safe mode, ni sur une carte sans mikroBUS. */
+    if (!safe_boot) click_start();
 
     /* 7. Start web UI (=always, works in AP and STA modes) */
     web_ui_start(&cfg);

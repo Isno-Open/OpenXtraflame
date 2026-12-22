@@ -13,7 +13,7 @@
   "board": "isno-super",
   "repo": "Isno-Open/isno-launcher",
   "path": "boards/isno-super.json",
-  "commit": "1683796ed9f9254f88789c1954ff7c881297498b",
-  "sha256": "aaee385a50f3cf64bb31e201213af3a6418fff552956a0e9722e964568cb5c7f",
+  "commit": "94f737e700305b372b002392a4f26202c86432b1",
+  "sha256": "d6c66cb28d6b22f6b6b922f606bdbba5fb0e3e8bdc9040f40eeeaea55d4bd5b7",
   "local_keys": ["uart.bus_enable_pin"]
 }

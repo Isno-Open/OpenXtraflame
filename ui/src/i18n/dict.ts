@@ -10,6 +10,22 @@ import type { LANG } from '../domain';
 export type Translation = readonly [it: string, en: string];
 
 export const DICT = {
+  'Carte Click': ['Scheda Click', 'Click board'],
+  'Carte sur le mikroBUS': ['Scheda sul mikroBUS', 'Board on the mikroBUS'],
+  'Une carte Click de MikroElektronika. Ses mesures arrivent aussi dans Home Assistant.': ['Una scheda Click di MikroElektronika. Le sue misure arrivano anche in Home Assistant.', 'A MikroElektronika Click board. Its readings also show up in Home Assistant.'],
+  'Carte': ['Scheda', 'Board'],
+  'Automatique : le module reconnaît la carte et télécharge son pilote.': ['Automatico: il modulo riconosce la scheda e scarica il suo driver.', 'Automatic: the module recognises the board and downloads its driver.'],
+  'Automatique': ['Automatico', 'Automatic'],
+  'Aucune': ['Nessuna', 'None'],
+  'La liste des cartes n\'a pas pu être lue.': ['Impossibile leggere l\'elenco delle schede.', 'The list of boards could not be read.'],
+  'Aucune carte utilisée.': ['Nessuna scheda in uso.', 'No board in use.'],
+  'Aucune carte reconnue. Si elle est branchée, vérifie son sens et qu\'elle est bien enfoncée.': ['Nessuna scheda riconosciuta. Se è collegata, controlla il verso e che sia ben inserita.', 'No board recognised. If it is plugged in, check its orientation and that it is fully seated.'],
+  'En attente du réseau pour chercher le pilote de la carte.': ['In attesa della rete per cercare il driver della scheda.', 'Waiting for the network to look for the board\'s driver.'],
+  'Pas assez de place dans la mémoire du module pour un pilote.': ['Memoria del modulo insufficiente per un driver.', 'Not enough room in the module\'s memory for a driver.'],
+  'Téléchargement du pilote...': ['Download del driver...', 'Downloading the driver...'],
+  'Carte en marche.': ['Scheda in funzione.', 'Board running.'],
+  'Enregistré': ['Salvato', 'Saved'],
+  'Enregistrer': ['Salva', 'Save'],
   '(aucune ligne pour l\'instant)': ['(ancora nessuna riga)', '(no line yet)'],
   '(chargement...)': ['(caricamento...)', '(loading...)'],
   '(en attente de trames...)': ['(in attesa di frame...)', '(waiting for frames...)'],
