@@ -79,7 +79,7 @@ idf_component_register(
         "pellet_forecast.c"
         "params_diff.c"
         "click.c"
-        "screens.c"
+        "entities.c"
     INCLUDE_DIRS
         "."
         "${BOARD_HDR_DIR}"

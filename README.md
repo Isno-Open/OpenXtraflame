@@ -141,13 +141,7 @@ Un écran **OLED C Click** (MIKROE-1585, 96 x 96 points) montre le poêle d'un c
 
 ![En marche, en alarme, au démarrage : trois écrans avec des valeurs d'exemple](docs/screenshots/click-screen.webp)
 
-L'écran baisse après une minute sans changement, et s'éteint dix minutes après le poêle ; une alarme le garde allumé. Ce qu'il montre est un fichier par vue, dans [screens/](screens), au [format d'OpenIsnoClick](https://github.com/Isno-Open/OpenIsnoClick#écrans-décrits-comme-les-cartes-de-home-assistant). Pour le changer, sans boîtier :
-
-```bash
-python3 click/tools/preview_screen.py ecran.png entities.yaml boards/isno-super.json valeurs.yaml screens/stove.yaml
-```
-
-`valeurs.yaml` donne des valeurs d'exemple (`stove.room_temp: 20.5`). Une donnée nouvelle s'ajoute dans `firmware/main/screens.c`, et `firmware/test/screens.sh` vérifie qu'aucune ne manque.
+L'écran baisse après une minute sans changement, et s'éteint dix minutes après le poêle ; une alarme le garde allumé. **Ce qu'il montre arrive avec son pilote** : les vues du poêle sont dans [OpenIsnoClick](https://github.com/Isno-Open/OpenIsnoClick/tree/main/screens/openxtraflame), et en changer une ne demande pas de nouvelle version d'OpenXtraflame. Ici, `firmware/main/entities.c` donne seulement la valeur de chaque donnée de [entities.yaml](entities.yaml).
 
 ## Aperçu de l'interface
 
