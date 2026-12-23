@@ -145,7 +145,7 @@ jobs:
             bash -c "set -e
               idf.py -B $B -DSDKCONFIG=$B/sdkconfig -DIDF_TARGET=${{ matrix.carte.target }} -DBOARD=${{ matrix.carte.board }} build
               # Le chargeur des pilotes Click coupe le cache : rien de lui ne doit rester en flash (OpenIsnoClick).
-              if [ ${{ matrix.carte.target }} = esp32s3 ]; then python ../click/test/iram.py $B/openextraflame.elf; fi"
+              python ../click/test/iram.py $B"
       # L'image doit tenir dans un emplacement OTA, lu dans firmware/partitions.csv (pas recopie ici).
       - name: Taille de l'image face a l'emplacement OTA
         run: |
