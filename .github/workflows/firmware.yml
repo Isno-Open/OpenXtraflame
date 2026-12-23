@@ -142,7 +142,10 @@ jobs:
           # -u : le conteneur ecrit sous l'utilisateur du runner (sinon tout sort en root). HOME=/tmp : cet
           # utilisateur n'a pas de foyer dans l'image.
           docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD":/w -w /w/firmware "$image" \
-            bash -c "idf.py -B $B -DSDKCONFIG=$B/sdkconfig -DIDF_TARGET=${{ matrix.carte.target }} -DBOARD=${{ matrix.carte.board }} build"
+            bash -c "set -e
+              idf.py -B $B -DSDKCONFIG=$B/sdkconfig -DIDF_TARGET=${{ matrix.carte.target }} -DBOARD=${{ matrix.carte.board }} build
+              # Le chargeur des pilotes Click coupe le cache : rien de lui ne doit rester en flash (OpenIsnoClick).
+              if [ ${{ matrix.carte.target }} = esp32s3 ]; then python ../click/test/iram.py $B/openextraflame.elf; fi"
       # L'image doit tenir dans un emplacement OTA, lu dans firmware/partitions.csv (pas recopie ici).
       - name: Taille de l'image face a l'emplacement OTA
         run: |
