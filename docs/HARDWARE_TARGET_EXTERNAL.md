@@ -50,7 +50,7 @@ Utilise un ESP32 supplémentaire connecté au bus série du poêle en parallèle
 | GND        | Ground          | wire GND du poêle                         |
 | (VIN 5V ou 3V3) | Alim externe | NE PAS utiliser +12V du poêle direct !    |
 
-⚠️ **NE PAS connecter le wire +12V (=jaune) du poêle à l'ESP32.** Alimente l'ESP32 séparément (=USB, alim 5V, batterie).
+⚠️ **NE PAS connecter le fil d'alimentation (12 à 20 V) du poêle à l'ESP32.** Le repérer au multimètre : sa couleur n'est pas établie. Sur le câble Extraflame de la Teodora Evo, la ligne de données est le fil **blanc**. Alimente l'ESP32 séparément (=USB, alim 5V, batterie).
 
 ## Ordre de connexion
 

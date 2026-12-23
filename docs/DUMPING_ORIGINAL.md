@@ -38,6 +38,10 @@ Identifier :
 
 ### Option A - via SERIAL 4-pin (=RX du module accessible ici)
 
+> ⚠️ **Couleurs corrigées le 23/12/2026.** Sur le câble Extraflame de la Teodora Evo, la ligne de données est le fil
+> **blanc** : vérifié avec l'ISNO Link, qui dialogue avec le poêle par ce seul fil. Les rôles des trois autres fils
+> notés ici sont des suppositions de juillet, jamais mesurées. Mesurer au multimètre avant de brancher quoi que ce soit.
+
 Notre expérience a montré que le CN5 pin 2 (=supposé RX du module) était NC électriquement. Bypass en utilisant le cable SERIAL 4-pin extrémité côté poêle (=débranché du poêle) :
 
 | CH340G | Cable SERIAL 4-pin (=extrémité poêle débranchée) |
@@ -46,7 +50,7 @@ Notre expérience a montré que le CN5 pin 2 (=supposé RX du module) était NC 
 | RX     | wire MARRON (=TX module)                         |
 | GND    | wire VERT (=GND)                                 |
 
-⚠️ **NE JAMAIS** connecter le wire JAUNE (=+12V du poêle).
+⚠️ **NE JAMAIS** connecter le fil d'alimentation du poêle (12 à 20 V), à repérer au multimètre.
 
 ### Option B - via CN5 (=si RX marche chez toi)
 

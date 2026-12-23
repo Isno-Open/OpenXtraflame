@@ -66,6 +66,10 @@ Câble branché sur le port TA du POELE (=côté main board Micronova). Wires vi
 Label `TA` visible sur le boîtier du poêle où le câble entre. TA = Termostato Ambiente en italien.
 
 ### 12_serial_4pin_cable_colors.jpg
+> ⚠️ **Couleurs corrigées le 23/12/2026.** Sur le câble Extraflame de la Teodora Evo, la ligne de données est le fil
+> **blanc** : vérifié avec l'ISNO Link, qui dialogue avec le poêle par ce seul fil. Les rôles des trois autres fils
+> notés ici sont des suppositions de juillet, jamais mesurées. Mesurer au multimètre avant de brancher quoi que ce soit.
+
 Zoom sur les 4 wires du câble SERIAL côté module :
 - Pin 1 (=gauche) : 🟢 VERT = GND
 - Pin 2 : 🟤 MARRON = TX module (=confirmé)
