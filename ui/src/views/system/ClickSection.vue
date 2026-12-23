@@ -17,6 +17,8 @@ import OpStatline from '#isno-ui/components/OpStatline.vue';
 
 const REFRESH_MS = 5000;
 const ORDER_SETTLE_MS = 400;
+/* Une lumiere donne sa luminosite sans unite ; un reglage d'ecran, la sienne (min, %). */
+const unitOf = (v: ClickValue): string => v.unit || '%';
 const choice = ref<string | number>(CLICK_CHOICE.auto);   // le type d'OpSelect
 const status = ref<ClickStatus | null>(null);
 const published = ref<SelectOption[]>([]);
@@ -94,8 +96,8 @@ onUnmounted(() => clearInterval(timer));
         <template v-if="status.state === CLICK_STATE.running">
           <div v-for="v in controls" :key="v.order" class="control">
             <OpSwitch v-if="v.kind === CLICK_KIND.switch" :model-value="v.value === CLICK_ORDER.on" :disabled="ordering" @update:model-value="on => order(v, on ? CLICK_ORDER.on : CLICK_ORDER.off)">{{ i18n.lang === LANG.fr ? v.label : v.label_en }}</OpSwitch>
-            <label v-else class="level"><span>{{ i18n.lang === LANG.fr ? v.label : v.label_en }} : {{ v.value }} %</span>
-              <input type="range" min="0" max="100" step="5" :value="Number(v.value) || 0" :disabled="ordering" @change="e => order(v, levelOf(e))"></label>
+            <label v-else class="level"><span>{{ i18n.lang === LANG.fr ? v.label : v.label_en }} : {{ v.value }} {{ unitOf(v) }}</span>
+              <input type="range" min="0" max="100" step="1" :value="Number(v.value) || 0" :disabled="ordering" @change="e => order(v, levelOf(e))"></label>
           </div>
         </template>
         <OpStatline v-else>{{ t(STATE_TEXT[status.state]) }}</OpStatline>
