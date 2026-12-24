@@ -111,6 +111,7 @@ idf_component_register(
         espressif__cjson
         openisnoclick        # carte Click du mikroBUS (sous-module click/)
         espressif__network_provisioning
+        bt
 )
 
 # La mise en reseau Bluetooth, seulement dans une image qui a le Bluetooth (sdkconfig.ble).

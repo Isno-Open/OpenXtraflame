@@ -22,6 +22,9 @@
 #include "card_code.h"
 #include "ble_prov.h"
 #include "esp_system.h"
+#if CONFIG_BT_ENABLED
+#include "esp_bt.h"
+#endif
 #include "freertos/task.h"
 #include "web_ui.h"
 #include "leds.h"
@@ -441,13 +444,6 @@ bool wifi_bridge_start_onboarding(app_config_t *cfg)
     uint8_t mac[6];
     esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
     if (!config_nvs_card_code(code, sizeof code) || !card_name_build(BOARD_CARD_NAME, mac, name, sizeof name)) return false;
-    /* Les donnees de l'etiquette, au format du launcher ISNO (ligne ISNO_LABEL), que la page Materiel lit par
-     * le cable. printf et non ESP_LOG : le journal est rejoue par la page web (log_ring.c), le code n'y va pas. */
-    char host[MDNS_NAME_MAX + 1] = "";
-    mdns_name_default(PRODUCT_NAME, mac, host, sizeof host);
-    printf("ISNO_LABEL {\"ssid\":\"%s\",\"ble_name\":\"" BLE_PROV_NAME_PREFIX "%s\",\"pop\":\"%s\",\"host\":\"%s.local\",\"ble_window_s\":%d}\n",
-           name, name, code, host, ONBOARDING_BLE_WINDOW_S);
-
     s_onboarding_cfg = cfg;
     s_ble_onboarding = true;
     wifi_init_common();
@@ -461,9 +457,23 @@ bool wifi_bridge_start_onboarding(app_config_t *cfg)
         s_ble_onboarding = false;
         return false;
     }
+    /* APRES l'ouverture : la page Materiel y lit la preuve que le Bluetooth marche. Les donnees de
+     * l'etiquette, au format du launcher ISNO (ligne ISNO_LABEL), sortent par le cable. printf et non
+     * ESP_LOG : le journal est rejoue par la page web (log_ring.c), le code n'y va pas. */
+    char host[MDNS_NAME_MAX + 1] = "";
+    mdns_name_default(PRODUCT_NAME, mac, host, sizeof host);
+    printf("ISNO_LABEL {\"ssid\":\"%s\",\"ble_name\":\"" BLE_PROV_NAME_PREFIX "%s\",\"pop\":\"%s\",\"host\":\"%s.local\",\"ble_window_s\":%d}\n",
+           name, name, code, host, ONBOARDING_BLE_WINDOW_S);
     if (xTaskCreate(ble_window_task, "ble_window", 4096, NULL, 4, NULL) != pdPASS) ESP_LOGE(TAG, "fenetre Bluetooth sans fin : memoire");
     return true;
 }
+
+void wifi_bridge_release_bluetooth(void)
+{
+    const esp_err_t err = esp_bt_mem_release(ESP_BT_MODE_BTDM);
+    if (err != ESP_OK) ESP_LOGW(TAG, "memoire du Bluetooth non rendue : %s", esp_err_to_name(err));
+}
 #else
 bool wifi_bridge_start_onboarding(app_config_t *cfg) { (void)cfg; return false; }
+void wifi_bridge_release_bluetooth(void) {}
 #endif

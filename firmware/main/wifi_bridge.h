@@ -17,6 +17,10 @@ esp_err_t wifi_bridge_start_ap(void);
  * le reseau, et le module redemarre. Rend false si ce module n'a pas de code ou pas de Bluetooth. */
 bool wifi_bridge_start_onboarding(app_config_t *cfg);
 
+/* Rend au systeme la memoire reservee au Bluetooth (46 Ko sur l'ESP32), quand ce demarrage ne s'en sert
+ * pas. Sans effet sur une image sans Bluetooth. La mise en reseau, elle, la rend a sa fin. */
+void wifi_bridge_release_bluetooth(void);
+
 /* Start in STA mode with given credentials. Auto-reconnect on disconnect.
  * Kept for source compat; internally forwards to wifi_bridge_start_dual. */
 esp_err_t wifi_bridge_start_sta(const char *ssid, const char *password);

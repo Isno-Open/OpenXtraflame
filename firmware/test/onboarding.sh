@@ -42,7 +42,16 @@ stop, closed, ap = window.find("ble_prov_stop();"), window.find("ble_prov_is_ope
 if not 0 <= stop < closed < ap: errors.append("le point d'acces se leve avant que le Bluetooth ait rendu la pile")
 if not 0 <= window.find("s_ble_onboarding = false;") < ap: errors.append("la station reste muette apres la fenetre Bluetooth")
 need(body(wb, "static void on_ble_closed(void)"), "if (s_ble_saved) xTaskCreate(restart_soon", "le module redemarre sans avoir range le reseau")
-need(strip((main / "main.c").read_text(encoding="utf-8")), "if (!wifi_bridge_start_onboarding(&cfg)) wifi_bridge_start_ap();", "main.c n'essaie plus la mise en reseau Bluetooth, ou ne se replie plus sur le point d'acces")
+mc = strip((main / "main.c").read_text(encoding="utf-8"))
+if not re.search(r"if \(!wifi_bridge_start_onboarding\(&cfg\)\) \{\s+wifi_bridge_release_bluetooth\(\);\s+wifi_bridge_start_ap\(\);\s+\}", mc):
+    errors.append("main.c n'essaie plus la mise en reseau Bluetooth, ou ne se replie plus sur le point d'acces, memoire rendue")
+if not re.search(r"wifi_bridge_release_bluetooth\(\);\s+wifi_bridge_start_dual\(", mc): errors.append("un module deja en reseau garde la memoire du Bluetooth")
+need(body(wb, "void wifi_bridge_release_bluetooth(void)"), "esp_bt_mem_release(ESP_BT_MODE_BTDM)", "la memoire du Bluetooth n'est plus rendue")
+if not re.search(r"if \(boot_counts\(cfg\.provisioned, esp_reset_reason\(\)\)\) \{\s+nvs_set_u8\(hb, \"crash_cnt\", crash_count \+ 1\);", mc):
+    errors.append("attendre le Wi-Fi compte comme un plantage : le module finirait en mode sans echec, sans poele")
+need(body(mc, "static bool boot_counts("), "default: return provisioned;", "attendre le Wi-Fi compte comme un plantage")
+need(body(mc, "static bool boot_counts("), "case ESP_RST_PANIC:", "un vrai plantage ne compte plus")
+if not 0 <= start.find("ble_prov_start(") < start.find('printf("ISNO_LABEL'): errors.append("l'etiquette s'annonce avant que le Bluetooth soit ouvert")
 need(body(nvs, "bool config_nvs_card_code("), "&& card_code_valid(out);", "un code mal forme est accepte")
 need(body(nvs, "bool config_nvs_card_code("), "nvs_open(CARD_CODE_NVS_NS,", "le code n'est plus lu dans son espace a part")
 
@@ -78,7 +87,10 @@ mutate wifi_bridge.c 's/    if (s_ble_onboarding) return;/    \/\/ if (s_ble_onb
 mutate wifi_bridge.c 's/        ble_prov_stop();/        ;/' "un Bluetooth jamais ferme"
 mutate wifi_bridge.c 's/    if (s_ble_saved) xTaskCreate(/    xTaskCreate(/' "un redemarrage sans reseau range"
 mutate wifi_bridge.c 's/    printf("ISNO_LABEL/    ESP_LOGI(TAG, "%s", code); printf("ISNO_LABEL/' "le code au journal"
-mutate main.c 's/if (!wifi_bridge_start_onboarding(&cfg)) wifi_bridge_start_ap();/wifi_bridge_start_ap();/' "une mise en reseau jamais appelee"
+mutate main.c 's/if (!wifi_bridge_start_onboarding(&cfg)) {/{/' "une mise en reseau jamais appelee"
+mutate main.c '0,/        wifi_bridge_release_bluetooth();/s///' "46 Ko perdus sur un module deja en reseau"
+mutate main.c 's/default: return provisioned;/default: return true;/' "un module qu'on rebranche en mode sans echec"
+mutate main.c 's/if (boot_counts(cfg.provisioned, esp_reset_reason())) {/{/' "la regle des plantages jamais consultee"
 mutate config_nvs.c 's/ && card_code_valid(out);/;/' "un code mal forme"
 mutate gen_board.py 's/{1,19}/+/' "un nom trop long pour l'annonce Bluetooth"
 mutate CMakeLists.txt 's/STREQUAL "bluetooth"/STREQUAL "wifi"/' "une image sans Bluetooth"
