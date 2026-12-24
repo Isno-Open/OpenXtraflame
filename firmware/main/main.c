@@ -280,7 +280,7 @@ void app_main(void)
     } else {
         /* Enter provisioning mode - SoftAP only until credentials saved. */
         xEventGroupSetBits(app_event_group, PROVISIONING_BIT);
-        wifi_bridge_start_ap();
+        if (!wifi_bridge_start_onboarding(&cfg)) wifi_bridge_start_ap();
         leds_set_state(LED_STATE_AP_MODE);
     }
 

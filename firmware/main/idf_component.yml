@@ -4,3 +4,5 @@ dependencies:
     version: "^1.4.0"
   espressif/mqtt: ">=1.0.0"
   espressif/cjson: "^1.7.19"
+  # Mise en reseau par Bluetooth (ble_prov.c), la meme version que le launcher ISNO.
+  espressif/network_provisioning: "==1.5.0"

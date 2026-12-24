@@ -119,6 +119,24 @@ def led_rgb(d):
     return LED_RGB_KINDS[kind], rgb, bright, ui["led_active_high"]
 
 
+# Comment un module prepare par ISNO recoit le Wi-Fi du client (champ `onboarding`, facultatif).
+ONBOARDING_TRANSPORTS = {"bluetooth"}
+
+
+def onboarding(d):
+    """Le nom de carte du module, ou None quand la carte ne declare pas de mise en reseau Bluetooth."""
+    o = d.get("onboarding")
+    if o is None:
+        return None
+    if not isinstance(o, dict) or o.get("transport") not in ONBOARDING_TRANSPORTS:
+        raise SystemExit("%s : onboarding.transport attendu parmi %s" % (d["id"], ", ".join(sorted(ONBOARDING_TRANSPORTS))))
+    name = o.get("card_name")
+    # « PROV_ » + nom + « -XXXX » dans les 29 octets de l'annonce Bluetooth (card_code.h, CARD_NAME_MAX).
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,19}", name):
+        raise SystemExit("%s : onboarding.card_name doit faire 1 a 19 lettres, chiffres ou tirets, pas %r" % (d["id"], name))
+    return name
+
+
 def header(d):
     u = d.get("uart", {})
     ui = d.get("ui", {})
@@ -146,6 +164,8 @@ def header(d):
         " * minuscules, le nom mDNS <produit>-xxxx.local (main/mdns_name.h). */",
         '#define PRODUCT_NAME                "OpenXtraflame"',
         '#define AP_SSID_PREFIX              PRODUCT_NAME "_"',
+        "/* Nom d'un module prepare par ISNO (main/card_code.h), vide sans mise en reseau Bluetooth. */",
+        '#define BOARD_CARD_NAME             "%s"' % (onboarding(d) or ""),
         "",
         "/* UART vers le poele (bus Micronova). */",
         "#define STOVE_UART_NUM              UART_NUM_%d" % int(u.get("num", 1)),

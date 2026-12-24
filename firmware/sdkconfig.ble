@@ -1,0 +1,25 @@
+# Bluetooth pour l'onboarding (ble_prov.c) : NimBLE, peripherique seul, une connexion.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
+CONFIG_BT_NIMBLE_ROLE_PERIPHERAL=y
+CONFIG_BT_NIMBLE_ROLE_BROADCASTER=y
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+# Securite 1 de protocomm (echange X25519, AES-CTR, preuve de possession). C'est celle que
+# l'application Espressif « ESP BLE Provisioning » utilise SANS reglage : essaye le 2026-12-10,
+# la securite 2 (SRP6a) obligeait le client a ouvrir les reglages de l'application pour changer
+# de version et de nom d'utilisateur, ce qu'on ne demande pas a un client. La version 0 (en
+# clair) et la 2 ne sont pas compilees : la carte ne peut pas etre amenee a les accepter.
+CONFIG_ESP_PROTOCOMM_SUPPORT_SECURITY_VERSION_0=n
+CONFIG_ESP_PROTOCOMM_SUPPORT_SECURITY_VERSION_1=y
+CONFIG_ESP_PROTOCOMM_SUPPORT_SECURITY_VERSION_2=n
+# Sans perte : la session de provisioning est chiffree par protocomm (securite 1), l'appairage
+# Bluetooth n'y sert pas ; le journal de NimBLE n'apporte rien a l'utilisateur.
+CONFIG_BT_NIMBLE_SECURITY_ENABLE=n
+CONFIG_BT_NIMBLE_LOG_LEVEL_NONE=y
+# Apres « reseau rejoint », la bibliotheque garde le service ouvert ce nombre de secondes
+# pour que le telephone lise le succes, puis le ferme. La carte redemarre des que le
+# telephone se deconnecte, ou a cette echeance. L'application Espressif interroge l'etat
+# toutes les 5 s : 15 s lui laissent trois lectures. Le defaut (30) faisait attendre pour rien.
+CONFIG_NETWORK_PROV_AUTOSTOP_TIMEOUT=15

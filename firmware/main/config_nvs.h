@@ -146,6 +146,13 @@ esp_err_t config_nvs_save(const app_config_t *cfg);
  * sinon. Sans launcher (module flashe par USB), il n'y a rien a reprendre. */
 bool config_nvs_adopt_launcher_wifi(app_config_t *cfg);
 
+/* Range un reseau recu et le rend actif au prochain demarrage. `cfg` ne change que si l'enregistrement
+ * a tenu. Rend false sinon. */
+bool config_nvs_adopt_wifi(app_config_t *cfg, const char *ssid, const char *pass);
+
+/* Le code du module, pose par la page Materiel d'ISNO (card_code.h). false : pas de code, ou illisible. */
+bool config_nvs_card_code(char *out, size_t cap);
+
 /* Reset config (=factory defaults) */
 esp_err_t config_nvs_reset(void);
 
