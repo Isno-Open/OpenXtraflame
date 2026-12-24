@@ -127,6 +127,18 @@ static void wipe_phy_init_on_version_change(void)
     nvs_close(nvs);
 }
 
+/* Ce demarrage compte-t-il dans la detection des plantages ? Le compteur ne revient a 0 qu'apres 60 s de
+ * reseau rejoint : un module qui attend encore le Wi-Fi de son proprietaire n'y arrive jamais, et le
+ * debrancher puis le rebrancher, ce que son etiquette conseille, le menait au mode sans echec, sans poele ni
+ * MQTT. Sans reseau enregistre, seul un vrai plantage compte. */
+static bool boot_counts(bool provisioned, esp_reset_reason_t reason)
+{
+    switch (reason) {
+    case ESP_RST_PANIC: case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: return true;
+    default: return provisioned;
+    }
+}
+
 void app_main(void)
 {
     /* 1. NVS init (=required by esp_wifi and mqtt) */
@@ -202,8 +214,10 @@ void app_main(void)
             nvs_get_u8(hb, "crash_cnt", &crash_count);
             /* Increment avant de valider le boot : si on crash avant les 60s,
              * ce nouveau count reste et le prochain boot le lira. */
-            nvs_set_u8(hb, "crash_cnt", crash_count + 1);
-            nvs_commit(hb);
+            if (boot_counts(cfg.provisioned, esp_reset_reason())) {
+                nvs_set_u8(hb, "crash_cnt", crash_count + 1);
+                nvs_commit(hb);
+            }
             nvs_close(hb);
         }
     }
@@ -268,6 +282,7 @@ void app_main(void)
     if (cfg.provisioned) {
         /* Dual APSTA: STA connects to configured Wi-Fi, SoftAP stays up as
          * permanent fallback (=so we can always recover if STA fails). */
+        wifi_bridge_release_bluetooth();
         wifi_bridge_start_dual(cfg.wifi_ssid, cfg.wifi_password);
 #ifndef TARGET_BLACKLABEL
         /* Heure réseau : sans elle l'horloge repart de 1970 à chaque boot et
@@ -280,7 +295,10 @@ void app_main(void)
     } else {
         /* Enter provisioning mode - SoftAP only until credentials saved. */
         xEventGroupSetBits(app_event_group, PROVISIONING_BIT);
-        wifi_bridge_start_ap();
+        if (!wifi_bridge_start_onboarding(&cfg)) {
+            wifi_bridge_release_bluetooth();
+            wifi_bridge_start_ap();
+        }
         leds_set_state(LED_STATE_AP_MODE);
     }
 

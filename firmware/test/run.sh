@@ -12,6 +12,8 @@ sh "$here/ota_target.sh"
 sh "$here/led_status.sh"
 # La valeur des entités, qu'un écran sur le mikroBUS demande (voir entities.sh).
 sh "$here/entities.sh"
+# La mise en réseau Bluetooth d'un module préparé par ISNO (voir onboarding.sh).
+sh "$here/onboarding.sh"
 ${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
     "$here/test_stove_command.c" "$here/../main/stove_command.c" -o "$out/test_stove_command"
 "$out/test_stove_command"
@@ -21,6 +23,9 @@ ${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
     "$here/test_bus_scan.c" "$here/../main/bus_scan.c" -o "$out/test_bus_scan"
 "$out/test_bus_scan"
 "$out/test_mdns_name"
+${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$here/../main" \
+    "$here/test_card_code.c" "$here/../main/card_code.c" -o "$out/test_card_code"
+"$out/test_card_code"
 ${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
     "$here/test_alarm_log.c" "$here/../main/alarm_log.c" -o "$out/test_alarm_log"
 "$out/test_alarm_log"

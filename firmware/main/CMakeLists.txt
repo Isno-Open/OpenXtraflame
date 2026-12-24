@@ -62,6 +62,7 @@ idf_component_register(
         "config_nvs.c"
         "wifi_bridge.c"
         "mdns_name.c"
+        "card_code.c"
         "mqtt_bridge.c"
         "cloud_bridge.c"
         "cloud_rest.c"
@@ -109,4 +110,11 @@ idf_component_register(
         esp_timer
         espressif__cjson
         openisnoclick        # carte Click du mikroBUS (sous-module click/)
+        espressif__network_provisioning
+        bt
 )
+
+# La mise en reseau Bluetooth, seulement dans une image qui a le Bluetooth (sdkconfig.ble).
+if(CONFIG_BT_ENABLED)
+    target_sources(${COMPONENT_LIB} PRIVATE "ble_prov.c")
+endif()

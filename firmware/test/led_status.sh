@@ -96,7 +96,7 @@ need "$ap" "led_follow(false);" "le point d'acces seul ne change plus la LED"
 dual=$(body "$wb" "esp_err_t wifi_bridge_start_dual(const char *ssid, const char *password)")
 need "$dual" "sta_configured = true;" "le reseau enregistre n'est plus dit a la LED"
 need "$dual" "led_follow(false);" "le depart vers le reseau enregistre ne change plus la LED"
-[ "$(grep -c "led_follow(" "$wb")" -eq 5 ] || ko "led_follow appele ailleurs qu'aux cinq endroits attendus"
+[ "$(grep -c "led_follow(" "$wb")" -eq 6 ] || ko "led_follow appele ailleurs qu'aux six endroits attendus"
 grep -rn "leds_set_wifi(" "$main" | grep -v "^$main/leds\.[ch]:" | grep -vq "^$wb:" \
     && ko "le lien Wi-Fi est donne a la LED par un autre que wifi_bridge.c"
 grep -Fq "leds_init();" "$main/main.c" || ko "main.c n'initialise plus les LEDs"

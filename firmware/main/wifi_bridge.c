@@ -19,6 +19,13 @@
 #include "cJSON.h"
 #include "mdns.h"
 #include "mdns_name.h"
+#include "card_code.h"
+#include "ble_prov.h"
+#include "esp_system.h"
+#if CONFIG_BT_ENABLED
+#include "esp_bt.h"
+#endif
+#include "freertos/task.h"
 #include "web_ui.h"
 #include "leds.h"
 
@@ -139,9 +146,15 @@ static void led_follow(bool sta_has_ip)
     leds_set_wifi(wifi_link_from(sta_configured, sta_has_ip));
 }
 
+/* Vrai tant que la mise en reseau Bluetooth tient la station (wifi_bridge_start_onboarding). */
+static volatile bool s_ble_onboarding = false;
+
 static void wifi_event_handler(void *arg, esp_event_base_t base,
                                 int32_t id, void *data)
 {
+    /* Pendant la mise en reseau Bluetooth, la station est a la bibliotheque : s'y connecter ici, ou
+     * bloquer la boucle d'evenements cinq secondes, ferait echouer la jonction qu'elle mene. */
+    if (s_ble_onboarding) return;
     if (base == WIFI_EVENT) {
         switch (id) {
         case WIFI_EVENT_STA_START:
@@ -218,6 +231,31 @@ static void wifi_init_common(void)
     ESP_ERROR_CHECK(esp_wifi_set_country(&country));
 }
 
+/* Le nom et le mot de passe du point d'acces. Un module prepare par ISNO porte le nom de sa carte et
+ * exige le code de son etiquette ; un autre garde son nom d'avant et son reseau ouvert (card_code.h). */
+static void ap_identity(wifi_ap_config_t *ap)
+{
+    uint8_t mac[6];
+    esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
+    char name[CARD_NAME_BUF], code[CARD_CODE_BUF];
+    if (config_nvs_card_code(code, sizeof code) && card_name_build(BOARD_CARD_NAME, mac, name, sizeof name)) {
+        strlcpy((char *)ap->ssid, name, sizeof ap->ssid);
+        strlcpy((char *)ap->password, code, sizeof ap->password);
+        ap->authmode = WIFI_AUTH_WPA2_PSK;
+    } else {
+        /* Use a temporary buffer wide enough to avoid -Wformat-truncation */
+        char ssid_tmp[64];
+        snprintf(ssid_tmp, sizeof(ssid_tmp),
+                 "%s%02X%02X%02X%02X%02X%02X",
+                 AP_SSID_PREFIX, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+        strlcpy((char *)ap->ssid, ssid_tmp, sizeof ap->ssid);
+        ap->authmode = WIFI_AUTH_OPEN;
+    }
+    ap->ssid_len = strlen((char *)ap->ssid);
+}
+
+static const char *ap_security(const wifi_ap_config_t *ap) { return ap->authmode == WIFI_AUTH_OPEN ? "open" : "WPA2"; }
+
 esp_err_t wifi_bridge_start_ap(void)
 {
     wifi_init_common();
@@ -226,19 +264,9 @@ esp_err_t wifi_bridge_start_ap(void)
 
     ap_netif = esp_netif_create_default_wifi_ap();
 
-    uint8_t mac[6];
-    esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
-
     wifi_config_t wcfg = {0};
-    /* Use a temporary buffer wide enough to avoid -Wformat-truncation */
-    char ssid_tmp[64];
-    snprintf(ssid_tmp, sizeof(ssid_tmp),
-             "%s%02X%02X%02X%02X%02X%02X",
-             AP_SSID_PREFIX, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-    strncpy((char *)wcfg.ap.ssid, ssid_tmp, sizeof(wcfg.ap.ssid) - 1);
-    wcfg.ap.ssid_len       = strlen((char *)wcfg.ap.ssid);
+    ap_identity(&wcfg.ap);
     wcfg.ap.channel        = 5;
-    wcfg.ap.authmode       = WIFI_AUTH_OPEN;
     wcfg.ap.max_connection = 4;
 
     /* APSTA (=AP + STA simultanés) au lieu de AP-only, pour que esp_wifi_scan_start()
@@ -248,7 +276,7 @@ esp_err_t wifi_bridge_start_ap(void)
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &wcfg));
     ESP_ERROR_CHECK(esp_wifi_start());
 
-    ESP_LOGI(TAG, "SoftAP up : SSID='%s' (open) IP=192.168.4.1", wcfg.ap.ssid);
+    ESP_LOGI(TAG, "SoftAP up : SSID='%s' (%s) IP=192.168.4.1", wcfg.ap.ssid, ap_security(&wcfg.ap));
     return ESP_OK;
 }
 
@@ -265,15 +293,8 @@ esp_err_t wifi_bridge_start_dual(const char *ssid, const char *password)
     sta_netif = esp_netif_create_default_wifi_sta();
 
     /* --- SoftAP config (=fallback access point) --- */
-    uint8_t mac[6];
-    esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
     wifi_config_t ap_cfg = {0};
-    char ssid_tmp[64];
-    snprintf(ssid_tmp, sizeof(ssid_tmp),
-             "%s%02X%02X%02X%02X%02X%02X",
-             AP_SSID_PREFIX, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-    strncpy((char *)ap_cfg.ap.ssid, ssid_tmp, sizeof(ap_cfg.ap.ssid) - 1);
-    ap_cfg.ap.ssid_len       = strlen((char *)ap_cfg.ap.ssid);
+    ap_identity(&ap_cfg.ap);
     /* channel=0 => the driver will pick a channel matching the STA once
      * associated. Forcing a fixed channel (=e.g. 5) in APSTA mode creates
      * a hard conflict when the STA's AP is on a different channel:
@@ -281,7 +302,6 @@ esp_err_t wifi_bridge_start_dual(const char *ssid, const char *password)
      * while the STA needs to move to the AP's. Result: reason=210 loop
      * introduced by the beta11 dual-mode change. */
     ap_cfg.ap.channel        = 0;
-    ap_cfg.ap.authmode       = WIFI_AUTH_OPEN;
     ap_cfg.ap.max_connection = 4;
 
     /* --- STA config (=connect to user's Wi-Fi) --- */
@@ -298,8 +318,8 @@ esp_err_t wifi_bridge_start_dual(const char *ssid, const char *password)
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &sta_cfg));
     ESP_ERROR_CHECK(esp_wifi_start());
 
-    ESP_LOGI(TAG, "Dual mode : SoftAP='%s' (open) + STA connecting to '%s'",
-             ap_cfg.ap.ssid, ssid);
+    ESP_LOGI(TAG, "Dual mode : SoftAP='%s' (%s) + STA connecting to '%s'",
+             ap_cfg.ap.ssid, ap_security(&ap_cfg.ap), ssid);
     return ESP_OK;
 }
 
@@ -363,3 +383,97 @@ char *wifi_bridge_status_json(void)
     cJSON_Delete(o);
     return out;
 }
+
+#if CONFIG_BT_ENABLED
+/* Combien de temps le Bluetooth reste ouvert apres le demarrage, comme sur le launcher ISNO : l'etiquette
+ * l'affiche (« dans les 3 minutes »). La valeur n'existe qu'ici. */
+#define ONBOARDING_BLE_WINDOW_S 180
+#define BLE_CLOSE_POLL_MS 100
+#define BLE_CLOSE_TIMEOUT_MS 5000
+
+static app_config_t *s_onboarding_cfg;
+static volatile bool s_ble_done, s_ble_saved;
+
+static void restart_soon(void *arg)
+{
+    (void)arg;
+    vTaskDelay(pdMS_TO_TICKS(300));   /* le temps de laisser partir le journal */
+    esp_restart();
+}
+
+static void on_ble_joined(const char *ssid, const char *pass)
+{
+    s_ble_done = true;
+    s_ble_saved = config_nvs_adopt_wifi(s_onboarding_cfg, ssid, pass);
+    if (s_ble_saved) ESP_LOGI(TAG, "reseau recu par Bluetooth et range");   /* jamais le nom ni la clef */
+    else ESP_LOGE(TAG, "reseau recu par Bluetooth mais non range");
+}
+
+/* Le telephone a lu le succes : on redemarre sur le reseau range. Pas range, on ne redemarre pas : le
+ * module reviendrait en mise en reseau sans avoir rien dit. */
+static void on_ble_closed(void)
+{
+    if (s_ble_saved) xTaskCreate(restart_soon, "ble_restart", 2560, NULL, 5, NULL);
+}
+
+/* Fin de la fenetre Bluetooth sans reseau recu : point d'acces, protege par le code de l'etiquette. */
+static void ble_window_task(void *arg)
+{
+    (void)arg;
+    vTaskDelay(pdMS_TO_TICKS(ONBOARDING_BLE_WINDOW_S * 1000));
+    /* On ne ferme pas sous quelqu'un qui tape sa clef. */
+    while (!s_ble_done && ble_prov_in_use()) vTaskDelay(pdMS_TO_TICKS(BLE_CLOSE_POLL_MS));
+    if (!s_ble_done) {
+        ESP_LOGW(TAG, "mise en reseau Bluetooth : rien recu en %d s -> point d'acces", ONBOARDING_BLE_WINDOW_S);
+        ble_prov_stop();
+        /* La bibliotheque rend la pile plus tard, et repasse alors le Wi-Fi en station : un point d'acces
+         * leve avant serait defait dans la seconde. */
+        for (int waited = 0; ble_prov_is_open() && waited < BLE_CLOSE_TIMEOUT_MS; waited += BLE_CLOSE_POLL_MS) {
+            vTaskDelay(pdMS_TO_TICKS(BLE_CLOSE_POLL_MS));
+        }
+        esp_wifi_stop();
+        s_ble_onboarding = false;
+        wifi_bridge_start_ap();
+    }
+    vTaskDelete(NULL);
+}
+
+bool wifi_bridge_start_onboarding(app_config_t *cfg)
+{
+    char name[CARD_NAME_BUF], code[CARD_CODE_BUF];
+    uint8_t mac[6];
+    esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
+    if (!config_nvs_card_code(code, sizeof code) || !card_name_build(BOARD_CARD_NAME, mac, name, sizeof name)) return false;
+    s_onboarding_cfg = cfg;
+    s_ble_onboarding = true;
+    wifi_init_common();
+    sta_configured = false;
+    led_follow(false);
+    if (!sta_netif) sta_netif = esp_netif_create_default_wifi_sta();
+    if (esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK || esp_wifi_start() != ESP_OK ||
+        !ble_prov_start(name, code, on_ble_joined, on_ble_closed, NULL)) {
+        ESP_LOGE(TAG, "mise en reseau Bluetooth impossible : point d'acces");
+        esp_wifi_stop();
+        s_ble_onboarding = false;
+        return false;
+    }
+    /* APRES l'ouverture : la page Materiel y lit la preuve que le Bluetooth marche. Les donnees de
+     * l'etiquette, au format du launcher ISNO (ligne ISNO_LABEL), sortent par le cable. printf et non
+     * ESP_LOG : le journal est rejoue par la page web (log_ring.c), le code n'y va pas. */
+    char host[MDNS_NAME_MAX + 1] = "";
+    mdns_name_default(PRODUCT_NAME, mac, host, sizeof host);
+    printf("ISNO_LABEL {\"ssid\":\"%s\",\"ble_name\":\"" BLE_PROV_NAME_PREFIX "%s\",\"pop\":\"%s\",\"host\":\"%s.local\",\"ble_window_s\":%d}\n",
+           name, name, code, host, ONBOARDING_BLE_WINDOW_S);
+    if (xTaskCreate(ble_window_task, "ble_window", 4096, NULL, 4, NULL) != pdPASS) ESP_LOGE(TAG, "fenetre Bluetooth sans fin : memoire");
+    return true;
+}
+
+void wifi_bridge_release_bluetooth(void)
+{
+    const esp_err_t err = esp_bt_mem_release(ESP_BT_MODE_BTDM);
+    if (err != ESP_OK) ESP_LOGW(TAG, "memoire du Bluetooth non rendue : %s", esp_err_to_name(err));
+}
+#else
+bool wifi_bridge_start_onboarding(app_config_t *cfg) { (void)cfg; return false; }
+void wifi_bridge_release_bluetooth(void) {}
+#endif

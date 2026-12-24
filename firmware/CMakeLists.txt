@@ -28,6 +28,15 @@ if(NOT EXISTS "${CMAKE_CURRENT_LIST_DIR}/../click/openisnoclick/CMakeLists.txt")
 endif()
 set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../click/openisnoclick")
 
+# Le Bluetooth n'entre que dans l'image d'une carte qui declare une mise en reseau Bluetooth : ailleurs il
+# prendrait la place et la memoire vive pour rien.
+file(READ "${CMAKE_CURRENT_LIST_DIR}/../boards/${BOARD}.json" OXF_BOARD_JSON)
+string(JSON OXF_ONBOARDING ERROR_VARIABLE OXF_ONBOARDING_NONE GET "${OXF_BOARD_JSON}" onboarding transport)
+set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults")
+if(OXF_ONBOARDING STREQUAL "bluetooth")
+    list(APPEND SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.ble")
+endif()
+
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 get_filename_component(OIC_BOARD_ABS "${CMAKE_CURRENT_LIST_DIR}/../boards/${BOARD}.json" ABSOLUTE)
 idf_build_set_property(OIC_ENTITIES "${CMAKE_CURRENT_LIST_DIR}/../entities.yaml")
