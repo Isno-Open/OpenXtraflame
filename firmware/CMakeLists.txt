@@ -20,7 +20,7 @@ message(STATUS "openextraflame : carte ${BOARD}")
 
 # Firmware version stamped into esp_app_get_description()->version, shown in
 # the Web UI header and the OTA tab. Bump on each release.
-set(PROJECT_VER "v0.1.0-rc10")
+set(PROJECT_VER "v0.1.0-rc11")
 
 # Les cartes Click du mikroBUS : composant d'OpenIsnoClick (sous-module), a qui on dit nos entites et la carte.
 if(NOT EXISTS "${CMAKE_CURRENT_LIST_DIR}/../click/openisnoclick/CMakeLists.txt")
