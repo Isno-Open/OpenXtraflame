@@ -230,4 +230,4 @@ Sources :
 - **Diagnostic live only** : pas de moyenne 24h/7j (=à venir via [Brain](BRAIN.md))
 - **Labels Pr** : mapping I023 aria supposé linéaire à partir de 0x40. Décalage possible sur certains registres (=à valider live diff quand accès physique)
 - **Zone DANGER** non modifiable : sécurités surchauffe, timing bougie, seuils allumage
-- **Watcher passif désactivé** : capture des mutations spontanées en zone tech désactivée depuis brick 2026-07-09. À refonter avec throttle + bounded NVS
+- **Surveillance continue désactivée** : la capture des changements spontanés en zone technique est désactivée depuis le 2026-07-09 (en développement, ses écritures trop fréquentes en NVS avaient bloqué un module). À refaire avec throttle + bounded NVS

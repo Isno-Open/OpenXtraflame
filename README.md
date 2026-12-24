@@ -77,7 +77,7 @@ Firmware qui REMPLACE celui d'origine sur le module Extraflame Black Label. Néc
 - Auto-diagnostic combustion data-driven (=règles simples sur t_fumées, ratio puissances, alarmes)
 - Compteurs service (=heures + heures avant service) et nettoyage brasero (=démarrages) avec boutons reset
 - Table **Pr01-Pr30 en lecture seule** sur EEPROM Micronova : l'écriture est désactivée tant que les adresses ne sont pas vérifiées sur un poêle
-- Édition Pr avec zones de safety (`SAFE` / `COMBUSTION` / `DANGER`) + double confirmation
+- Zones de sécurité (`SAFE` / `COMBUSTION` / `DANGER`) et double confirmation prévues pour l'édition des Pr, qui reste fermée pour l'instant
 - Historique alarmes (=ring buffer 20 entrées NVS avec timestamps + durées + labels FR)
 - Rollback firmware 1-clic (=bouton UI + button HA + cmd MQTT `rollback_firmware`)
 
@@ -99,8 +99,8 @@ Firmware qui REMPLACE celui d'origine sur le module Extraflame Black Label. Néc
 **Performance** :
 - Hot polling registres critiques (=latence poêle→HA 9s → 1s validée en prod)
 
-**Fix majeur** :
-- Watcher passif zone tech désactivé après brick 2026-07-09 (=cause saturation UART + NVS write flood, refonte throttle en cours pour v0.1.0)
+**Fiabilité** :
+- La surveillance continue des paramètres techniques est désactivée depuis juillet 2026 : en développement, ses écritures trop fréquentes en mémoire et la saturation du bus UART avaient bloqué un module. Elle ne reviendra qu'avec un nombre d'écritures limité.
 
 **Companion à venir** : service Docker `openxtraflame-brain` (=roadmap v0.2) pour learning historique long-terme + propositions actionnables 1-clic. Voir [docs/BRAIN.md](docs/BRAIN.md).
 
@@ -292,11 +292,11 @@ OpenXtraflame/
 - [x] Hot polling registres critiques (=<1s latence poêle→HA)
 - [x] Recovery via rollback OTA slot précédent (=partition factory dédiée reportée v0.2)
 - [x] Documentation www.isno.fr (=article publié)
-- [x] Onglet Maintenance UI (=diag + Pr01-Pr30 R/W + historique alarmes)
+- [x] Onglet Maintenance UI (=diag + Pr01-Pr30 en lecture seule + historique alarmes)
 - [x] Prédiction date recharge trémie (=EMA 7j)
-- [ ] Test sur ESP32 spare (=Target A) - à valider avec un ESP32 externe
+- [x] Test sur ESP32 externe (=Target A) : montage à optocoupleurs sur une Terry Plus, ISNO Link sur un poêle Extraflame
 - [ ] Companion service `openxtraflame-brain` Docker (=learning + propositions actionnables)
-- [ ] Watcher passif zone tech safe (=throttle 5-10s + bounded NVS)
+- [ ] Surveillance continue des paramètres techniques, avec un nombre d'écritures limité (=throttle 5-10s + bounded NVS)
 - [ ] Recovery firmware en partition factory dédiée (=v0.2)
 
 ## Licence
