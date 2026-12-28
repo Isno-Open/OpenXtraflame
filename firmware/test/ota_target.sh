@@ -81,6 +81,11 @@ need() { grep -Fq -- "$2" "$1" || ko "$3"; }
 need "$main/web_ui.c" 'cJSON_AddStringToObject(o, "target", TARGET_NAME);' "web_ui.c n'annonce plus la carte déclarée (TARGET_NAME)"
 need "$main/web_ui.c" 'cJSON_AddStringToObject(o, "ota_asset", OTA_ASSET_NAME);' "web_ui.c ne donne plus le nom de l'image de la carte"
 need "$main/web_ui.c" '#include "hardware_config.h"' "web_ui.c n'inclut plus la déclaration de la carte"
+# Carte installée par ISNO Launcher (un seul emplacement) : le refus est appelé, et la page le sait.
+need "$main/web_ui.c" 'cJSON_AddBoolToObject(o, "ota_by_launcher", ota_by_launcher());' "la page ne sait plus que les mises à jour viennent du launcher"
+[ "$(grep -cF 'if (ota_by_launcher()) return ESP_ERR_NOT_SUPPORTED;' "$main/ota.c")" = 2 ] || ko "ota.c : une entrée de mise à jour ne vérifie plus ota_by_launcher"
+[ "$(grep -cF 'if (ota_by_launcher()) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, OTA_LAUNCHER_REFUSAL);' "$main/web_ui.c")" = 2 ] || ko "web_ui.c : une route de mise à jour ne dit plus pourquoi elle refuse"
+need "$ui/views/OtaView.vue" '<div v-if="byLauncher" class="ota">' "la page OTA ne renvoie plus au launcher"
 # Aucune cible écrite à la main, nulle part dans le firmware.
 if grep -rnE '"target" *, *"' "$main" --include=*.c; then
     ko "une cible écrite à la main dans le firmware (déduction au lieu de la carte déclarée)"

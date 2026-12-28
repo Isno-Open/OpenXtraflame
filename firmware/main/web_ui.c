@@ -319,6 +319,7 @@ static esp_err_t handle_config_get(httpd_req_t *req)
      * voit proposer aucune. */
     cJSON_AddStringToObject(o, "target", TARGET_NAME);
     cJSON_AddStringToObject(o, "ota_asset", OTA_ASSET_NAME);
+    cJSON_AddBoolToObject(o, "ota_by_launcher", ota_by_launcher());   /* la page OTA renvoie alors au launcher */
     char *out = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     httpd_resp_set_type(req, "application/json");
@@ -481,6 +482,9 @@ static esp_err_t handle_factory(httpd_req_t *req)
     return ESP_OK;
 }
 
+/* Refus d'une mise à jour sur une carte installée par ISNO Launcher (ota_by_launcher, ota.h). */
+static const char OTA_LAUNCHER_REFUSAL[] = "les mises à jour de cette carte viennent d'ISNO Launcher";
+
 /* POST /ota/upload : streamed firmware binary -> inactive OTA slot, then reboot */
 static esp_err_t handle_ota_upload(httpd_req_t *req)
 {
@@ -488,6 +492,7 @@ static esp_err_t handle_ota_upload(httpd_req_t *req)
     if (total <= 0) {
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "empty body");
     }
+    if (ota_by_launcher()) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, OTA_LAUNCHER_REFUSAL);
     if (ota_upload_begin(total) != ESP_OK) {
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "ota begin failed");
     }
@@ -1334,6 +1339,7 @@ static esp_err_t handle_history_alarms(httpd_req_t *req)
 
 static esp_err_t handle_ota_pull(httpd_req_t *req)
 {
+    if (ota_by_launcher()) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, OTA_LAUNCHER_REFUSAL);
     char buf[512];
     if (read_body(req, buf, sizeof(buf)) != ESP_OK) {
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "read body");

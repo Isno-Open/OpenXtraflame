@@ -326,6 +326,8 @@ export const DICT = {
   'Puissance min. (kW)': ['Potenza min. (kW)', 'Min. power (kW)'],
   'Puissance nominale (kW)': ['Potenza nominale (kW)', 'Rated power (kW)'],
   'Puissance réelle': ['Potenza reale', 'Actual power'],
+  'OpenXtraflame a été installé par ISNO Launcher : c\'est lui qui installe aussi les mises à jour.': ['OpenXtraflame è stato installato da ISNO Launcher, che installa anche gli aggiornamenti.', 'OpenXtraflame was installed by ISNO Launcher, which also installs the updates.'],
+  'Pour revenir au launcher : redémarre la carte. Sa LED est verte pendant 2 secondes. Appuie sur RESET pendant le vert, trois fois de suite. Rien n\'est effacé.': ['Per tornare al launcher: riavvia la scheda. Il suo LED è verde per 2 secondi. Premi RESET mentre è verde, tre volte di seguito. Non viene cancellato nulla.', 'To go back to the launcher: restart the board. Its LED is green for 2 seconds. Press RESET while it is green, three times in a row. Nothing is erased.'],
   'Pull': ['Pull', 'Pull'],
   'PWM : arrêt': ['PWM: arresto', 'PWM: stop'],
   'PWM : arrêt (2)': ['PWM: arresto (2)', 'PWM: stop (2)'],
@@ -506,6 +508,7 @@ export type Message = keyof typeof DICT;
    sont connus. test/firmware-contract.test.ts verifie que chacun existe encore dans les sources du firmware. */
 export const FIRMWARE_TEXTS: Readonly<Record<string, Translation>> = {
   'Off': ['Spenta', 'Off'],
+  'les mises à jour de cette carte viennent d\'ISNO Launcher': ['gli aggiornamenti di questa scheda vengono da ISNO Launcher', 'the updates of this board come from ISNO Launcher'],
   'Allumage': ['Avvio', 'Start-up'],
   'Chargement pellets': ['Carico pellet', 'Pellet loading'],
   'Ignition': ['Accensione', 'Ignition'],

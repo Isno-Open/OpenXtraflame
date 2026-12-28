@@ -57,8 +57,16 @@ void ota_get_status(ota_status_t *out)
     }
 }
 
+/* Un seul emplacement : le « prochain » est celui qui tourne (esp_ota_begin rendrait ESP_ERR_OTA_PARTITION_CONFLICT). */
+bool ota_by_launcher(void)
+{
+    const esp_partition_t *run = esp_ota_get_running_partition();
+    return run && esp_ota_get_next_update_partition(NULL) == run;
+}
+
 esp_err_t ota_upload_begin(size_t total_bytes)
 {
+    if (ota_by_launcher()) return ESP_ERR_NOT_SUPPORTED;
     update_partition = esp_ota_get_next_update_partition(NULL);
     if (!update_partition) return ESP_FAIL;
 
@@ -137,6 +145,7 @@ esp_err_t ota_upload_abort(void)
 
 esp_err_t ota_pull_from_url(const char *url)
 {
+    if (ota_by_launcher()) return ESP_ERR_NOT_SUPPORTED;
     esp_http_client_config_t http_cfg = {
         .url = url,
         .crt_bundle_attach = esp_crt_bundle_attach,

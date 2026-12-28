@@ -47,6 +47,8 @@ const STATE_LABEL: Record<OtaState, Text> = {
   [OTA_STATE.failed]: 'Échec OTA',
 };
 const busy = computed(() => !!progress.value);
+/* Un seul emplacement : la carte ne peut pas se remplacer elle-meme (ota_by_launcher, ota.c). */
+const byLauncher = computed(() => !!state.config?.ota_by_launcher);
 const version = computed(() => state.config?.version ?? '');
 
 /* Depuis un fichier : l'image part dans le corps de /ota/upload, avec son avancement. */
@@ -144,7 +146,11 @@ async function pull(): Promise<void> {
 
 <template>
   <OpCard :title="t('Mise à jour firmware')" :sub="version ? t('Version actuelle : {0}', version) : ''">
-    <div class="ota">
+    <div v-if="byLauncher" class="ota">
+      <OpStatline :tone="TONE.neutral">{{ t('OpenXtraflame a été installé par ISNO Launcher : c\'est lui qui installe aussi les mises à jour.') }}</OpStatline>
+      <p class="hint">{{ t('Pour revenir au launcher : redémarre la carte. Sa LED est verte pendant 2 secondes. Appuie sur RESET pendant le vert, trois fois de suite. Rien n\'est effacé.') }}</p>
+    </div>
+    <div v-else class="ota">
       <h3 class="section-title">{{ t('Depuis un fichier') }}</h3>
       <OpFileInput id="ota-file" :key="fileInputKey" accept=".bin" :label="t('Uploader firmware .bin')" @chosen="upload" />
       <div class="row"><OpButton :variant="BUTTON.danger" :disabled="busy" @click="rollbackFirmware">{{ t('Rollback version précédente') }}</OpButton></div>
