@@ -6,6 +6,7 @@ import { state } from '../store';
 import { t } from '../i18n/index';
 import { OTA_REPO } from '../ota';
 import { TONE } from '../domain';
+import { TABLE_STATUS_LABEL } from '../model';
 import OpCard from '#isno-ui/components/OpCard.vue';
 import OpBadge from '#isno-ui/components/OpBadge.vue';
 import FactList, { type Fact } from '../components/domain/FactList.vue';
@@ -25,7 +26,7 @@ const model = computed(() => stove.value?.model);
 /* Le modele et la matricola ne viennent que de secret1 : la carte d'origine (celle qui a le pont cloud). */
 const identity = computed<Fact[]>(() => [
   { label: 'stove_type', value: stove.value?.stove_type || '-' },
-  { label: 'table', value: model.value ? (model.value.verified ? t('adresses vérifiées sur un poêle réel') : t('adresses du module officiel, non vérifiées sur ce type')) : '-' },
+  { label: 'table', value: model.value ? t(TABLE_STATUS_LABEL[model.value.status]) : '-' },
   ...(config.value?.cloud_supported ? [
     { label: 'stove_model', value: stove.value?.stove_model || t('(vide)') },
     { label: 'matricola', value: stove.value?.matricola || '-' },

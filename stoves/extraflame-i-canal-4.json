@@ -4,8 +4,9 @@
   "name": "I_CANAL_4",
   "number": 5,
   "brand": "Extraflame",
-  "verified": false,
+  "status": "module_table",
   "models": ["Comfort P70 Air Plus"],
+  "switching": {"method": "managed_register"},
   "black_label": {
     "eeprom": {
       "EEPROM_SET_POWER_ADDR": {"addr": "0x7F", "min": 1, "max": 5},

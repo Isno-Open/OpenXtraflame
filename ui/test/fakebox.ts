@@ -1,7 +1,7 @@
 // Un faux module OpenXtraflame pour les essais : les routes du firmware (web_ui.c), avec des reponses typees par
 // src/api/types.ts (satisfies : une reponse qui ne suit plus le contrat ne compile pas). Chaque appel est note ;
 // une route inconnue repond 404 ET est notee a part, pour que l'essai qui l'a provoquee echoue.
-import { CLICK_CHOICE, CLICK_STATE, FRAME_DIR, GUARDIAN_ACTION, OTA_STATE, type OtaState } from '../src/domain';
+import { CLICK_CHOICE, CLICK_STATE, FRAME_DIR, GUARDIAN_ACTION, OTA_STATE, STOVE_TABLE_STATUS, type OtaState } from '../src/domain';
 import { OTA_RELEASES_URL } from '../src/ota';
 import type {
   AccessPoint, AlarmEvent, BusDump, ClickCatalog, ClickStatus, Chrono, ChronoReply, Config, EepromSnapshot, MqttDiscovery, MqttTestReply, OkReply, OtaStatus,
@@ -17,7 +17,7 @@ export const OTA_ASSET = 'openxtraflame-isno-super-ota.bin';
 /* Le bloc model d'une Terry Plus (I_CANAL_2, type 3) choisie sur un module externe : registres propres, ventilation en
    mode, horloge du poele, et les codes d'alarme de ce type. */
 export const stoveModel = (): StoveModel => ({
-  type_id: 3, type_name: 'I_CANAL_2', type_selectable: true, type_chosen: true, verified: true, pr_table: false, fan_modes: true,
+  type_id: 3, type_name: 'I_CANAL_2', type_selectable: true, type_chosen: true, verified: true, status: STOVE_TABLE_STATUS.verified, pr_table: false, fan_modes: true,
   amb_min: 6, amb_max: 38, temp_min: 0, temp_max: 0,
   clock: { wday: 6, hour: 16, minute: 48, day: 12, month: 12, year: 2026 },
   /* La plus recente d'abord : le 12 de ce mois, puis le 28 (donc novembre), puis le 30 (donc octobre). */
@@ -33,7 +33,7 @@ export const status = (): Status => ({
   time_epoch: 1797000000,
   stove: {
     online: true, state: 4, state_label: 'En marche', power: 3, power_min: 1, power_max: 5, setpoint: 21, setpoint_min: 6, setpoint_max: 38,
-    setpoint_settable: true, chrono_temp_min: 6, chrono_temp_max: 38, commands: { on: true, off: true, reset_alarm: true },
+    setpoint_settable: true, chrono_supported: true, chrono_temp_min: 6, chrono_temp_max: 38, commands: { on: true, off: true, reset_alarm: true },
     hours_total: 1200, starts_total: 310, hours_p1: 100, hours_p2: 200, hours_p3: 300, hours_p4: 400, hours_p5: 200,
     pellets_total_kg: 2400, pellets_since_refill_kg: 8, pellets_remaining_kg: 12, pellets_cost_lifetime_eur: 912.5, power_real: 3,
     stove_type: 'I023', stove_model: 'Teodora Evo', matricola: 'X123', t_ambient: 20.5, t_smoke: 150,
@@ -47,9 +47,10 @@ export const config = (): Config => ({
   mqtt_host: '192.168.1.10', mqtt_port: 1883, mqtt_user: 'ha', mqtt_prefix: 'openxtraflame', mqtt_tls: false,
   stove_type: 3, stove_name: 'Salon', ha_discovery: true, publish_interval_ms: 5000,
   stove_types: [
-    { id: 1, name: 'I_CALD', models: [] },
-    { id: 3, name: 'I_CANAL_2', models: ['Terry Plus'] },
-    { id: 8, name: 'I_VENT', models: ['Teodora Evo', 'Amika'] },
+    { id: 1, name: 'I_CALD', status: STOVE_TABLE_STATUS.moduleTable, models: [] },
+    { id: 3, name: 'I_CANAL_2', status: STOVE_TABLE_STATUS.verified, models: ['Terry Plus'] },
+    { id: 8, name: 'I_VENT', status: STOVE_TABLE_STATUS.verified, models: ['Teodora Evo', 'Amika'] },
+    { id: 13, name: 'MCZ_MICRONOVA', status: STOVE_TABLE_STATUS.reported, models: [] },
   ],
   /* Le firmware dit I_VENT ; un autre nom ici prouve que la page lit celui du module au lieu de le recopier. */
   stove_type_default: 'I_VENT_2',
@@ -101,6 +102,9 @@ export interface FakeBox {
   routes: Route[];
   otaStates: OtaState[];         // les etats successifs que /ota/status rendra pendant un Pull
   stoveRefuses: boolean;         // les commandes du poele rendent 409
+  config: Partial<Config>;       // les champs que l'essai impose a /config.json
+  offline: boolean;              // la carte ne repond plus (elle est sur le launcher)
+  launcherInstalls: string;      // la version que le launcher laisse sur la carte (celle d'avant : il n'a pas pu)
   pullRefused: boolean;          // /ota/pull rend 400 (« url required »)
   stovePower: number | null;     // la puissance que /status.json rapporte, si l'essai l'impose
   stove: Partial<Status['stove']>;   // les champs du poele que l'essai impose a /status.json
@@ -118,7 +122,7 @@ export interface FakeBox {
 
 export function fakeBox(): FakeBox {
   const box: FakeBox = {
-    mikrobus: true, click: click(), calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false, pullRefused: false, stovePower: null,
+    mikrobus: true, click: click(), calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false, pullRefused: false, launcherInstalls: 'v0.2.0', config: {}, offline: false, stovePower: null,
     stove: {}, prTable: true, prWrite: false, alarms: null, techFails: false, chronoFailed: 0, chronoHold: null, chronoLost: false, settingHold: null,
     routes: [],
     hit: (method, path) => box.calls.filter(c => c.method === method && c.path === path),
@@ -133,7 +137,7 @@ export function fakeBox(): FakeBox {
       if (!route) { box.unknown.push(call); return new Response('not found', { status: 404 }); }
       box.calls.push(call);
       await route.wait?.();
-      if (route.lost?.()) throw new TypeError('Failed to fetch');
+      if (box.offline || route.lost?.()) throw new TypeError('Failed to fetch');
       const code = route.status?.(call) ?? 200;
       const reply = route.reply(call);
       return new Response(route.text ? String(reply) : JSON.stringify(reply), { status: code });
@@ -147,7 +151,7 @@ export function fakeBox(): FakeBox {
       if (box.stovePower !== null) s.stove.power = box.stovePower;
       return { ...s, stove: { ...s.stove, ...box.stove } };
     } },
-    { method: 'GET', path: '/config.json', reply: () => ({ ...config(), click_available: box.mikrobus }) },
+    { method: 'GET', path: '/config.json', reply: () => ({ ...config(), ...box.config, click_available: box.mikrobus }) },
     { method: 'POST', path: '/config.json', reply: ok },
     { method: 'POST', path: '/reboot', reply: ok },
     { method: 'POST', path: '/factory', reply: ok },
@@ -177,6 +181,7 @@ export function fakeBox(): FakeBox {
     { method: 'GET', path: '/ota/status', reply: () => ({ state: box.otaStates.shift() ?? OTA_STATE.rebooting, total: 1000, written: 500, message: '', version: 'v0.1.0' }) satisfies OtaStatus },
     { method: 'POST', path: '/ota/pull', reply: ok, status: () => (box.pullRefused ? 400 : 200) },
     { method: 'POST', path: '/ota/rollback', reply: ok },
+    { method: 'POST', path: '/ota/launcher', reply: () => { box.config.version = box.launcherInstalls; return { ok: true }; } },
     { method: 'GET', path: '/debug/uart', reply: () => ({ seq: 7, frames: [{ t_ms: 1200, dir: FRAME_DIR.rxRead, addr: 0x21, data: 4 }, { t_ms: 1210, dir: FRAME_DIR.txReply, addr: 0x21, data: 4 }] }) satisfies BusDump },
     { method: 'GET', path: '/debug/logs', reply: () => 'I (12) WEB: pret\nW (13) MN: lent\nE (14) MQTT: refuse\n', text: true },
     {

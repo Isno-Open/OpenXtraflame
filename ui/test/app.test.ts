@@ -348,7 +348,7 @@ describe('poele', () => {
     await go('stove/config');
     const select = app.find('#stove-model');
     const labels = select.findAll('option').map(o => o.text());
-    expect(labels).toEqual(['Aucun choix (I_VENT_2 par défaut)', 'Autre modèle I_CALD', 'Terry Plus (I_CANAL_2)', 'Autre modèle I_CANAL_2', 'Teodora Evo (I_VENT)', 'Amika (I_VENT)', 'Autre modèle I_VENT']);
+    expect(labels).toEqual(['Aucun choix (I_VENT_2 par défaut)', 'Autre modèle I_CALD', 'Terry Plus (I_CANAL_2)', 'Autre modèle I_CANAL_2', 'Teodora Evo (I_VENT)', 'Amika (I_VENT)', 'Autre modèle I_VENT', 'Autre modèle MCZ_MICRONOVA (relevé par un tiers, non vérifié)']);
     expect((select.element as HTMLSelectElement).selectedIndex).toBe(3);   // type 3 choisi, modele pas encore garde
     expect(app.text()).toContain('Table active : I_CANAL_2');
     await select.setValue('4');
@@ -383,6 +383,15 @@ describe('poele', () => {
 });
 
 describe('programmations', () => {
+  it('un type sans programmes declares (MCZ_MICRONOVA) : la page le dit et n\'ecrit rien', async () => {
+    box.stove = { chrono_supported: false };
+    await settle(5000);
+    await go('chrono');
+    expect(app.text()).toContain('Les programmes horaires ne sont pas déclarés pour ce type de poêle');
+    expect(app.findAll('button').some(b => b.text() === 'Enregistrer chrono')).toBe(false);
+    box.stove = {};
+    await settle(5000);
+  });
   it('lit le chrono, et ecrit les 4 programmes modifies', async () => {
     await go('chrono');
     expect(got('/api/chrono').length).toBeGreaterThan(0);
@@ -820,7 +829,8 @@ describe('systeme', () => {
 describe('contrat', () => {
   it('chaque route du faux module a ete appelee, et aucune inconnue', () => {
     expect(box.unknown).toEqual([]);
-    const missed = box.routes.filter(r => !box.calls.some(c => c.method === r.method && (typeof r.path === 'string' ? c.path === r.path : r.path.test(c.path))));
+    /* /ota/launcher : une carte installee par ISNO Launcher, essayee dans ota-launcher.test.ts. */
+    const missed = box.routes.filter(r => r.path !== '/ota/launcher' && !box.calls.some(c => c.method === r.method && (typeof r.path === 'string' ? c.path === r.path : r.path.test(c.path))));
     expect(missed.map(r => `${r.method} ${String(r.path)}`)).toEqual([]);
   });
 });
