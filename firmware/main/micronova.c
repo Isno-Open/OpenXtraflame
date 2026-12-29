@@ -615,6 +615,30 @@ static bool hist_pub_ok = false;
  * plus de 50 ms) : retentée aux ticks suivants, sans relire le poêle. */
 static bool hist_pub_due = false;
 
+/* Programmes horaires des canaux de ventilation (chrono_duct de la carte) :
+ * 2 canaux × (4 programmes × 9 octets + 4 activations) = 80 adresses qui ne
+ * changent que depuis la télécommande. Pas dans la liste froide (elle
+ * doublerait) : un tour les lit à la place de tours de la liste froide, comme
+ * l'historique, au démarrage puis quand la page les demande et que le dernier
+ * tour a plus de DUCT_STALE_MS. Lecture seule : rien n'est écrit. L'octet 10
+ * de chaque programme (sens inconnu) n'est pas lu. */
+#define DUCT_PROGS 4
+#define DUCT_PROG_BYTES 9
+#define DUCT_N (2 * DUCT_PROGS * (DUCT_PROG_BYTES + 1))
+#define DUCT_STALE_MS 600000
+#define DUCT_RETRY_MS 30000
+static uint16_t duct_addrs[DUCT_N];
+static int duct_n = 0;
+static volatile bool mn_duct_pending = false;
+static volatile bool mn_duct_wanted = false;   /* la page a demandé un chrono de canal */
+static bool duct_active = false;
+static int duct_idx = 0;
+static int duct_ok = 0;
+/* Un tour complet a abouti pour le type en service : la page peut afficher. */
+static volatile bool duct_loaded = false;
+static TickType_t duct_read_at = 0;
+static TickType_t duct_retry_at = 0;   /* 0 = rien prévu */
+
 /* Un registre est lu en continu s'il est dans la liste chaude ou dans la froide. */
 static bool mn_is_polled(uint16_t addr)
 {
@@ -730,6 +754,24 @@ static void build_poll_lists(stove_type_t t)
     hist_mismatch = 0;
     hist_retry_at = 0;
     mn_hist_pending = true;   /* nouveau type : relire son historique */
+
+    duct_n = 0;
+    for (int c = 0; c < 2; c++) {
+        if (m->chrono_duct[c] == SM_NA) continue;
+        for (int p = 0; p < DUCT_PROGS; p++)
+            for (int off = 0; off < DUCT_PROG_BYTES; off++)
+                duct_addrs[duct_n++] = (uint16_t)(m->chrono_duct[c] + 10 * p + off);
+        if (m->chrono_duct_en[c] != SM_NA)
+            for (int p = 0; p < DUCT_PROGS; p++)
+                duct_addrs[duct_n++] = (uint16_t)(m->chrono_duct_en[c] + p);
+    }
+    duct_idx = 0;
+    duct_ok = 0;
+    duct_active = false;
+    duct_loaded = false;      /* les programmes lus étaient ceux de l'autre type */
+    duct_retry_at = 0;
+    mn_duct_wanted = false;
+    mn_duct_pending = duct_n > 0;
 
     poll_lists_type = t;
     ESP_LOGI(TAG, "poll lists for %s: %d hot, %d cold", m->name, hot_n, poll_list_count);
@@ -1103,6 +1145,20 @@ static void mn_slave_task(void *arg)
         } else if (mn_hist_pending) {
             hist_pub_due = false;
         }
+        /* Chrono des canaux : nouvelle tentative prévue, ou demande de la page
+         * alors que le dernier tour complet a plus de DUCT_STALE_MS. Une
+         * demande pendant un tour n'en relance pas un autre. */
+        if (duct_n > 0 && !duct_active && !mn_duct_pending) {
+            const TickType_t now = xTaskGetTickCount();
+            if (duct_retry_at != 0 && (int32_t)(now - duct_retry_at) >= 0) {
+                duct_retry_at = 0;
+                mn_duct_pending = true;
+            } else if (mn_duct_wanted && duct_loaded
+                       && now - duct_read_at >= pdMS_TO_TICKS(DUCT_STALE_MS)) {
+                mn_duct_pending = true;
+            }
+        }
+        mn_duct_wanted = false;
         if (hot_turn && hot_n > 0) {
             mn_do_transaction(0x00, hot_addrs[hot_idx % hot_n], 0);
             hot_idx = (hot_idx + 1) % hot_n;
@@ -1147,6 +1203,29 @@ static void mn_slave_task(void *arg)
                  * et qu'aucune alarme n'a redemandé un tour pendant celui-ci :
                  * le tour redemandé publiera. */
                 hist_pub_due = stable && !mn_hist_pending;
+            }
+        } else if ((duct_active || mn_duct_pending) && duct_n > 0) {
+            /* Chrono des canaux : ce tour-ci à la place de la liste froide,
+             * jusqu'à ce que les duct_n adresses soient lues. Affiché par la
+             * page seulement après un tour où toutes ont répondu. */
+            if (!duct_active) {
+                duct_active = true;
+                mn_duct_pending = false;
+                duct_idx = 0;
+                duct_ok = 0;
+            }
+            uint16_t da = duct_addrs[duct_idx];
+            if (mn_do_transaction(0x00, da, 0) && mn_ram_known_flag[da]) duct_ok++;
+            if (++duct_idx >= duct_n) {
+                duct_idx = 0;
+                duct_active = false;
+                if (duct_ok == duct_n) {
+                    duct_loaded = true;
+                    duct_read_at = xTaskGetTickCount();
+                    duct_retry_at = 0;
+                } else {
+                    duct_retry_at = xTaskGetTickCount() + pdMS_TO_TICKS(DUCT_RETRY_MS);
+                }
             }
         } else if (poll_list_count > 0) {
             uint16_t addr = poll_list[poll_idx % poll_list_count];
@@ -2024,6 +2103,66 @@ char *mn_chrono_json(void)
         }
         xSemaphoreGive(mn_mutex);
     }
+    cJSON_AddItemToObject(o, "programs", progs);
+    char *s = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    return s;
+}
+
+int mn_chrono_ducts(void)
+{
+    const stove_map_t *m = mn_stove_map();
+    if (m->chrono_duct[0] == SM_NA) return 0;
+    return m->chrono_duct[1] == SM_NA ? 1 : 2;
+}
+
+/* Les 4 programmes du canal duct (1 ou 2), lus par le dernier tour (pas de
+ * consigne ni de puissance : un programme de canal n'en a pas). NULL si le type
+ * n'a pas ce canal ; "loaded": false tant qu'aucun tour complet n'a abouti.
+ * Chaque appel est une demande de la page : un tour plus vieux que
+ * DUCT_STALE_MS est relu. Un jour ou un programme compte comme actif seulement
+ * à 1 : 255 est un jour jamais réglé, que la télécommande affiche OFF. */
+char *mn_duct_chrono_json(int duct)
+{
+    static const char *day_names[7] = {"lun","mar","mer","jeu","ven","sam","dim"};
+    const stove_map_t *m = mn_stove_map();   /* hors mutex */
+    if (duct < 1 || duct > 2 || m->chrono_duct[duct - 1] == SM_NA) return NULL;
+    const uint16_t base0 = m->chrono_duct[duct - 1];
+    const uint16_t en0 = m->chrono_duct_en[duct - 1];
+    mn_duct_wanted = true;
+    cJSON *o = cJSON_CreateObject();
+    bool loaded = false;   /* mutex occupé : "loaded": false, la page relira */
+    cJSON *progs = cJSON_CreateArray();
+    if (duct_loaded && xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+        for (int i = 0; i < DUCT_PROGS; i++) {
+            const uint16_t base = (uint16_t)(base0 + 10 * i);
+            cJSON *p = cJSON_CreateObject();
+            cJSON_AddNumberToObject(p, "id", i + 1);
+            cJSON_AddBoolToObject(p, "enabled", en0 != SM_NA && mn_ram_shadow[en0 + i] == 1);
+            uint8_t sraw = mn_ram_shadow[base + 0];
+            uint8_t praw = mn_ram_shadow[base + 1];
+            char sfmt[8], pfmt[8];
+            mn_chrono_time_fmt(sraw, sfmt, sizeof(sfmt));
+            mn_chrono_time_fmt(praw, pfmt, sizeof(pfmt));
+            cJSON_AddStringToObject(p, "start",     sfmt);
+            cJSON_AddStringToObject(p, "stop",      pfmt);
+            cJSON_AddNumberToObject(p, "start_raw", sraw);
+            cJSON_AddNumberToObject(p, "stop_raw",  praw);
+            cJSON *days = cJSON_CreateArray();
+            for (int d = 0; d < 7; d++) {
+                cJSON *day = cJSON_CreateObject();
+                cJSON_AddStringToObject(day, "name",    day_names[d]);
+                cJSON_AddBoolToObject  (day, "enabled", mn_ram_shadow[base + 2 + d] == 1);
+                cJSON_AddItemToArray(days, day);
+            }
+            cJSON_AddItemToObject(p, "days", days);
+            cJSON_AddItemToArray(progs, p);
+        }
+        xSemaphoreGive(mn_mutex);
+        loaded = true;
+    }
+    cJSON_AddBoolToObject(o, "loaded", loaded);
+    cJSON_AddBoolToObject(o, "read_only", true);
     cJSON_AddItemToObject(o, "programs", progs);
     char *s = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);

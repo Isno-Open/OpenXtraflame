@@ -10,7 +10,10 @@
 // La barre d'enregistrement reste en bas de l'ecran et compte les modifications pas encore envoyees.
 //
 // duct : 0 pour le chrono du poele, 1 ou 2 pour celui d'un canal de ventilation (meme ecran, sans consigne ni
-// puissance : un programme de canal n'a que ses heures, ses jours et son activation ; GET/POST /api/chrono?duct=N).
+// puissance : un programme de canal n'a que ses heures, ses jours et son activation ; GET /api/chrono?duct=N). Le
+// firmware le rend en lecture seule (read_only) tant que l'ecriture de la banque EEPROM 1 n'a pas ete essayee sur un
+// poele : l'ecran montre alors les programmes sans rien proposer de modifier. loaded faux : le module ne les a pas
+// encore lus, l'ecran reste sur « Chargement... » et redemande a la relecture suivante.
 import { computed, onActivated, onDeactivated, onUnmounted, ref } from 'vue';
 import api from '../api/index';
 import type { ChronoProgram, ChronoProgramUpdate } from '../api/types';
@@ -32,6 +35,7 @@ const idp = props.duct ? `can${props.duct}` : 'chrono';
 const REFRESH_MS = 10000;
 const RELOAD_AFTER_SAVE_MS = 2000;
 const programs = ref<ChronoProgram[] | null>(null);
+const readOnly = ref(false);
 const result = ref('');
 /* Modifs pas encore enregistrees : la relecture automatique ne doit pas les ecraser. Remis a faux par le
    rechargement manuel (on abandonne les modifs) et des qu'un enregistrement reussit, sauf si une modif a ete faite
@@ -59,12 +63,14 @@ const selected = ref<number | null>(null);
 async function load(): Promise<void> {
   if (dirty) return;
   const d = await api.chrono(props.duct).catch(() => null);
-  if (!d || dirty) return;   // une modif pendant la lecture
+  if (!d || dirty || d.loaded === false) return;   // une modif pendant la lecture, ou pas encore lu par le module
+  readOnly.value = d.read_only === true;
   programs.value = d.programs;
   snapshot.value = new Map(d.programs.map(p => [p.id, fields(p)]));
   if (selected.value === null) selected.value = (d.programs.find(p => p.enabled) ?? d.programs[0])?.id ?? null;
 }
 function dialChange(id: number, field: TimeField, value: string): void {
+  if (readOnly.value) return;
   const p = programs.value?.find(x => x.id === id);
   if (p) setTime(p, field, value);
 }
@@ -175,7 +181,7 @@ function fieldCount(p: ChronoProgram): string {
 }
 
 async function save(): Promise<void> {
-  if (!programs.value) return;
+  if (!programs.value || readOnly.value) return;
   const sent = edits;
   /* Ce qui part : si l'envoi reussit, c'est la nouvelle reference de la barre, sans attendre la relecture (une
      modif faite entre-temps la retarde). Sinon, revenir a 3 apres avoir envoye 4 ne compterait pour rien. */
@@ -201,7 +207,7 @@ async function save(): Promise<void> {
   const say = (text: string): void => { if (edits === sent) result.value = text; };
   result.value = t('Envoi...');
   try {
-    const r = await api.saveChrono(payload, props.duct);
+    const r = await api.saveChrono(payload);
     /* Une ecriture refusee par le module (file pleine, valeur hors bornes) : les modifs restent dans la page. */
     say(r.ok ? t('{0} écritures', r.writes)
       : r.failed ? t('{0} écritures non envoyées au poêle : enregistre à nouveau', r.failed) : t('erreur'));
@@ -228,7 +234,7 @@ onUnmounted(stop);
 
 <template>
   <OpCard :title="duct ? t('Chrono du canal {0}', duct) : t('Chrono programmateur hebdo')"
-          :sub="duct ? t('Quand la ventilation du canal {0} fonctionne. Les programmes enregistrés sont écrits dans le poêle.', duct) : t('Les programmes enregistrés sont écrits dans le poêle.')">
+          :sub="duct ? t('Quand la ventilation du canal {0} fonctionne. Programmes lus dans le poêle : pour l\'instant ils se règlent à la télécommande.', duct) : t('Les programmes enregistrés sont écrits dans le poêle.')">
     <!-- chrono_supported vaut pour le chrono du poele ; celui d'un canal est declare a part (chrono_ducts). -->
     <p v-if="!duct && state.status?.stove.chrono_supported === false" class="hint">{{ t('Les programmes horaires ne sont pas déclarés pour ce type de poêle : rien ne s\'y écrit.') }}</p>
     <p v-else-if="!programs" class="hint">{{ t('Chargement...') }}</p>
@@ -246,7 +252,7 @@ onUnmounted(stop);
           <header class="head">
             <button type="button" class="name" :aria-pressed="selected === p.id" :aria-expanded="selected === p.id"
                     :title="t('Régler sur le cadran')" @click="selected = p.id">P{{ p.id }}</button>
-            <OpSwitch v-model="p.enabled" @update:model-value="edited">{{ p.enabled ? t('Actif') : t('Non actif') }}</OpSwitch>
+            <OpSwitch v-model="p.enabled" :disabled="readOnly" @update:model-value="edited">{{ p.enabled ? t('Actif') : t('Non actif') }}</OpSwitch>
             <button v-if="selected !== p.id" type="button" class="peek" @click="selected = p.id">
               <span class="summary">{{ summary(p) }}</span><span class="chev" aria-hidden="true" />
             </button>
@@ -255,7 +261,7 @@ onUnmounted(stop);
 
           <div v-show="selected === p.id" class="body">
             <p class="range">{{ summary(p) }}</p>
-            <div class="grid" :class="fieldCount(p)">
+            <div v-if="!readOnly" class="grid" :class="fieldCount(p)">
               <OpField v-for="f in TIME_FIELDS" :key="f.field" :label="t(f.label)" :control="`${idp}-${p.id}-${f.field}`">
                 <div class="time">
                   <select :id="`${idp}-${p.id}-${f.field}`" :value="hourOf(p[f.field])" :disabled="p[f.field] === OFF" class="op-input"
@@ -293,13 +299,13 @@ onUnmounted(stop);
               </OpField>
             </div>
             <div class="days">
-              <OpChip v-for="(d, i) in p.days" :key="i" :on="d.enabled" @click="d.enabled = !d.enabled; edited()">{{ firmwareText(d.name) }}</OpChip>
+              <OpChip v-for="(d, i) in p.days" :key="i" :on="d.enabled" :disabled="readOnly" @click="d.enabled = !d.enabled; edited()">{{ firmwareText(d.name) }}</OpChip>
             </div>
-            <div class="presets">
+            <div v-if="!readOnly" class="presets">
               <button v-for="pr in PRESETS" :key="pr.label" type="button" class="preset" :class="{ on: isPreset(p, pr.days) }"
                       @click="setDays(p, pr.days)">{{ t(pr.label) }}</button>
             </div>
-            <div class="copy">
+            <div v-if="!readOnly" class="copy">
               <span>{{ t('Copier sur') }}</span>
               <button v-for="o in programs.filter(x => x.id !== p.id)" :key="o.id" type="button" class="preset"
                       @click="copyTo(p, o.id)">P{{ o.id }}</button>
@@ -311,10 +317,10 @@ onUnmounted(stop);
 
     <footer v-if="duct || state.status?.stove.chrono_supported !== false" class="savebar">
       <span class="state" :class="{ pending: changes > 0 }" role="status">
-        {{ result || (changes > 0 ? t('{0} modifications non enregistrées', changes) : t('Aucune modification')) }}
+        {{ readOnly ? t('Lecture seule') : result || (changes > 0 ? t('{0} modifications non enregistrées', changes) : t('Aucune modification')) }}
       </span>
       <OpButton :variant="BUTTON.ghost" @click="reload">{{ t('Recharger depuis poêle') }}</OpButton>
-      <OpButton :variant="BUTTON.primary" :disabled="!programs" @click="save">{{ t('Enregistrer chrono') }}</OpButton>
+      <OpButton v-if="!readOnly" :variant="BUTTON.primary" :disabled="!programs" @click="save">{{ t('Enregistrer chrono') }}</OpButton>
     </footer>
   </OpCard>
 </template>
