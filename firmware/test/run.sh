@@ -60,12 +60,16 @@ need "stored = mn_set_ram((mn_ram_addr_t)reg_addr, is_write ? value_to_write : v
 need "stable = hist_last_ok && memcmp(cur, hist_last, HIST_N) == 0;" "un tour de l'historique du poêle est publié sans être comparé au précédent"
 need "hist_pub_due = stable && !mn_hist_pending;" "un tour de l'historique du poêle qui diffère du précédent est publié"
 need "if (!mn_snapshot.online) mn_hist_pending = true;" "l'historique du poêle n'est pas relu quand le poêle répond de nouveau après une coupure"
-# Chrono des canaux : affiché une fois chaque adresse lue au moins une fois, les
-# manquantes relues seules (le bus perd une lecture sur 40 : exiger un tour sans
-# faute laissait la page en chargement), et jamais écrit.
-need "for (int i = 0; i < duct_n && all; i++) all = mn_ram_known_flag[duct_addrs[i]] != 0;" "le chrono des canaux est affiché avant que chaque adresse soit lue"
-need "while (duct_skip_known && duct_idx < duct_hi && mn_ram_known_flag[duct_addrs[duct_idx]]) duct_idx++;" "un tour de complément du chrono des canaux relit tout"
-need "duct_skip_known = duct_fill;" "un tour sans faute est de nouveau exigé pour le chrono des canaux"
+# Chrono des canaux : une relecture compte les adresses qui ont répondu PENDANT
+# elle (pas celles connues d'avant : revue PR #62), les manquantes sont relues
+# seules (le bus perd une lecture sur 40 : exiger un tour sans faute laissait la
+# page en chargement), chaque canal a son âge, et rien n'est écrit.
+need "if (!duct_tour_fill) for (int i = lo; i < duct_hi; i++) duct_got[i] = 0;" "une relecture du chrono des canaux compte les réponses d'une relecture précédente"
+need "duct_got[duct_idx] = mn_do_transaction(0x00, da, 0) && mn_ram_known_flag[da];" "une adresse du chrono des canaux qui ne répond pas compte comme relue"
+need "for (int i = duct_seg[c]; i < duct_seg[c + 1] && all; i++) all = duct_got[i] != 0;" "un canal passe pour relu avant que chacune de ses adresses ait répondu"
+need "while (duct_tour_fill && duct_idx < duct_hi && duct_got[duct_idx]) duct_idx++;" "un complément du chrono des canaux relit tout, ou relit ce qui a répondu"
+need "(xTaskGetTickCount() - duct_read_at[c])" "l'âge du chrono d'un canal n'est pas le sien"
+need "duct_read_at[c] = now;" "relire un canal rajeunit l'autre"
 duct_json=$(awk 'index($0, "char *mn_duct_chrono_json(int duct, bool refresh)") == 1 {p=1} p{print} p&&/^}/{exit}' "$mc")
 [ -n "$duct_json" ] && ! printf '%s\n' "$duct_json" | grep -Eq "mn_write|mn_enqueue|mn_set_ram|mn_do_transaction" \
     || { echo "ÉCHEC : la lecture du chrono des canaux écrit ou touche le bus"; fail=1; }
