@@ -144,6 +144,7 @@
     }
   },
   "firmware": {
+    "al_hist": "0xC0",
     "unread": {"RAM_T_CAMERA_ADDR": "0x340 est hors de la plage RAM que le firmware lit (0x00 à 0xFF)."}
   }
 }

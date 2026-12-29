@@ -4,6 +4,7 @@
 
 #include <string.h>
 #include "config_nvs.h"
+#include "card_code.h"
 #include "nvs_flash.h"
 #include "nvs.h"
 #include "esp_log.h"
@@ -233,6 +234,28 @@ bool config_nvs_adopt_launcher_wifi(app_config_t *cfg)
         return false;
     }
 
+    if (!config_nvs_adopt_wifi(cfg, ssid, pass)) {
+        return false;
+    }
+    ESP_LOGI(TAG, "reseau repris du launcher ISNO");   /* jamais le nom ni la clef */
+    return true;
+}
+
+bool config_nvs_card_code(char *out, size_t cap)
+{
+    if (out == NULL || cap == 0) return false;
+    out[0] = '\0';
+    nvs_handle_t h;
+    if (nvs_open(CARD_CODE_NVS_NS, NVS_READONLY, &h) != ESP_OK) return false;
+    size_t len = cap;
+    const bool ok = nvs_get_str(h, CARD_CODE_NVS_KEY, out, &len) == ESP_OK && card_code_valid(out);
+    nvs_close(h);
+    if (!ok) out[0] = '\0';
+    return ok;
+}
+
+bool config_nvs_adopt_wifi(app_config_t *cfg, const char *ssid, const char *pass)
+{
     /* On travaille sur une copie : `cfg` ne change que si l'enregistrement a tenu, sinon
      * le reseau servirait ce demarrage-ci puis serait redemande au suivant. */
     static app_config_t next;   /* ~1 Ko : hors de la pile de la tache principale */
@@ -244,7 +267,6 @@ bool config_nvs_adopt_launcher_wifi(app_config_t *cfg)
         return false;
     }
     *cfg = next;
-    ESP_LOGI(TAG, "reseau repris du launcher ISNO");   /* jamais le nom ni la clef */
     return true;
 }
 

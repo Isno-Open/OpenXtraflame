@@ -140,5 +140,8 @@
       "CORRENTE_MAX_BIT": "0xC1",
       "BULBO_ON_VALUE": "0x00"
     }
+  },
+  "firmware": {
+    "al_hist": "0x1C0"
   }
 }

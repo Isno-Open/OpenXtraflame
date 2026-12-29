@@ -26,6 +26,8 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     endif()
     # gen_board.py compare aussi une copie a son original fige (boards/reference/) : tout
     # ce qu'il lit refait la configuration quand il change.
+    # Le meme chemin, ecrit pareil, que celui donne a OpenIsnoClick (../CMakeLists.txt) : ninja refuse deux ecritures.
+    get_filename_component(BOARD_JSON "${BOARD_JSON}" ABSOLUTE)
     file(GLOB BOARD_REFS "${CMAKE_CURRENT_LIST_DIR}/../../boards/reference/*.json")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${BOARD_JSON}" "${CMAKE_CURRENT_LIST_DIR}/../../tools/gen_board.py"
                  "${CMAKE_CURRENT_LIST_DIR}/../../tools/check_board_reference.py" ${BOARD_REFS})
@@ -77,6 +79,7 @@ idf_component_register(
         "config_nvs.c"
         "wifi_bridge.c"
         "mdns_name.c"
+        "card_code.c"
         "mqtt_bridge.c"
         "cloud_bridge.c"
         "cloud_rest.c"
@@ -93,6 +96,8 @@ idf_component_register(
         "alarm_log.c"
         "pellet_forecast.c"
         "params_diff.c"
+        "click.c"
+        "entities.c"
     INCLUDE_DIRS
         "."
         "${BOARD_HDR_DIR}"
@@ -122,4 +127,12 @@ idf_component_register(
         esp_driver_ledc
         esp_timer
         espressif__cjson
+        openisnoclick        # carte Click du mikroBUS (sous-module click/)
+        espressif__network_provisioning
+        bt
 )
+
+# La mise en reseau Bluetooth, seulement dans une image qui a le Bluetooth (sdkconfig.ble).
+if(CONFIG_BT_ENABLED)
+    target_sources(${COMPONENT_LIB} PRIVATE "ble_prov.c")
+endif()

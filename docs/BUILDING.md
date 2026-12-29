@@ -14,6 +14,7 @@ lui, CMake s'arrête et le dit.
 
 ```bash
 git submodule update --init ui/shared   # isno-ui, les composants communs ISNO
+git submodule update --init click       # OpenIsnoClick, les cartes Click du mikroBUS
 tools/build_ui.sh                       # npm s'il est installé, sinon Docker
 ```
 

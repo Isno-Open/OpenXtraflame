@@ -746,6 +746,12 @@
           "description": "Horloge du poêle, 6 octets BCD consécutifs en EEPROM : jour de semaine, heure, minute, jour, mois, année.",
           "$ref": "#/$defs/eeprom_address"
         },
+        "al_hist": {
+          "x-field": "al_hist",
+          "x-kind": "eeprom",
+          "description": "Historique d'alarmes du poêle, les 5 dernières, la plus récente d'abord : les codes sont en EEPROM 0xE0 à 0xE4 (banque 0 pour tous les types) ; minute, heure et jour du mois (octets simples, pas du BCD) à al_hist +0 à 4, +5 à 9 et +10 à 14. Dans la banque du compteur d'heures : 0xC0 en banque 0, 0x1C0 en banque 1. Vérifié sur I_VENT (Teodora Evo, 0xC0) et I_CANAL_2 (Terry Plus, 0x1C0) en 2026-12 ; les autres types suivent la même règle sans relevé. Absent : l'historique n'est pas lu.",
+          "$ref": "#/$defs/eeprom_address"
+        },
         "fumes_fan": {
           "x-field": "fumes_fan",
           "description": "Extracteur de fumées, vitesse mesurée : tr/min = octet × 10 + fumes_rpm_offset.",

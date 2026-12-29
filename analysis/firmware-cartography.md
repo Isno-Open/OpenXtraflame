@@ -191,7 +191,11 @@ Framing                = SLIP protocol (=SLIP_tx_one_char visible)
 
 **Cable poêle SERIAL 4-pin (=jaune/blanc/vert/marron) :**
 
-Convention Micronova identifiée par test empirique :
+> ⚠️ **Couleurs corrigées le 23/12/2026.** Sur le câble Extraflame de la Teodora Evo, la ligne de données est le fil
+> **blanc** : vérifié avec l'ISNO Link, qui dialogue avec le poêle par ce seul fil. Les rôles des trois autres fils
+> notés ici sont des suppositions de juillet, jamais mesurées. Mesurer au multimètre avant de brancher quoi que ce soit.
+
+Convention supposée en juillet 2026 :
 | Wire couleur | Pin (=gauche vers droite) | Fonction probable       |
 |--------------|---------------------------|-------------------------|
 | 🟢 VERT      | 1                         | GND                     |
