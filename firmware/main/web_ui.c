@@ -28,6 +28,7 @@
 #include "micronova.h"
 #include "bus_scan.h"
 #include "ota.h"
+#include "launcher_update.h"
 #include "log_ring.h"
 #include "alarm_history.h"
 #include "params_diff.h"
@@ -324,6 +325,8 @@ static esp_err_t handle_config_get(httpd_req_t *req)
      * voit proposer aucune. */
     cJSON_AddStringToObject(o, "target", TARGET_NAME);
     cJSON_AddStringToObject(o, "ota_asset", OTA_ASSET_NAME);
+    cJSON_AddBoolToObject(o, "ota_by_launcher", ota_by_launcher());   /* la page OTA renvoie alors au launcher */
+    cJSON_AddBoolToObject(o, "launcher_update", launcher_update_offered());   /* et lui confie la mise à jour, s'il sait la faire */
     char *out = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     httpd_resp_set_type(req, "application/json");
@@ -486,6 +489,9 @@ static esp_err_t handle_factory(httpd_req_t *req)
     return ESP_OK;
 }
 
+/* Refus d'une mise à jour sur une carte installée par ISNO Launcher (ota_by_launcher, ota.h). */
+static const char OTA_LAUNCHER_REFUSAL[] = "les mises à jour de cette carte viennent d'ISNO Launcher";
+
 /* POST /ota/upload : streamed firmware binary -> inactive OTA slot, then reboot */
 static esp_err_t handle_ota_upload(httpd_req_t *req)
 {
@@ -493,6 +499,7 @@ static esp_err_t handle_ota_upload(httpd_req_t *req)
     if (total <= 0) {
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "empty body");
     }
+    if (ota_by_launcher()) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, OTA_LAUNCHER_REFUSAL);
     if (ota_upload_begin(total) != ESP_OK) {
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "ota begin failed");
     }
@@ -1339,8 +1346,17 @@ static esp_err_t handle_history_alarms(httpd_req_t *req)
     return r;
 }
 
+/* POST /ota/launcher : la carte repart sur ISNO Launcher, qui prend la dernière image au hub, l'installe et relance. */
+static esp_err_t handle_ota_launcher(httpd_req_t *req)
+{
+    if (!ota_ask_launcher()) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, OTA_LAUNCHER_REFUSAL);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
 static esp_err_t handle_ota_pull(httpd_req_t *req)
 {
+    if (ota_by_launcher()) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, OTA_LAUNCHER_REFUSAL);
     char buf[512];
     if (read_body(req, buf, sizeof(buf)) != ESP_OK) {
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "read body");
@@ -1440,6 +1456,7 @@ esp_err_t web_ui_start(app_config_t *cfg)
         { .uri = "/ota/upload",           .method = HTTP_POST, .handler = handle_ota_upload,   },
         { .uri = "/ota/rollback",         .method = HTTP_POST, .handler = handle_ota_rollback, },
         { .uri = "/ota/pull",             .method = HTTP_POST, .handler = handle_ota_pull,     },
+        { .uri = "/ota/launcher",         .method = HTTP_POST, .handler = handle_ota_launcher, },
         { .uri = "/debug/uart",           .method = HTTP_GET,  .handler = handle_debug_uart,   },
         { .uri = "/debug/logs",           .method = HTTP_GET,  .handler = handle_debug_logs,   },
         { .uri = "/debug/ram",            .method = HTTP_GET,  .handler = handle_debug_ram,    },
