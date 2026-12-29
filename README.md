@@ -291,7 +291,7 @@ Le plus utile est un essai sur un modèle de poêle qui n'a pas encore été vé
 [discussions](https://github.com/Isno-Open/OpenXtraflame/discussions).
 
 Merci à [@Zippos92](https://github.com/Zippos92) pour une grande part de l'interface, le montage à optocoupleurs et les relevés
-de la Terry Plus.
+de la Terry Plus. Mainteneur du projet avec moi : vous pouvez [soutenir son travail sur Ko-fi](https://ko-fi.com/zippos92).
 
 ## Licence
 
