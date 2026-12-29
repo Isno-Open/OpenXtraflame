@@ -666,6 +666,48 @@ describe('programmations', () => {
     box.stove = {};
     await settle(5000);
   });
+  it('sans canal declare par le type, une seule section : pas de barre', async () => {
+    await go('chrono');
+    expect(app.find('.op-subtabs').exists()).toBe(false);
+    expect(got('/api/chrono').every(c => c.query === undefined)).toBe(true);
+  });
+  it('canaux de ventilation : une section par canal, le chrono du canal sans consigne ni puissance, ecrit avec son numero', async () => {
+    box.stove = { chrono_ducts: 2 };
+    await settle(5000);
+    await go('chrono');
+    expect(app.findAll('.op-subtabs .subtab').map(b => b.text())).toEqual(['Poêle', 'Canal 1', 'Canal 2']);
+    await go('chrono/can1');
+    expect(got('/api/chrono').at(-1)?.query).toBe('duct=1');
+    expect(app.text()).toContain('Chrono du canal 1');
+    expect(app.find('#can1-1-start').exists()).toBe(true);
+    expect(app.find('#can1-1-temp').exists()).toBe(false);
+    expect(app.find('#can1-1-power').exists()).toBe(false);
+    expect(app.find('.chrono-dial .c-range').text()).toBe('18:00 → 22:00');
+    const sunday = app.findAll('.program button.op-chip').filter(b => b.text() === 'dim');
+    await sunday[0]!.trigger('click');   // P1, dimanche : retire
+    await click('Enregistrer chrono');
+    const body = posted('/api/chrono').at(-1)?.body;
+    expect(body).toMatchObject({ duct: 1, programs: [{ id: 1, enabled: true, start: '18:00', stop: '22:00', days: [true, true, true, true, true, true, false] }, { id: 2 }, { id: 3 }, { id: 4 }] });
+    const first: unknown = (body as { programs: unknown[] }).programs[0];
+    expect(Object.keys(first as object)).not.toContain('temp_c');
+    expect(Object.keys(first as object)).not.toContain('power');
+    await settle(3000);
+  });
+  it('une saisie sur un canal reste quand on passe a un autre chrono, et ne se melange pas avec lui', async () => {
+    await go('chrono/can2');
+    expect(got('/api/chrono').at(-1)?.query).toBe('duct=2');
+    await app.find('.program .op-switch input').setValue(true);   // canal 2, P1 : active
+    expect(app.find('.savebar .state').text()).toBe('1 modifications non enregistrées');
+    await go('chrono/main');
+    expect(app.find('.savebar .state').text()).not.toContain('modifications non enregistrées');   // le chrono du poele n'a rien
+    expect(app.find('#can2-1-start').exists()).toBe(false);
+    await go('chrono/can2');
+    await settle(15000);
+    expect(app.find('.savebar .state').text()).toBe('1 modifications non enregistrées');
+    await click('Recharger depuis poêle');
+    box.stove = {};
+    await settle(5000);
+  });
 });
 
 describe('a propos', () => {

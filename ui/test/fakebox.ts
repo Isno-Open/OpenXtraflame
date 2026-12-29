@@ -8,7 +8,7 @@ import type {
   Release, Status, StoveModel, TechParams, TechWriteReply,
 } from '../src/api/types';
 
-export interface Call { method: string; path: string; body: unknown }
+export interface Call { method: string; path: string; body: unknown; query?: string }   // query : « duct=1 », sans le ?
 interface Route { method: string; path: string | RegExp; reply: (call: Call) => unknown; status?: (call: Call) => number; text?: boolean;
   wait?: () => Promise<void> | null; lost?: () => boolean }
 
@@ -63,12 +63,22 @@ export const config = (): Config => ({
   version: 'v0.1.0', idf_version: 'v6.1', target: 'isno-super', ota_asset: OTA_ASSET,
 } satisfies Config);
 
+const DAY_NAMES = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'];
 const chrono = (): Chrono => ({
   programs: [1, 2, 3, 4].map(id => ({
     id, enabled: id === 1, start: id === 3 ? 'OFF' : '06:30', stop: '08:00', start_raw: 39, stop_raw: 48, temp_c: 21, power: 3,
-    days: ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'].map((name, i) => ({ name, enabled: i < 5 })),
+    days: DAY_NAMES.map((name, i) => ({ name, enabled: i < 5 })),
   })),
 } satisfies Chrono);
+/* Le chrono d'un canal (?duct=1 ou 2) : heures, jours et activation, sans consigne ni puissance. Canal 1 : P1 de 18:00
+   a 22:00 tous les jours ; canal 2 : rien d'actif. */
+const ductChrono = (duct: number): Chrono => ({
+  programs: [1, 2, 3, 4].map(id => ({
+    id, enabled: duct === 1 && id === 1, start: '18:00', stop: '22:00', start_raw: 108, stop_raw: 132,
+    days: DAY_NAMES.map(name => ({ name, enabled: true })),
+  })),
+} satisfies Chrono);
+const ductOf = (c: Call): number => Number(new URLSearchParams(c.query ?? '').get('duct') ?? 0);
 
 /* Pr01 (0x40) a 15, Pr04-Pr08 tres bas (diagnostic « coclea »), le reste a sa valeur factory. */
 const techParams = (prTable: boolean, prWrite: boolean): TechParams => ({
@@ -125,11 +135,13 @@ export function fakeBox(): FakeBox {
     hit: (method, path) => box.calls.filter(c => c.method === method && c.path === path),
     fetch: async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      const path = url.startsWith('http') && !url.startsWith(location.origin) ? url : new URL(url, location.origin).pathname;
+      const local = !(url.startsWith('http') && !url.startsWith(location.origin));
+      const path = local ? new URL(url, location.origin).pathname : url;
+      const query = local ? new URL(url, location.origin).search.slice(1) : '';
       const method = (init?.method ?? 'GET').toUpperCase();
       const raw = init?.body;
       const body = typeof raw === 'string' ? JSON.parse(raw) : raw ?? null;
-      const call: Call = { method, path, body };
+      const call: Call = { method, path, body, ...(query ? { query } : {}) };
       const route = box.routes.find(r => r.method === method && (typeof r.path === 'string' ? r.path === path : r.path.test(path)));
       if (!route) { box.unknown.push(call); return new Response('not found', { status: 404 }); }
       box.calls.push(call);
@@ -166,7 +178,7 @@ export function fakeBox(): FakeBox {
     { method: 'GET', path: '/api/click/catalog', reply: () => ({ clicks: [{ id: 'ambient6-click', name: 'Ambient 6 Click' }] }) satisfies ClickCatalog },
     { method: 'POST', path: '/mqtt/test', reply: () => ({ ok: false, message: 'Broker : refuse (CONNACK=5)' }) satisfies MqttTestReply },
     { method: 'GET', path: '/mqtt/discover', reply: () => ({ host: '192.168.1.20', port: 1884 }) satisfies MqttDiscovery },
-    { method: 'GET', path: '/api/chrono', reply: chrono },
+    { method: 'GET', path: '/api/chrono', reply: c => (ductOf(c) ? ductChrono(ductOf(c)) : chrono()) },
     { method: 'POST', path: '/api/chrono', reply: () => ({ ok: box.chronoFailed === 0, writes: 3, failed: box.chronoFailed }) satisfies ChronoReply,
       wait: () => box.chronoHold, lost: () => box.chronoLost },
     { method: 'GET', path: '/api/params/tech', reply: () => techParams(box.prTable, box.prWrite), status: () => (box.techFails ? 500 : 200) },

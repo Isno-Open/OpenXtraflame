@@ -3,6 +3,7 @@
 // programme choisi a deux poignees (debut, fin) qu'on tire au doigt, a la souris, ou aux fleches du clavier. Le pas
 // est celui du poele : 10 minutes (octet en dizaines de minutes, 0..143, 144 = OFF). Une heure OFF n'a pas de
 // position sur le cadran : pas d'arc ni de poignee pour elle, la case OFF de la liste reste le seul reglage.
+// Un programme sans consigne (chrono d'un canal de ventilation) montre ses heures au centre, a la place.
 import { computed, ref } from 'vue';
 import type { ChronoProgram } from '../../api/types';
 import { t } from '../../i18n/index';
@@ -128,7 +129,7 @@ function key(field: 'start' | 'stop', m: number, ev: KeyboardEvent): void {
     <g class="center">
       <template v-if="current">
         <text class="c-head" :x="C" :y="C - 46">P{{ current.id }} · {{ dayName }}</text>
-        <g class="c-temp">
+        <g v-if="current.temp_c !== undefined" class="c-temp">
           <path class="flame" :transform="`translate(${C - 54} ${C - 28}) scale(1.1)`"
                 d="M10 1c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3 0-3-1-5 1-9z" />
           <text class="c-big" :x="C + 8" :y="C - 14">{{ current.temp_c }}<tspan class="c-unit" dx="3">°C</tspan></text>
@@ -137,8 +138,9 @@ function key(field: 'start' | 'stop', m: number, ev: KeyboardEvent): void {
           <rect class="pill" :x="C - 38" :y="C + 8" width="76" height="20" rx="10" />
           <text class="pill-text" :x="C" :y="C + 18">{{ t('Puissance') }} {{ current.power }}</text>
         </g>
-        <text class="c-sub" :x="C" :y="C + 44">{{ current.start }} → {{ current.stop }}</text>
-        <text v-if="span !== null" class="c-sub small" :x="C" :y="C + 59">{{ fmtSpan(span) }}</text>
+        <text v-else class="c-range" :x="C" :y="C - 6">{{ current.start }} → {{ current.stop }}</text>
+        <text v-if="current.temp_c !== undefined" class="c-sub" :x="C" :y="C + 44">{{ current.start }} → {{ current.stop }}</text>
+        <text v-if="span !== null" class="c-sub small" :x="C" :y="current.temp_c !== undefined ? C + 59 : C + 20">{{ fmtSpan(span) }}</text>
       </template>
       <template v-else>
         <text class="c-head" :x="C" :y="C - 10">{{ dayName }}</text>
@@ -184,6 +186,7 @@ function key(field: 'start' | 'stop', m: number, ev: KeyboardEvent): void {
 .pill{fill:color-mix(in srgb,var(--p,var(--accent)) 16%,transparent);stroke:color-mix(in srgb,var(--p,var(--accent)) 42%,transparent)}
 .pill-text{fill:var(--p,var(--accent));font-size:11px;font-weight:650}
 .c-sub{fill:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.c-range{fill:var(--text);font-weight:700;font-size:20px;font-variant-numeric:tabular-nums}
 .c-sub.small{font-size:11px}
 .c-warn{margin:0;color:var(--warn);font-size:.85rem;font-weight:600}
 .handle{cursor:grab;outline:none}

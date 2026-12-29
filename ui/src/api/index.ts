@@ -38,8 +38,10 @@ const api = {
   mqttTest: (request: MqttTestRequest): Promise<MqttTestReply> => post<MqttTestReply>('/mqtt/test', request),
   mqttDiscover: (): Promise<MqttDiscovery> => json<MqttDiscovery>('/mqtt/discover'),
 
-  chrono: (): Promise<Chrono> => json<Chrono>('/api/chrono'),
-  saveChrono: (programs: ChronoProgramUpdate[]): Promise<ChronoReply> => post<ChronoReply>('/api/chrono', { programs }),
+  /* duct : 0 le chrono du poele, 1 ou 2 celui d'un canal de ventilation. */
+  chrono: (duct = 0): Promise<Chrono> => json<Chrono>(duct ? `/api/chrono?duct=${duct}` : '/api/chrono'),
+  saveChrono: (programs: ChronoProgramUpdate[], duct = 0): Promise<ChronoReply> =>
+    post<ChronoReply>('/api/chrono', duct ? { duct, programs } : { programs }),
 
   techParams: (): Promise<TechParams> => json<TechParams>('/api/params/tech'),
   writeTechParam: (addr: number, value: number): Promise<TechWriteReply> => post<TechWriteReply>('/api/params/tech/write', { addr, value }),
