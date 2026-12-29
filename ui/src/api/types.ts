@@ -118,6 +118,7 @@ export interface Config {
   idf_version: string;
   target: string;                    // l'id de boards/<carte>.json
   ota_by_launcher?: boolean;         // firmware installe par ISNO Launcher : les mises a jour viennent de lui
+  launcher_update?: boolean;         // ce launcher sait mettre a jour sur demande (POST /ota/launcher)
   ota_asset: string;                 // le nom de l'image OTA publiee pour CETTE carte
 }
 

@@ -15,3 +15,8 @@ export function otaAssetUrl(assets: readonly NamedAsset[] | undefined, want: str
   const asset = (assets ?? []).find(x => x.name === want);
   return asset ? asset.browser_download_url : null;
 }
+
+/* La carte est-elle revenue du launcher ? La page a vu la coupure, ou la version a change. La coupure seule ne
+   suffit pas : un telephone verrouille pendant l'installation ne la voit jamais. */
+export const backFromLauncher = (sawDown: boolean, before: string, now: string): boolean =>
+  sawDown || (before !== '' && now !== before);

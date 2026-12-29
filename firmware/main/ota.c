@@ -4,6 +4,8 @@
 
 #include <string.h>
 #include "ota.h"
+#include "launcher_update.h"
+#include <stdatomic.h>
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_app_desc.h"
@@ -62,6 +64,31 @@ bool ota_by_launcher(void)
 {
     const esp_partition_t *run = esp_ota_get_running_partition();
     return run && esp_ota_get_next_update_partition(NULL) == run;
+}
+
+/* Le projet au catalogue du hub ISNO (son registry/follow/followed.json, « slug »). */
+#define HUB_SLUG "openxtraflame"
+#define HANDOVER_DELAY_MS 1500
+static void handover_task(void *arg)
+{
+    (void)arg;
+    vTaskDelay(pdMS_TO_TICKS(HANDOVER_DELAY_MS));
+    esp_restart();
+}
+
+bool ota_ask_launcher(void)
+{
+    static atomic_bool s_asked;   /* deux clics : une seule demande */
+    if (!ota_by_launcher() || atomic_exchange(&s_asked, true)) return false;
+    esp_err_t err = launcher_update_request(HUB_SLUG);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "launcher non sollicité : %s", esp_err_to_name(err));
+        atomic_store(&s_asked, false);
+        return false;
+    }
+    ESP_LOGW(TAG, "mise à jour confiée à ISNO Launcher, redémarrage");
+    if (xTaskCreate(handover_task, "vers_launcher", 2560, NULL, 5, NULL) != pdPASS) esp_restart();
+    return true;
 }
 
 esp_err_t ota_upload_begin(size_t total_bytes)

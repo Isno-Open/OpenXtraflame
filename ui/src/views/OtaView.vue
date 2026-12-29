@@ -10,6 +10,8 @@ interface Message { tone: Tone; text: string }
 const progress = ref<{ value: number | null; text: string } | null>(null);
 const latest = ref<Message | null>(null);
 const pullUrl = ref('');
+/* La version publiee, quand elle n'est pas celle de la carte. */
+const offered = ref('');
 /* Le champ fichier est recree apres chaque choix : sinon, apres un « Annuler », rechoisir le meme fichier ne
    declenche plus rien (le navigateur n'emet pas de changement pour la meme valeur). */
 const fileInputKey = ref(0);
@@ -18,7 +20,7 @@ const fileInputKey = ref(0);
 <script setup lang="ts">
 import { computed } from 'vue';
 import api, { CONNECTION_LOST } from '../api/index';
-import { otaAssetUrl } from '../ota';
+import { backFromLauncher, otaAssetUrl } from '../ota';
 import { rollbackFirmware } from '../ota-actions';
 import { RELOAD_AFTER_MS, failureText, restartScreen, state, toast } from '../store';
 import { firmwareText, t, type Message as Text } from '../i18n/index';
@@ -37,6 +39,7 @@ const POLL_MS = 800;
 const PULL_TIMEOUT_MS = 90000;                 // sans fin ni echec au-dela, la page se debloque
 const SILENT_POLLS_FOR_REBOOT = 5;             // ~4 s sans reponse : le module redemarre (ou le Wi-Fi a saute)
 const SILENT_REBOOT_AFTER_MS = 15000;          // ... seulement si des octets sont passes, ou apres 15 s
+const RELOAD_AFTER_LAUNCHER_MS = 1500;        // la carte est deja revenue : juste le temps de lire
 const PULL_START_FRACTION = 0.02, UNKNOWN_TOTAL_FRACTION = 0.05, MAX_RUNNING_FRACTION = 0.99;
 const STATE_LABEL: Record<OtaState, Text> = {
   [OTA_STATE.idle]: 'Prêt',
@@ -49,6 +52,7 @@ const STATE_LABEL: Record<OtaState, Text> = {
 const busy = computed(() => !!progress.value);
 /* Un seul emplacement : la carte ne peut pas se remplacer elle-meme (ota_by_launcher, ota.c). */
 const byLauncher = computed(() => !!state.config?.ota_by_launcher);
+const launcherUpdates = computed(() => !!state.config?.launcher_update);
 const version = computed(() => state.config?.version ?? '');
 
 /* Depuis un fichier : l'image part dans le corps de /ota/upload, avec son avancement. */
@@ -81,12 +85,35 @@ async function check(): Promise<void> {
     const want = state.config?.ota_asset || null;
     const url = otaAssetUrl(release.assets, want);
     pullUrl.value = url || '';
+    offered.value = url && installed !== tag ? tag : '';
     latest.value = installed === tag ? { tone: TONE.ok, text: t('{0} = latest', installed) }
       : !want ? { tone: TONE.warning, text: t('Dispo {0}, cible inconnue : utilise le flash manuel', tag) }
       : { tone: TONE.warning, text: url ? t('Installé {0}, dispo {1}', installed, tag) : t('Installé {0}, dispo {1} (pas d\'image {2} dans cette release)', installed, tag, want) };
   } catch (e) {
     latest.value = { tone: TONE.danger, text: e === HTTP_NOT_FOUND ? t('Repo privé ou pas de release publique') : typeof e === 'number' ? `HTTP ${e}` : t('Erreur réseau') };
   }
+}
+
+/* Carte installee par ISNO Launcher : le meme bouton, la meme confirmation, le meme avancement. Derriere, la carte
+   redemarre sur lui, il prend l'image au hub, l'installe et relance : l'utilisateur n'a pas a le savoir. */
+const LAUNCHER_POLL_MS = 3000, LAUNCHER_WAIT_MS = 8 * 60 * 1000;
+async function installByLauncher(): Promise<void> {
+  const before = version.value, expected = offered.value;
+  const finish = (reason: string): void => { progress.value = null; if (reason) toast(t('Échec OTA : {0}', reason)); };
+  progress.value = { value: null, text: t(STATE_LABEL[OTA_STATE.receiving]) };
+  try { await api.otaByLauncher(); } catch (e) { finish(failureText(e)); return; }
+  let sawDown = false;
+  for (const end = Date.now() + LAUNCHER_WAIT_MS; Date.now() < end;) {
+    await new Promise(resolve => setTimeout(resolve, LAUNCHER_POLL_MS));
+    const now = await api.config().catch(() => null);
+    if (!now) { sawDown = true; continue; }
+    if (!backFromLauncher(sawDown, before, now.version)) continue;
+    if (expected && now.version === before) { finish(t('le module est resté sur la version {0}', before)); return; }
+    progress.value = { value: 1, text: t(STATE_LABEL[OTA_STATE.rebooting]) };
+    restartScreen('Reboot en cours, patiente ~10 s...', RELOAD_AFTER_LAUNCHER_MS);
+    return;
+  }
+  finish(t('le module ne répond pas encore, recharge la page dans un instant'));
 }
 
 /* Depuis GitHub : le module telecharge l'image et l'ecrit ; la page suit /ota/status jusqu'au redemarrage. */
@@ -96,6 +123,7 @@ async function pull(): Promise<void> {
   if (busy.value) return;
   if (!await ask(t('Pull'), t('Le module va télécharger « {0} », l\'écrire puis redémarrer dessus.', url), t('Installer'))) return;
   toast(t('Ne coupe surtout PAS l\'alim du module pendant le flash'));
+  if (byLauncher.value) { await installByLauncher(); return; }
   progress.value = { value: PULL_START_FRACTION, text: t('Démarrage...') };
 
   let done = false, written = 0, silent = 0;
@@ -146,20 +174,23 @@ async function pull(): Promise<void> {
 
 <template>
   <OpCard :title="t('Mise à jour firmware')" :sub="version ? t('Version actuelle : {0}', version) : ''">
-    <div v-if="byLauncher" class="ota">
+    <div v-if="byLauncher && !launcherUpdates" class="ota">
       <OpStatline :tone="TONE.neutral">{{ t('OpenXtraflame a été installé par ISNO Launcher : c\'est lui qui installe aussi les mises à jour.') }}</OpStatline>
       <p class="hint">{{ t('Pour revenir au launcher : redémarre la carte. Sa LED est verte pendant 2 secondes. Appuie sur RESET pendant le vert, trois fois de suite. Rien n\'est effacé.') }}</p>
     </div>
     <div v-else class="ota">
-      <h3 class="section-title">{{ t('Depuis un fichier') }}</h3>
-      <OpFileInput id="ota-file" :key="fileInputKey" accept=".bin" :label="t('Uploader firmware .bin')" @chosen="upload" />
-      <div class="row"><OpButton :variant="BUTTON.danger" :disabled="busy" @click="rollbackFirmware">{{ t('Rollback version précédente') }}</OpButton></div>
+      <!-- Un seul emplacement (byLauncher) : ni envoi de fichier, ni version precedente a reprendre. -->
+      <template v-if="!byLauncher">
+        <h3 class="section-title">{{ t('Depuis un fichier') }}</h3>
+        <OpFileInput id="ota-file" :key="fileInputKey" accept=".bin" :label="t('Uploader firmware .bin')" @chosen="upload" />
+        <div class="row"><OpButton :variant="BUTTON.danger" :disabled="busy" @click="rollbackFirmware">{{ t('Rollback version précédente') }}</OpButton></div>
+      </template>
 
-      <h3 class="section-title">{{ t('Ou directement depuis GitHub (=one-click)') }}</h3>
+      <h3 class="section-title">{{ byLauncher ? t('Depuis GitHub') : t('Ou directement depuis GitHub (=one-click)') }}</h3>
       <OpField :label="t('Image de cette carte')" control="ota-url"
                :hint="t('Le module télécharge et flashe l\'image tout seul. Wi-Fi STA nécessaire (=pas depuis SoftAP). Le repo doit être en accès public pour que cette URL fonctionne sans token.')">
         <div class="row nowrap">
-          <input id="ota-url" v-model="pullUrl" class="op-input mono" type="text" :placeholder="t('renseignée par « Vérifier version disponible », image de cette carte seulement')">
+          <input id="ota-url" v-model="pullUrl" :readonly="byLauncher" class="op-input mono" type="text" :placeholder="t('renseignée par « Vérifier version disponible », image de cette carte seulement')">
           <OpButton :variant="BUTTON.primary" :disabled="busy" @click="pull">{{ t('Pull') }}</OpButton>
         </div>
       </OpField>
