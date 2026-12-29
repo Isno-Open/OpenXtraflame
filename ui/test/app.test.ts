@@ -685,7 +685,7 @@ describe('programmations', () => {
     expect(app.find('#can1-1-temp').exists()).toBe(false);
     expect(app.find('.program .op-switch input').attributes('disabled')).toBeDefined();
     expect(app.findAll('.program .days button.op-chip').every(b => b.attributes('disabled') !== undefined)).toBe(true);
-    expect(app.find('.savebar .state').text()).toBe('Lecture seule');
+    expect(app.find('.savebar .state').text()).toBe('Lecture seule · lu il y a 3 min');   // l'age des valeurs, dit
     expect(app.findAll('button').some(b => b.text() === 'Enregistrer chrono')).toBe(false);
     expect(posted('/api/chrono')).toHaveLength(posts);
   });
@@ -710,7 +710,7 @@ describe('programmations', () => {
     await settle(2500);
     expect(got('/api/chrono').length).toBeGreaterThan(asked);                  // redemande sans attendre les 10 s
     expect(got('/api/chrono').at(-1)?.query).toBe('duct=1');                  // sans relancer de lecture
-    expect(app.find('.savebar .state').text()).toBe('Lecture seule');
+    expect(app.find('.savebar .state').text()).toBe('Lecture seule · lu il y a 3 min');   // l'age des valeurs, dit
   });
   it('le chrono du poele reste modifiable a cote des canaux', async () => {
     await go('chrono/main');

@@ -261,6 +261,8 @@ export const DICT = {
   'Quand la ventilation du canal {0} fonctionne. Programmes lus dans le poêle : pour l\'instant ils se règlent à la télécommande.': ['Quando funziona la ventilazione della canalizzata {0}. Programmi letti dalla stufa: per ora si impostano dal telecomando.', 'When the duct {0} fan runs. Programs read from the stove: for now they are set with the remote control.'],
   'Lecture seule': ['Sola lettura', 'Read only'],
   'Lecture du poêle...': ['Lettura dalla stufa...', 'Reading the stove...'],
+  'lu à l\'instant': ['letto adesso', 'read just now'],
+  'lu il y a {0} min': ['letto {0} min fa', 'read {0} min ago'],
   'Modulation': ['Modulazione', 'Modulation'],
   'Module en reboot, page rechargée bientôt': ['Modulo in riavvio, la pagina si ricarica a breve', 'Module rebooting, page will reload shortly'],
   'Module externe : le type est choisi dans Poêle › Configuration › Modèle de poêle (sans choix : {0}). Black Label : détecté depuis la partition {1}.': ['Modulo esterno: il tipo si sceglie in Stufa › Configurazione › Modello di stufa (senza scelta: {0}). Black Label: rilevato dalla partizione {1}.', 'External module: the type is chosen in Stove › Settings › Stove model (no choice: {0}). Black Label: detected from the {1} partition.'],

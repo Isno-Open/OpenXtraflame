@@ -60,6 +60,17 @@ need "stored = mn_set_ram((mn_ram_addr_t)reg_addr, is_write ? value_to_write : v
 need "stable = hist_last_ok && memcmp(cur, hist_last, HIST_N) == 0;" "un tour de l'historique du poêle est publié sans être comparé au précédent"
 need "hist_pub_due = stable && !mn_hist_pending;" "un tour de l'historique du poêle qui diffère du précédent est publié"
 need "if (!mn_snapshot.online) mn_hist_pending = true;" "l'historique du poêle n'est pas relu quand le poêle répond de nouveau après une coupure"
+# Chrono des canaux : affiché une fois chaque adresse lue au moins une fois, les
+# manquantes relues seules (le bus perd une lecture sur 40 : exiger un tour sans
+# faute laissait la page en chargement), et jamais écrit.
+need "for (int i = 0; i < duct_n && all; i++) all = mn_ram_known_flag[duct_addrs[i]] != 0;" "le chrono des canaux est affiché avant que chaque adresse soit lue"
+need "while (duct_skip_known && duct_idx < duct_hi && mn_ram_known_flag[duct_addrs[duct_idx]]) duct_idx++;" "un tour de complément du chrono des canaux relit tout"
+need "duct_skip_known = duct_fill;" "un tour sans faute est de nouveau exigé pour le chrono des canaux"
+duct_json=$(awk 'index($0, "char *mn_duct_chrono_json(int duct, bool refresh)") == 1 {p=1} p{print} p&&/^}/{exit}' "$mc")
+[ -n "$duct_json" ] && ! printf '%s\n' "$duct_json" | grep -Eq "mn_write|mn_enqueue|mn_set_ram|mn_do_transaction" \
+    || { echo "ÉCHEC : la lecture du chrono des canaux écrit ou touche le bus"; fail=1; }
+grep -Fq 'return httpd_resp_send_err(req, HTTPD_405_METHOD_NOT_ALLOWED, "duct chrono is read-only");' "$main/web_ui.c" \
+    || { echo "ÉCHEC : le chrono des canaux s'écrit par POST /api/chrono"; fail=1; }
 # La confirmation se décide sous le verrou de la file, avec un dernier contrôle des écritures en file.
 grep -B2 -A3 -F "if (!is_write && mn_write_pending[reg_addr] != 0) { superseded = true; state_reg = false; }" "$mc" \
     | grep -q "taskENTER_CRITICAL(&write_q_lock);" \

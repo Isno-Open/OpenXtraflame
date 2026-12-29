@@ -73,7 +73,7 @@ const chrono = (): Chrono => ({
 /* Le chrono d'un canal (?duct=1 ou 2), en lecture seule : heures, jours et activation, sans consigne ni puissance.
    Canal 1 : P1 de 18:00 a 22:00 tous les jours ; canal 2 : rien d'actif. Pas encore lu par le module : aucun programme. */
 const ductChrono = (duct: number, loaded: boolean, reading: boolean): Chrono => ({
-  loaded, read_only: true, reading,
+  loaded, read_only: true, reading, ...(loaded ? { age_s: 180 } : {}),
   programs: !loaded ? [] : [1, 2, 3, 4].map(id => ({
     id, enabled: duct === 1 && id === 1, start: '18:00', stop: '22:00', start_raw: 108, stop_raw: 132,
     days: DAY_NAMES.map(name => ({ name, enabled: true })),

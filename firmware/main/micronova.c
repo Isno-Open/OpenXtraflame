@@ -2163,7 +2163,8 @@ int mn_chrono_ducts(void)
  * n'a pas ce canal ; "loaded": false tant qu'aucun tour complet n'a abouti.
  * Chaque appel est une demande de la page : un tour plus vieux que
  * DUCT_STALE_MS est relu ; refresh (« Recharger ») relit ce canal tout de
- * suite. "reading" : une lecture est en cours ou demandée. Un jour ou un programme compte comme actif seulement
+ * suite. "reading" : une lecture est en cours ou demandée ; "age_s" : depuis
+ * quand les valeurs rendues ont été lues sur le poêle. Un jour ou un programme compte comme actif seulement
  * à 1 : 255 est un jour jamais réglé, que la télécommande affiche OFF. */
 char *mn_duct_chrono_json(int duct, bool refresh)
 {
@@ -2214,6 +2215,9 @@ char *mn_duct_chrono_json(int duct, bool refresh)
     cJSON_AddBoolToObject(o, "loaded", loaded);
     cJSON_AddBoolToObject(o, "read_only", true);
     cJSON_AddBoolToObject(o, "reading", reading);
+    /* Âge des valeurs rendues, en secondes : la page dit de quand elles datent. */
+    if (loaded)
+        cJSON_AddNumberToObject(o, "age_s", (double)((xTaskGetTickCount() - duct_read_at) * portTICK_PERIOD_MS / 1000));
     cJSON_AddItemToObject(o, "programs", progs);
     char *s = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);

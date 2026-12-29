@@ -40,6 +40,10 @@ const READING_MS = 2000;
 const programs = ref<ChronoProgram[] | null>(null);
 const readOnly = ref(false);
 const reading = ref(false);
+/* De quand datent les programmes d'un canal (age_s du module) : la barre le dit, la valeur affichee n'est pas
+   forcement celle du poele a l'instant. */
+const age = ref<number | null>(null);
+const ageText = computed(() => (age.value === null ? '' : age.value < 60 ? t('lu à l\'instant') : t('lu il y a {0} min', Math.floor(age.value / 60))));
 let follow: ReturnType<typeof setTimeout> | undefined;
 const result = ref('');
 /* Modifs pas encore enregistrees : la relecture automatique ne doit pas les ecraser. Remis a faux par le
@@ -73,6 +77,7 @@ async function load(refresh = false): Promise<void> {
   clearTimeout(follow);
   if (reading.value) follow = setTimeout(() => { void load(); }, READING_MS);
   if (d.loaded === false) return;   // pas encore lu par le module
+  age.value = d.age_s ?? null;
   readOnly.value = d.read_only === true;
   programs.value = d.programs;
   snapshot.value = new Map(d.programs.map(p => [p.id, fields(p)]));
@@ -326,7 +331,7 @@ onUnmounted(stop);
 
     <footer v-if="duct || state.status?.stove.chrono_supported !== false" class="savebar">
       <span class="state" :class="{ pending: changes > 0 }" role="status">
-        {{ readOnly ? t(reading ? 'Lecture du poêle...' : 'Lecture seule') : result || (changes > 0 ? t('{0} modifications non enregistrées', changes) : t('Aucune modification')) }}
+        {{ readOnly ? (reading ? t('Lecture du poêle...') : [t('Lecture seule'), ageText].filter(Boolean).join(' · ')) : result || (changes > 0 ? t('{0} modifications non enregistrées', changes) : t('Aucune modification')) }}
       </span>
       <OpButton :variant="BUTTON.ghost" @click="reload">{{ t('Recharger depuis poêle') }}</OpButton>
       <OpButton v-if="!readOnly" :variant="BUTTON.primary" :disabled="!programs" @click="save">{{ t('Enregistrer chrono') }}</OpButton>
