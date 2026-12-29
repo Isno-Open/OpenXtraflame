@@ -1,8 +1,9 @@
 /**
  * openextraflame - carte des registres par type de poêle.
  *
- * Les 12 types du module Black Label v1.8 (table Addrs_dyn), recopiés de
- * docs/REGISTRES.md : adresses, bornes de consigne et codes d'alarme propres.
+ * Un type se déclare dans stoves/<id>.json (adresses, bornes de consigne, codes
+ * d'alarme propres) ; tools/gen_stoves.py en engendre la table, chaque champ
+ * ci-dessous étant nommé par `x-field` dans stoves/stove.schema.json.
  * Le type est CHOISI par l'utilisateur (config stove_type) ; sans choix, I_VENT.
  *
  * Adresses internes du firmware (celles du shadow et de mn_do_transaction) :
@@ -32,7 +33,7 @@ typedef struct {
     /* Modèles commerciaux de ce type (docs/POELES.md), terminés par NULL :
      * la page les propose au choix, le firmware ne retient que le type. */
     const char *const *models;
-    /* Registres contrôlés sur un poêle réel (voir stove_map.c). */
+    /* Registres contrôlés sur un poêle réel (`verified_on` du fichier du type). */
     bool verified;
     /* Le tableau Pr01-Pr30 de la page (valeurs « factory » I023 aria) vaut pour
      * ce type. Seulement I_VENT (Teodora Evo) : partout ailleurs les mêmes

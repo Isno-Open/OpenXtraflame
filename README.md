@@ -254,7 +254,7 @@ OpenXtraflame/
 │       ├── cloud_bridge.c/h     # cloud Extraflame (Black Label seulement)
 │       ├── cloud_rest.c/h       # API REST d'Extraflame
 │       ├── micronova.c/h        # protocole série du poêle
-│       ├── stove_map.c/h        # les registres des 12 types de poêle
+│       ├── stove_map.c/h        # les registres des types de poêle (table engendrée depuis stoves/)
 │       ├── stove_command.c/h    # allumage, extinction, acquittement
 │       ├── bus_scan.c/h         # balayage en lecture seule
 │       ├── alarm_*.c/h          # historiques des alarmes
@@ -263,6 +263,7 @@ OpenXtraflame/
 │       ├── web_ui.c/h           # serveur web et API
 │       ├── ota.c/h              # mises à jour et retour en arrière
 │       └── certs/               # certificat CA Omnyvore
+├── stoves/                      # un fichier par type de poêle (adresses, bornes, alarmes), et son schéma
 ├── ui/                          # interface web (Vue 3, TypeScript, Vite), embarquée compressée
 │   └── shared/                  # isno-ui (sous-module) : composants communs ISNO
 ├── click/                       # OpenIsnoClick (sous-module)

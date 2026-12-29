@@ -9,22 +9,9 @@
 #include <stdint.h>
 #include "esp_err.h"
 
-/* Stove model - matches Extraflame STOVE_TYPE_I_* constants */
-typedef enum {
-    STOVE_TYPE_UNKNOWN     = 0,
-    STOVE_TYPE_I_CALD      = 1,   // caldaia
-    STOVE_TYPE_I_CANAL     = 2,   // canalizzato
-    STOVE_TYPE_I_CANAL_2   = 3,
-    STOVE_TYPE_I_CANAL_3   = 4,
-    STOVE_TYPE_I_CANAL_4   = 5,
-    STOVE_TYPE_I_IDRO      = 6,   // hydro
-    STOVE_TYPE_I_IDRO_2    = 7,
-    STOVE_TYPE_I_VENT      = 8,   // ventilato (=Teodora Evo)
-    STOVE_TYPE_I_VENT_2    = 9,
-    STOVE_TYPE_I_VENT_3    = 10,
-    STOVE_TYPE_I_VENT_4    = 11,
-    STOVE_TYPE_I_VENT_5    = 12,
-} stove_type_t;
+/* Types de poêle (stove_type_t) : engendrés depuis stoves/<id>.json par
+ * tools/gen_stoves.py, dans le dossier de construction. */
+#include "stove_types.h"
 
 typedef struct {
     bool     provisioned;
