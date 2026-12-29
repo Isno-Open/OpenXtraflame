@@ -286,7 +286,7 @@ The most useful thing is a test on a stove model that has not been verified yet.
 [discussions](https://github.com/Isno-Open/OpenXtraflame/discussions).
 
 Thanks to [@Zippos92](https://github.com/Zippos92) for a large part of the interface, the optocoupler build and the Terry Plus
-readings.
+readings. A maintainer of the project alongside me: you can [support Zippos92 on Ko-fi](https://ko-fi.com/zippos92).
 
 ## Licence
 

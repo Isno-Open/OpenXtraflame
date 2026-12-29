@@ -7,6 +7,8 @@ root=$(cd "$here/../.." && pwd)
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 "${PYTHON:-python3}" -B "$root/click/tools/gen_click.py" c "$root/entities.yaml" "$root/boards/isno-super.json" "$out/oic.h"
+# stove_types.h (inclus par config_nvs.h), engendré depuis stoves/*.json comme à la construction du firmware.
+"${PYTHON:-python3}" -B "$root/tools/gen_stoves.py" --c "$out"
 entities() {
     ${CC:-cc} -std=gnu17 -Wall -Wextra -Werror -Wno-unused-const-variable -I"$out" -I"$here/stubs" -I"$root/firmware/main" -I"$root/click/plugin" \
         "$here/test_entities.c" "$1" -o "$out/test_entities" || return 99
