@@ -1174,7 +1174,7 @@ static void mn_slave_task(void *arg)
             hist_pub_due = false;
         }
         /* Chrono des canaux : un canal demandé par la page dont la dernière
-         * relecture a plus de DUCT_STALE_MS est relu. Un complément est dû
+         * relecture a plus de DUCT_STALE_MS est relu, sauf complément en attente. Un complément est dû
          * DUCT_RETRY_MS après le tour où des adresses ont manqué. */
         bool duct_due = false;
         if (duct_n > 0 && !duct_active) {
@@ -1184,8 +1184,13 @@ static void mn_slave_task(void *arg)
             ask = mn_duct_ask;
             mn_duct_ask = 0;
             taskEXIT_CRITICAL(&duct_lock);
+            /* Un canal dont le complément est en attente n'est pas relu en
+             * entier pour autant : la relecture remettrait duct_got à 0 et
+             * annulerait le complément, et une réponse perdue par tour suffirait
+             * à ne jamais finir (revue PR #62). « Recharger » (mn_duct_req) reste
+             * possible. */
             for (int c = 0; c < 2; c++)
-                if ((ask & (1u << c)) && duct_loaded[c]
+                if ((ask & (1u << c)) && duct_loaded[c] && !(duct_fill & (1u << c))
                     && now - duct_read_at[c] >= pdMS_TO_TICKS(DUCT_STALE_MS)) stale |= (uint8_t)(1u << c);
             taskENTER_CRITICAL(&duct_lock);
             mn_duct_req |= stale;
@@ -2177,10 +2182,20 @@ int mn_chrono_ducts(void)
     return m->chrono_duct[1] == SM_NA ? 1 : 2;
 }
 
+/* Rattache item à parent (sous key, ou au tableau si key est NULL). Refusé
+ * (item NULL, plus de mémoire) : item est libéré, faux. */
+static bool duct_attach(cJSON *parent, const char *key, cJSON *item)
+{
+    if (!item) return false;
+    if (key ? cJSON_AddItemToObject(parent, key, item) : cJSON_AddItemToArray(parent, item)) return true;
+    cJSON_Delete(item);
+    return false;
+}
+
 /* Les 4 programmes du canal duct (1 ou 2), lus par le dernier tour (pas de
  * consigne ni de puissance : un programme de canal n'en a pas). NULL si le type
- * n'a pas ce canal ; "loaded": false tant qu'aucune relecture de ce canal n'a
- * abouti.
+ * n'a pas ce canal ou si la mémoire manque ; "loaded": false tant qu'aucune
+ * relecture de ce canal n'a abouti.
  * Chaque appel est une demande de la page : un tour plus vieux que
  * DUCT_STALE_MS est relu ; refresh (« Recharger ») relit ce canal tout de
  * suite. "reading" : une lecture est en cours ou demandée ; "age_s" : depuis
@@ -2205,44 +2220,53 @@ char *mn_duct_chrono_json(int duct, bool refresh)
     reading = (mn_duct_req & bit) || (duct_active && (duct_mask & bit)) || (duct_fill & bit);
     taskEXIT_CRITICAL(&duct_lock);
     cJSON *o = cJSON_CreateObject();
+    if (!o) return NULL;
+    /* Chaque élément est rattaché dès sa création : cJSON_Delete(o) libère
+     * alors tout l'arbre, même s'il est incomplet. Un rattachement refusé (plus
+     * de mémoire) ne prend pas l'élément : duct_attach le libère, et la
+     * réponse est abandonnée (NULL). Sans cela, la relecture de la page toutes
+     * les 2 à 10 s ferait d'un manque de mémoire passager une fuite durable
+     * (revue PR #62). Les cJSON_Add...ToObject libèrent eux-mêmes ce qu'ils
+     * n'ont pas pu rattacher et rendent NULL. */
+    bool ok = true;
     bool loaded = false;   /* mutex occupé : "loaded": false, la page relira */
     cJSON *progs = cJSON_CreateArray();
-    if (duct_loaded[c] && xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
-        for (int i = 0; i < DUCT_PROGS; i++) {
+    if (!duct_attach(o, "programs", progs)) { progs = NULL; ok = false; }
+    if (progs && duct_loaded[c] && xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+        loaded = true;
+        for (int i = 0; i < DUCT_PROGS && ok; i++) {
             const uint16_t base = (uint16_t)(base0 + 10 * i);
             cJSON *p = cJSON_CreateObject();
-            cJSON_AddNumberToObject(p, "id", i + 1);
-            cJSON_AddBoolToObject(p, "enabled", en0 != SM_NA && mn_ram_shadow[en0 + i] == 1);
+            if (!duct_attach(progs, NULL, p)) { ok = false; break; }
             uint8_t sraw = mn_ram_shadow[base + 0];
             uint8_t praw = mn_ram_shadow[base + 1];
             char sfmt[8], pfmt[8];
             mn_chrono_time_fmt(sraw, sfmt, sizeof(sfmt));
             mn_chrono_time_fmt(praw, pfmt, sizeof(pfmt));
-            cJSON_AddStringToObject(p, "start",     sfmt);
-            cJSON_AddStringToObject(p, "stop",      pfmt);
-            cJSON_AddNumberToObject(p, "start_raw", sraw);
-            cJSON_AddNumberToObject(p, "stop_raw",  praw);
+            ok = cJSON_AddNumberToObject(p, "id", i + 1)
+              && cJSON_AddBoolToObject(p, "enabled", en0 != SM_NA && mn_ram_shadow[en0 + i] == 1)
+              && cJSON_AddStringToObject(p, "start", sfmt)
+              && cJSON_AddStringToObject(p, "stop", pfmt)
+              && cJSON_AddNumberToObject(p, "start_raw", sraw)
+              && cJSON_AddNumberToObject(p, "stop_raw", praw);
             cJSON *days = cJSON_CreateArray();
-            for (int d = 0; d < 7; d++) {
+            if (!ok || !duct_attach(p, "days", days)) { ok = false; break; }
+            for (int d = 0; d < 7 && ok; d++) {
                 cJSON *day = cJSON_CreateObject();
-                cJSON_AddStringToObject(day, "name",    day_names[d]);
-                cJSON_AddBoolToObject  (day, "enabled", mn_ram_shadow[base + 2 + d] == 1);
-                cJSON_AddItemToArray(days, day);
+                ok = duct_attach(days, NULL, day)
+                  && cJSON_AddStringToObject(day, "name", day_names[d])
+                  && cJSON_AddBoolToObject(day, "enabled", mn_ram_shadow[base + 2 + d] == 1);
             }
-            cJSON_AddItemToObject(p, "days", days);
-            cJSON_AddItemToArray(progs, p);
         }
         xSemaphoreGive(mn_mutex);
-        loaded = true;
     }
-    cJSON_AddBoolToObject(o, "loaded", loaded);
-    cJSON_AddBoolToObject(o, "read_only", true);
-    cJSON_AddBoolToObject(o, "reading", reading);
+    ok = ok && cJSON_AddBoolToObject(o, "loaded", loaded)
+            && cJSON_AddBoolToObject(o, "read_only", true)
+            && cJSON_AddBoolToObject(o, "reading", reading);
     /* Âge des valeurs rendues, en secondes : la page dit de quand elles datent. */
-    if (loaded)
-        cJSON_AddNumberToObject(o, "age_s", (double)((xTaskGetTickCount() - duct_read_at[c]) * portTICK_PERIOD_MS / 1000));
-    cJSON_AddItemToObject(o, "programs", progs);
-    char *s = cJSON_PrintUnformatted(o);
+    if (ok && loaded)
+        ok = cJSON_AddNumberToObject(o, "age_s", (double)((xTaskGetTickCount() - duct_read_at[c]) * portTICK_PERIOD_MS / 1000)) != NULL;
+    char *s = ok ? cJSON_PrintUnformatted(o) : NULL;
     cJSON_Delete(o);
     return s;
 }

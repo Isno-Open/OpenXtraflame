@@ -70,6 +70,9 @@ need "for (int i = duct_seg[c]; i < duct_seg[c + 1] && all; i++) all = duct_got[
 need "while (duct_tour_fill && duct_idx < duct_hi && duct_got[duct_idx]) duct_idx++;" "un complément du chrono des canaux relit tout, ou relit ce qui a répondu"
 need "(xTaskGetTickCount() - duct_read_at[c])" "l'âge du chrono d'un canal n'est pas le sien"
 need "duct_read_at[c] = now;" "relire un canal rajeunit l'autre"
+need "if ((ask & (1u << c)) && duct_loaded[c] && !(duct_fill & (1u << c))" "une relecture de routine annule le complément d'un canal"
+need "if (!duct_attach(o, \"programs\", progs)) { progs = NULL; ok = false; }" "le tableau des programmes d'un canal fuit quand la mémoire manque"
+need "cJSON_Delete(item);" "un élément du chrono d'un canal que cJSON n'a pas pris fuit"
 duct_json=$(awk 'index($0, "char *mn_duct_chrono_json(int duct, bool refresh)") == 1 {p=1} p{print} p&&/^}/{exit}' "$mc")
 [ -n "$duct_json" ] && ! printf '%s\n' "$duct_json" | grep -Eq "mn_write|mn_enqueue|mn_set_ram|mn_do_transaction" \
     || { echo "ÉCHEC : la lecture du chrono des canaux écrit ou touche le bus"; fail=1; }

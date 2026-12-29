@@ -138,7 +138,9 @@ function key(field: 'start' | 'stop', m: number, ev: KeyboardEvent): void {
           <rect class="pill" :x="C - 38" :y="C + 8" width="76" height="20" rx="10" />
           <text class="pill-text" :x="C" :y="C + 18">{{ t('Puissance') }} {{ current.power }}</text>
         </g>
-        <text v-else class="c-range" :x="C" :y="C - 6">{{ current.start }} → {{ current.stop }}</text>
+        <!-- Sans consigne (canal de ventilation), les heures prennent sa place. Elles suivent la consigne, pas la
+             puissance : I_VENT_5 a une consigne sans puissance par programme (revue PR #62). -->
+        <text v-if="current.temp_c === undefined" class="c-range" :x="C" :y="C - 6">{{ current.start }} → {{ current.stop }}</text>
         <text v-if="current.temp_c !== undefined" class="c-sub" :x="C" :y="C + 44">{{ current.start }} → {{ current.stop }}</text>
         <text v-if="span !== null" class="c-sub small" :x="C" :y="current.temp_c !== undefined ? C + 59 : C + 20">{{ fmtSpan(span) }}</text>
       </template>

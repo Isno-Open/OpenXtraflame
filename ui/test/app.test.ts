@@ -666,6 +666,16 @@ describe('programmations', () => {
     box.stove = {};
     await settle(5000);
   });
+  it('consigne sans puissance par programme (I_VENT_5) : le cadran montre la consigne, les heures dessous', async () => {
+    box.chronoNoPower = true;
+    await go('chrono');
+    await click('Recharger depuis poêle');
+    expect(app.find('.chrono-dial .c-temp').exists()).toBe(true);
+    expect(app.find('.chrono-dial .c-range').exists()).toBe(false);           // pas par-dessus la consigne
+    expect(app.find('.chrono-dial .c-sub').text()).toBe('06:30 → 08:00');
+    box.chronoNoPower = false;
+    await click('Recharger depuis poêle');
+  });
   it('sans canal declare par le type, une seule section : pas de barre', async () => {
     await go('chrono');
     expect(app.find('.op-subtabs').exists()).toBe(false);

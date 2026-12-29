@@ -64,9 +64,11 @@ export const config = (): Config => ({
 } satisfies Config);
 
 const DAY_NAMES = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'];
-const chrono = (): Chrono => ({
+/* noPower : un type sans puissance par programme (I_VENT_5 : chrono_power absent de sa table). */
+const chrono = (noPower = false): Chrono => ({
   programs: [1, 2, 3, 4].map(id => ({
-    id, enabled: id === 1, start: id === 3 ? 'OFF' : '06:30', stop: '08:00', start_raw: 39, stop_raw: 48, temp_c: 21, power: 3,
+    id, enabled: id === 1, start: id === 3 ? 'OFF' : '06:30', stop: '08:00', start_raw: 39, stop_raw: 48, temp_c: 21,
+    ...(noPower ? {} : { power: 3 }),
     days: DAY_NAMES.map((name, i) => ({ name, enabled: i < 5 })),
   })),
 } satisfies Chrono);
@@ -124,6 +126,7 @@ export interface FakeBox {
   alarms: AlarmEvent[] | null;   // l'historique que l'essai impose a /api/history/alarms
   techFails: boolean;            // /api/params/tech : le module repond en erreur
   chronoFailed: number;          // POST /api/chrono : ecritures refusees par le module (file pleine)
+  chronoNoPower: boolean;        // GET /api/chrono : programmes sans puissance (I_VENT_5)
   ductLoaded: boolean;           // GET /api/chrono?duct=N : le module a deja lu le chrono des canaux
   ductReading: boolean;          // GET /api/chrono?duct=N : le module relit le canal sur le poele
   settingHold: Promise<void> | null;  // POST /api/stove/setpoint|power : la reponse attend cette promesse
@@ -136,7 +139,7 @@ export interface FakeBox {
 export function fakeBox(): FakeBox {
   const box: FakeBox = {
     mikrobus: true, click: click(), calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false, pullRefused: false, launcherInstalls: 'v0.2.0', config: {}, offline: false, stovePower: null,
-    stove: {}, prTable: true, prWrite: false, alarms: null, techFails: false, chronoFailed: 0, ductLoaded: true, ductReading: false, chronoHold: null, chronoLost: false, settingHold: null,
+    stove: {}, prTable: true, prWrite: false, alarms: null, techFails: false, chronoFailed: 0, chronoNoPower: false, ductLoaded: true, ductReading: false, chronoHold: null, chronoLost: false, settingHold: null,
     routes: [],
     hit: (method, path) => box.calls.filter(c => c.method === method && c.path === path),
     fetch: async (input, init) => {
@@ -184,7 +187,7 @@ export function fakeBox(): FakeBox {
     { method: 'GET', path: '/api/click/catalog', reply: () => ({ clicks: [{ id: 'ambient6-click', name: 'Ambient 6 Click' }] }) satisfies ClickCatalog },
     { method: 'POST', path: '/mqtt/test', reply: () => ({ ok: false, message: 'Broker : refuse (CONNACK=5)' }) satisfies MqttTestReply },
     { method: 'GET', path: '/mqtt/discover', reply: () => ({ host: '192.168.1.20', port: 1884 }) satisfies MqttDiscovery },
-    { method: 'GET', path: '/api/chrono', reply: c => (ductOf(c) ? ductChrono(ductOf(c), box.ductLoaded, box.ductReading) : chrono()) },
+    { method: 'GET', path: '/api/chrono', reply: c => (ductOf(c) ? ductChrono(ductOf(c), box.ductLoaded, box.ductReading) : chrono(box.chronoNoPower)) },
     { method: 'POST', path: '/api/chrono', reply: () => ({ ok: box.chronoFailed === 0, writes: 3, failed: box.chronoFailed }) satisfies ChronoReply,
       wait: () => box.chronoHold, lost: () => box.chronoLost },
     { method: 'GET', path: '/api/params/tech', reply: () => techParams(box.prTable, box.prWrite), status: () => (box.techFails ? 500 : 200) },

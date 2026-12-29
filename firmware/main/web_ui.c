@@ -755,8 +755,10 @@ static esp_err_t handle_chrono(httpd_req_t *req)
     if (duct) {
         if (req->method != HTTP_GET)
             return httpd_resp_send_err(req, HTTPD_405_METHOD_NOT_ALLOWED, "duct chrono is read-only");
+        if (duct < 1 || duct > mn_chrono_ducts())
+            return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "no such duct chrono");
         char *json = mn_duct_chrono_json(duct, refresh);
-        if (!json) return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "no such duct chrono");
+        if (!json) return httpd_resp_send_500(req);   /* plus de mémoire */
         httpd_resp_set_type(req, "application/json");
         SET_NO_CACHE(req);
         httpd_resp_send(req, json, strlen(json));
