@@ -699,6 +699,19 @@ describe('programmations', () => {
     expect(app.text()).not.toContain('Chargement...');
     expect(app.findAll('.program')).toHaveLength(4);
   });
+  it('recharger un canal demande au module de relire le poele, et suit la lecture jusqu\'au bout', async () => {
+    await go('chrono/can1');
+    box.ductReading = true;
+    await click('Recharger depuis poêle');
+    expect(got('/api/chrono').at(-1)?.query).toBe('duct=1&refresh=1');
+    expect(app.find('.savebar .state').text()).toBe('Lecture du poêle...');
+    const asked = got('/api/chrono').length;
+    box.ductReading = false;
+    await settle(2500);
+    expect(got('/api/chrono').length).toBeGreaterThan(asked);                  // redemande sans attendre les 10 s
+    expect(got('/api/chrono').at(-1)?.query).toBe('duct=1');                  // sans relancer de lecture
+    expect(app.find('.savebar .state').text()).toBe('Lecture seule');
+  });
   it('le chrono du poele reste modifiable a cote des canaux', async () => {
     await go('chrono/main');
     expect(app.find('#chrono-1-start').exists()).toBe(true);

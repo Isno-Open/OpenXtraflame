@@ -738,15 +738,17 @@ static esp_err_t handle_chrono(httpd_req_t *req)
     /* ?duct=1 ou 2 : chrono d'un canal de ventilation, en lecture seule tant
      * que l'écriture de la banque EEPROM 1 n'a pas été essayée sur un poêle. */
     int duct = 0;
-    char q[32];
+    bool refresh = false;   /* ?refresh=1 : relire le canal sur le poêle tout de suite */
+    char q[48];
     if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK) {
         char v[8];
         if (httpd_query_key_value(q, "duct", v, sizeof(v)) == ESP_OK) duct = atoi(v);
+        if (httpd_query_key_value(q, "refresh", v, sizeof(v)) == ESP_OK) refresh = atoi(v) != 0;
     }
     if (duct) {
         if (req->method != HTTP_GET)
             return httpd_resp_send_err(req, HTTPD_405_METHOD_NOT_ALLOWED, "duct chrono is read-only");
-        char *json = mn_duct_chrono_json(duct);
+        char *json = mn_duct_chrono_json(duct, refresh);
         if (!json) return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "no such duct chrono");
         httpd_resp_set_type(req, "application/json");
         SET_NO_CACHE(req);

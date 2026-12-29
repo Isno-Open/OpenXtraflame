@@ -151,13 +151,14 @@ export interface MqttDiscovery { host: string; port?: number; message?: string }
 
 /* GET /api/chrono, POST /api/chrono ; GET ?duct=1 ou 2 : le chrono d'un canal de ventilation, dont les programmes
    n'ont ni consigne ni puissance (temp_c et power absents), rendu avec read_only (le POST est refuse) et loaded (faux
-   tant que le module ne l'a pas lu en entier : programs est alors vide). */
+   tant que le module ne l'a pas lu en entier : programs est alors vide) ; reading : le module relit le canal sur le
+   poele (?refresh=1, ou relecture de routine). */
 export interface ChronoDay { name: string; enabled: boolean }
 /* start, stop : "HH:MM", ou "OFF" quand la telecommande a mis OFF a la place d'une heure (octet 144).
    power : puissance du programme (1 a 5), absente quand le type n'en a pas (chrono_power de la table) ; temp_c :
    consigne, absente sur un canal. */
 export interface ChronoProgram { id: number; enabled: boolean; start: string; stop: string; start_raw: number; stop_raw: number; temp_c?: number; power?: number; days: ChronoDay[] }
-export interface Chrono { programs: ChronoProgram[]; loaded?: boolean; read_only?: boolean }
+export interface Chrono { programs: ChronoProgram[]; loaded?: boolean; read_only?: boolean; reading?: boolean }
 export interface ChronoProgramUpdate { id: number; enabled: boolean; start: string; stop: string; temp_c?: number; power?: number; days: boolean[] }
 /* failed : ecritures refusees (file pleine, valeur hors bornes), ok vaut alors faux. Seules les valeurs qui changent
    partent au poele : writes peut valoir 0 quand rien n'a change. */

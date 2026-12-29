@@ -13,7 +13,9 @@
 // puissance : un programme de canal n'a que ses heures, ses jours et son activation ; GET /api/chrono?duct=N). Le
 // firmware le rend en lecture seule (read_only) tant que l'ecriture de la banque EEPROM 1 n'a pas ete essayee sur un
 // poele : l'ecran montre alors les programmes sans rien proposer de modifier. loaded faux : le module ne les a pas
-// encore lus, l'ecran reste sur « Chargement... » et redemande a la relecture suivante.
+// encore lus, l'ecran reste sur « Chargement... » et redemande a la relecture suivante. « Recharger depuis poêle »
+// y demande au module de relire le canal sur le poele (une vingtaine de secondes) : tant que reading est vrai, la
+// barre le dit et l'ecran redemande toutes les READING_MS.
 import { computed, onActivated, onDeactivated, onUnmounted, ref } from 'vue';
 import api from '../api/index';
 import type { ChronoProgram, ChronoProgramUpdate } from '../api/types';
@@ -34,8 +36,11 @@ const props = withDefaults(defineProps<{ duct?: number }>(), { duct: 0 });
 const idp = props.duct ? `can${props.duct}` : 'chrono';
 const REFRESH_MS = 10000;
 const RELOAD_AFTER_SAVE_MS = 2000;
+const READING_MS = 2000;
 const programs = ref<ChronoProgram[] | null>(null);
 const readOnly = ref(false);
+const reading = ref(false);
+let follow: ReturnType<typeof setTimeout> | undefined;
 const result = ref('');
 /* Modifs pas encore enregistrees : la relecture automatique ne doit pas les ecraser. Remis a faux par le
    rechargement manuel (on abandonne les modifs) et des qu'un enregistrement reussit, sauf si une modif a ete faite
@@ -60,10 +65,14 @@ const changes = computed(() => (programs.value ?? []).reduce((n, p) => {
 const day = ref((new Date().getDay() + 6) % 7);
 const selected = ref<number | null>(null);
 
-async function load(): Promise<void> {
+async function load(refresh = false): Promise<void> {
   if (dirty) return;
-  const d = await api.chrono(props.duct).catch(() => null);
-  if (!d || dirty || d.loaded === false) return;   // une modif pendant la lecture, ou pas encore lu par le module
+  const d = await api.chrono(props.duct, refresh).catch(() => null);
+  if (!d || dirty) return;   // une modif pendant la lecture
+  reading.value = d.reading === true;
+  clearTimeout(follow);
+  if (reading.value) follow = setTimeout(() => { void load(); }, READING_MS);
+  if (d.loaded === false) return;   // pas encore lu par le module
   readOnly.value = d.read_only === true;
   programs.value = d.programs;
   snapshot.value = new Map(d.programs.map(p => [p.id, fields(p)]));
@@ -74,7 +83,7 @@ function dialChange(id: number, field: TimeField, value: string): void {
   const p = programs.value?.find(x => x.id === id);
   if (p) setTime(p, field, value);
 }
-function reload(): void { dirty = false; result.value = ''; load(); }
+function reload(): void { dirty = false; result.value = ''; load(props.duct > 0); }
 
 /* « OFF » a la place d'une heure, comme sur la telecommande (apres 23:50) : le firmware le rend et l'accepte
    tel quel (octet 144). Decocher OFF rend l'heure qu'avait le champ avant, ou 00:00. */
@@ -226,7 +235,7 @@ async function save(): Promise<void> {
 /* L'ecran reste monte hors de son onglet (KeepAlive dans App.vue) : la relecture ne tourne que quand il est
    affiche, et reprend a son retour, sans ecraser une modification pas encore enregistree. */
 let timer: ReturnType<typeof setInterval> | undefined;
-function stop(): void { clearInterval(timer); timer = undefined; }
+function stop(): void { clearInterval(timer); timer = undefined; clearTimeout(follow); }
 onActivated(() => { load(); stop(); timer = setInterval(() => { if (!document.hidden) load(); }, REFRESH_MS); });
 onDeactivated(stop);
 onUnmounted(stop);
@@ -317,7 +326,7 @@ onUnmounted(stop);
 
     <footer v-if="duct || state.status?.stove.chrono_supported !== false" class="savebar">
       <span class="state" :class="{ pending: changes > 0 }" role="status">
-        {{ readOnly ? t('Lecture seule') : result || (changes > 0 ? t('{0} modifications non enregistrées', changes) : t('Aucune modification')) }}
+        {{ readOnly ? t(reading ? 'Lecture du poêle...' : 'Lecture seule') : result || (changes > 0 ? t('{0} modifications non enregistrées', changes) : t('Aucune modification')) }}
       </span>
       <OpButton :variant="BUTTON.ghost" @click="reload">{{ t('Recharger depuis poêle') }}</OpButton>
       <OpButton v-if="!readOnly" :variant="BUTTON.primary" :disabled="!programs" @click="save">{{ t('Enregistrer chrono') }}</OpButton>
