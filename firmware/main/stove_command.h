@@ -1,13 +1,23 @@
-/* Allumer, éteindre, acquitter : QUOI écrire sur le bus, selon l'état du poêle.
+/* Allumer, éteindre, acquitter : QUOI écrire sur le bus, selon l'état du poêle
+ * et la façon dont son type s'allume (`switching` de stoves/<id>.json).
  *
- * C'est la logique du module Wi-Fi d'origine (Black Label v1.8), décodée dans
- * docs/REGISTRES.md : il ne commande le poêle QUE par le registre RAM 0xE8
- * (0x55 allume, 0xAA éteint), et n'écrit le registre d'état 0x21 qu'une seule
- * fois, à 0, pour acquitter l'alarme d'allumage (état 9).
+ * Deux façons, déclarées par type :
+ *  - managed_register, celle du module Wi-Fi d'origine (Black Label v1.8),
+ *    décodée dans docs/REGISTRES.md : il ne commande le poêle QUE par le
+ *    registre RAM 0xE8 (0x55 allume, 0xAA éteint), et n'écrit le registre
+ *    d'état 0x21 qu'une seule fois, à 0, pour acquitter l'alarme d'allumage
+ *    (état 9). Le registre et les deux valeurs viennent du bloc Black Label du
+ *    type, pas d'ici ;
+ *  - state_register, celle des poêles du groupe MCZ sur carte Micronova :
+ *    écrire directement dans le registre d'état 0x21 la valeur d'allumage ou
+ *    d'extinction du type. Relevé dans un projet tiers, jamais essayé ici :
+ *    plus prudente, elle n'écrit jamais sur un état inconnu ni pendant une
+ *    alarme, et n'acquitte rien.
  *
- * Pourquoi plus jamais 1 dans 0x21 : relevé d'Alessio le 2026-12-13 sur une
- * Terry Plus (docs/STOVE-TYPES.md), écrire 1 dans 0x21 pendant une alarme a mis
- * les ventilateurs au maximum, suivi des alarmes de dépression et d'extracteur.
+ * Pourquoi pas 1 dans 0x21 sur un Extraflame : relevé d'Alessio le 2026-12-13
+ * sur une Terry Plus (docs/STOVE-TYPES.md), écrire 1 dans 0x21 pendant une
+ * alarme a mis les ventilateurs au maximum, suivi des alarmes de dépression et
+ * d'extracteur.
  *
  * Fichier sans dépendance à ESP-IDF : la décision s'éprouve sur l'ordinateur
  * (firmware/test/test_stove_command.c), sans poêle. */
@@ -16,14 +26,28 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Registres et valeurs de commande, noms du firmware d'origine. */
+/* Le registre d'état que le firmware lit (RAM_STOVE_STATUS_ADDR, numérotation
+ * Micronova) ; managed_register n'y écrit que STOVE_STATE_CLEARED. */
 enum {
-    STOVE_REG_STATE       = 0x21, /* RAM_STOVE_STATUS_ADDR : état, numérotation Micronova */
-    STOVE_REG_MANAGED     = 0xE8, /* RAM_STATO_GESTITO : commande du module d'origine */
-    STOVE_CMD_ON          = 0x55, /* rangée sous RAM_ACCENDI : une valeur, pas une adresse */
-    STOVE_CMD_OFF         = 0xAA, /* rangée sous RAM_SPEGNI */
-    STOVE_STATE_CLEARED   = 0x00, /* seule valeur jamais écrite dans 0x21 */
+    STOVE_REG_STATE       = 0x21,
+    STOVE_STATE_CLEARED   = 0x00, /* seule valeur que managed_register y écrit */
 };
+
+/* La façon dont un type s'allume et s'éteint (`switching.method` de
+ * stove.schema.json : managed_register, state_register). */
+typedef enum {
+    STOVE_SWITCH_MANAGED_REGISTER,
+    STOVE_SWITCH_STATE_REGISTER,
+} stove_switch_method_t;
+
+/* Ce que le type déclare : le registre écrit, la valeur qui allume, celle qui
+ * éteint. Pour state_register, `reg` est STOVE_REG_STATE. */
+typedef struct {
+    stove_switch_method_t method;
+    uint16_t              reg;
+    uint8_t               on;
+    uint8_t               off;
+} stove_switching_t;
 
 /* États du poêle qui décident de la commande (numérotation Micronova du bus). */
 enum {
@@ -66,9 +90,11 @@ typedef struct {
     const char       *reason; /* pour le journal, en clair */
 } stove_plan_t;
 
-/* `online` : l'état a été réellement lu, ce n'est pas le zéro d'une mémoire
- * jamais remplie. Sinon, seule l'extinction part (0xAA, sans danger).
- * `pending` : la commande envoyée que l'état ne reflète pas encore.
+/* `sw` : la façon dont le type en service s'allume (stove_map_t.switching).
+ * `online` : l'état a été réellement lu, ce n'est pas le zéro d'une mémoire
+ * jamais remplie. Sinon, seule l'extinction managed_register part (0xAA, sans
+ * danger). `pending` : la commande envoyée que l'état ne reflète pas encore.
  * Éteindre l'emporte toujours et se répète à chaque demande ; allumer est
  * refusé pendant une extinction. */
-stove_plan_t stove_plan(stove_request_t request, bool online, uint8_t state, stove_pending_t pending);
+stove_plan_t stove_plan(stove_request_t request, const stove_switching_t *sw, bool online, uint8_t state,
+                        stove_pending_t pending);

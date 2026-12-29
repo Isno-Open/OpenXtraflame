@@ -4,9 +4,10 @@
   "name": "I_VENT",
   "number": 8,
   "brand": "Extraflame",
-  "verified": true,
+  "status": "verified",
   "verified_on": "Teodora Evo : état, TAMB, SET_POWER, SET_AMB, programmes horaires, alarme (docs/REGISTRES.md).",
   "models": ["Amika", "Angela Evo", "Annabella AD Evo", "Dahiana", "Debby", "Debby CX", "Giusy Evo 2.0", "Ketty Evo 2.0", "Klaudia", "Luce", "Moira Evo", "Pamela Crystal", "Pamela Steel", "Sabry", "Serafina Lux Evo", "Serafina Petra Evo", "Souvenir Lux Evo", "Souvenir Petra Evo", "Souvenir Steel Evo", "Teodora Evo", "Teorema"],
+  "switching": {"method": "managed_register"},
   "black_label": {
     "eeprom": {
       "EEPROM_SET_POWER_ADDR": {"addr": "0x7F", "min": 1, "max": 5},

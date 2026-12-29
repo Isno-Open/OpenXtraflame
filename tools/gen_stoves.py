@@ -53,8 +53,10 @@ def vocabulary(schema):
     bl = schema["properties"]["black_label"]["properties"]
     voc = {k: bl[k]["properties"] for k in ("eeprom", "ram", "constants")}
     fw = schema["properties"]["firmware"]["properties"]
-    seen = {}
+    # Un champ C par registre dans une section ; entre sections (black_label et firmware), un type
+    # ne peut pas renseigner deux fois le meme champ, ce que c_entry refuse.
     for part, props in list(voc.items()) + [("firmware", fw)]:
+        seen = {}
         for name, p in props.items():
             for f in [p.get("x-field")] + list(p.get("x-bounds", [])):
                 if f is None:
@@ -63,6 +65,19 @@ def vocabulary(schema):
                     fail("le schema donne le champ %s a %s et a %s" % (f, seen[f], name))
                 seen[f] = name
     return voc, fw
+
+
+def statuses(schema):
+    """Les statuts d'un type, dans l'ordre du schema : l'enum C en suit l'ordre."""
+    return [o["const"] for o in schema["properties"]["status"]["oneOf"]]
+
+
+def switching_methods(schema):
+    return [o["properties"]["method"]["const"] for o in schema["properties"]["switching"]["oneOf"]]
+
+
+def c_enum(prefix, value):
+    return prefix + value.upper()
 
 
 def validate(schema, d, path):
@@ -109,7 +124,25 @@ def load(schema, with_schema):
     return types
 
 
+def managed_switching(d, voc):
+    """Registre, valeur d'allumage et d'extinction du bloc Black Label, nommes par x-switching."""
+    roles = {p["x-switching"]: name for name, p in voc["ram"].items() if "x-switching" in p}
+    ram = d["black_label"]["ram"]
+    missing = [roles[r] for r in ("register", "on", "off") if roles[r] not in ram]
+    if missing:
+        fail("%s : allumage managed_register sans %s dans black_label.ram" % (d["id"], ", ".join(missing)))
+    return {r: ram[roles[r]] for r in ("register", "on", "off")}
+
+
 def check_type(d, voc):
+    sw = d["switching"]
+    if sw["method"] == "managed_register":
+        if not d.get("black_label"):
+            fail("%s : allumage managed_register sans bloc black_label" % d["id"])
+        if hexval(managed_switching(d, voc)["register"]) > RAM_LAST:
+            fail("%s : registre de commande hors de la plage RAM" % d["id"])
+    elif sw["on"] == sw["off"]:
+        fail("%s : allumer et eteindre ecrivent la meme valeur" % d["id"])
     bl = d.get("black_label")
     unread = d.get("firmware", {}).get("unread", {})
     for name in unread:
@@ -142,8 +175,18 @@ def c_entry(d, voc, fw_voc):
     fields = [("name", c_string(d["name"]))]
     models = d["models"]
     fields.append(("models", "MODELS(%s)" % ", ".join(c_string(m) for m in models) if models else "NO_MODELS"))
-    if d["verified"]:
+    fields.append(("status", c_enum("STOVE_STATUS_", d["status"])))
+    if d["status"] == "verified":
         fields.append(("verified", "true"))
+    sw = d["switching"]
+    if sw["method"] == "managed_register":
+        m = managed_switching(d, voc)
+        reg, on, off = m["register"], m["on"], m["off"]
+    else:
+        # Le registre d'etat est celui que le firmware lit (STOVE_REG_STATE) : pas d'autre adresse.
+        reg, on, off = "STOVE_REG_STATE", sw["on"], sw["off"]
+    fields.append(("switching", "{ .method = %s, .reg = %s, .on = %s, .off = %s }"
+                   % (c_enum("STOVE_SWITCH_", sw["method"]), reg, on, off)))
     bl = d.get("black_label")
     unread = d.get("firmware", {}).get("unread", {})
     if bl:
@@ -173,6 +216,10 @@ def c_entry(d, voc, fw_voc):
             fields.append((p["x-field"], "E(%s)" % val))
         else:
             fields.append((p["x-field"], str(val)))
+    names = [f for f, _ in fields]
+    dup = sorted({f for f in names if names.count(f) > 1})
+    if dup:
+        fail("%s renseigne deux fois %s (black_label et firmware)" % (d["id"], ", ".join(dup)))
     lines = ["    [STOVE_TYPE_%s] = {" % d["name"]]
     lines += ["        .%s = %s," % kv for kv in fields]
     lines.append("    },")
@@ -189,11 +236,20 @@ def c_headers(types, schema):
          "    STOVE_TYPE_UNKNOWN = 0,"]
     t += ["    STOVE_TYPE_%s = %d, /* %s, stoves/%s.json */" % (d["name"], d["number"], d["brand"], d["id"]) for d in types]
     t += ["} stove_type_t;", "",
+          "/* Ce qui fonde les adresses d'un type (`status` de stove.schema.json, meme ordre). */",
+          "typedef enum {"]
+    t += ["    %s = %d," % (c_enum("STOVE_STATUS_", v), i) for i, v in enumerate(statuses(schema))]
+    t += ["} stove_status_t;", "",
+          "#define STOVE_STATUS_COUNT %d" % len(statuses(schema)), "",
           "#define STOVE_TYPE_FIRST      STOVE_TYPE_%s" % types[0]["name"],
           "#define STOVE_TYPE_LAST       STOVE_TYPE_%s" % types[-1]["name"],
           "#define STOVE_TYPE_TABLE_SIZE %d" % (types[-1]["number"] + 1), ""]
     m = [banner,
-         "/* Inclus par stove_map.c seulement, apres E(), MODELS() et NO_MODELS. */",
+         "/* Inclus par stove_map.c seulement, apres E(), MODELS(), NO_MODELS et stove_command.h. */",
+         "/* Le statut tel que l'API le rend : la valeur du schema, pas un nom recopie. */",
+         "static const char *const STATUS_NAMES[STOVE_STATUS_COUNT] = {"]
+    m += ["    [%s] = %s," % (c_enum("STOVE_STATUS_", v), c_string(v)) for v in statuses(schema)]
+    m += ["};", "",
          "static const stove_map_t MAPS[STOVE_TYPE_TABLE_SIZE] = {"]
     for d in types:
         m += c_entry(d, voc, fw_voc)
