@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include "mqtt_bridge.h"
+#include "click.h"
 #include "micronova.h"
 #include "alarm_history.h"
 #include "ota.h"
@@ -174,9 +175,12 @@ static void mqtt_event_handler(void *arg, esp_event_base_t base,
         char topic[160];
         snprintf(topic, sizeof(topic), "%s/cmd/#", sub_topic_prefix);
         esp_mqtt_client_subscribe(client, topic, 1);
+        snprintf(topic, sizeof(topic), "%s/click/+/set", sub_topic_prefix);   /* ordres d'une carte Click */
+        if (click_available()) esp_mqtt_client_subscribe(client, topic, 1);
         if (local_cfg.ha_discovery_enabled) {
             disco_map = mn_stove_map();
             mqtt_bridge_publish_discovery();
+            click_announce_soon();
         }
         break;
     }
@@ -185,6 +189,8 @@ static void mqtt_event_handler(void *arg, esp_event_base_t base,
         xEventGroupClearBits(app_event_group, MQTT_CONNECTED_BIT);
         break;
     case MQTT_EVENT_DATA:
+        /* Jamais un ordre RETENU : un relais ne doit pas se fermer tout seul parce que le module redémarre. */
+        if (!event->retain && event->total_data_len == event->data_len && oic_service_message(event->topic, event->topic_len, event->data, event->data_len)) break;
         handle_command(event->topic, event->topic_len,
                         event->data,  event->data_len);
         break;
@@ -587,6 +593,22 @@ esp_err_t mqtt_bridge_test(const char *host, uint16_t port,
 static char device_id[24] = "";       /* openxtraflame_XXXXXX */
 static char state_topic[160] = "";    /* <prefix>/<stove>/state */
 static char avail_topic[160] = "";    /* <prefix>/<stove>/availability */
+
+bool mqtt_bridge_publish_retained(const char *topic, const char *payload)
+{
+    return client && (xEventGroupGetBits(app_event_group) & MQTT_CONNECTED_BIT) && esp_mqtt_client_publish(client, topic, payload, 0, 1, 1) >= 0;
+}
+
+bool mqtt_bridge_box(oic_box_t *box)
+{
+    if (!client || !device_id[0] || !local_cfg.ha_discovery_enabled || !(xEventGroupGetBits(app_event_group) & MQTT_CONNECTED_BIT)) return false;
+    strlcpy(box->base, sub_topic_prefix, sizeof(box->base));
+    strlcpy(box->availability, avail_topic, sizeof(box->availability));
+    strlcpy(box->uid, device_id, sizeof(box->uid));
+    strlcpy(box->via_device, device_id, sizeof(box->via_device));
+    strlcpy(box->label, local_cfg.stove_name, sizeof(box->label));
+    return strlen(sub_topic_prefix) < sizeof(box->base) && strlen(avail_topic) < sizeof(box->availability);   /* un nom coupé viserait un autre topic */
+}
 
 /* Publish a single discovery config topic. `component` = sensor / switch / etc. */
 static void publish_disco(const char *component, const char *obj_id, cJSON *payload)

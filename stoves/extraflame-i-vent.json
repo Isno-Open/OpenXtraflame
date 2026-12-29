@@ -135,6 +135,11 @@
     }
   },
   "firmware": {
-    "pr_table": true
+    "al_hist": "0xC0",
+    "pr_table": true,
+    "clock": "0xF8"
+  },
+  "notes": {
+    "clock": "Horloge BCD EEPROM 0xF8 à 0xFD, lue sur Teodora Evo le 2026-12-17 : 04 21 41 17 12 26 = jeudi 21:41, 17/12/26."
   }
 }

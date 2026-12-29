@@ -138,6 +138,7 @@
     }
   },
   "firmware": {
+    "al_hist": "0x1C0",
     "fan_modes": true,
     "clock": "0xF8",
     "fumes_fan": "0x37",

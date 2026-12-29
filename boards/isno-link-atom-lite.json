@@ -26,6 +26,7 @@
   "name": "isno-link-atom-lite",
   "label": "ISNO Link + M5Stack ATOM Lite (TX 21 / RX 25)",
   "mcu": "esp32",
+  "onboarding": { "transport": "bluetooth", "card_name": "ISNO-Link" },
   "uart": {
     "num": 1, "tx": 21, "rx": 25, "baud": 1200, "data_bits": 8, "parity": "none", "stop_bits": 2,
     "invert": false,

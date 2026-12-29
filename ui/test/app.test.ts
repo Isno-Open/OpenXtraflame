@@ -6,8 +6,9 @@ import type { VueWrapper } from '@vue/test-utils';
 import OpFileInput from '#isno-ui/components/OpFileInput.vue';
 import { askState } from '#isno-ui/ask';
 import { toastState } from '#isno-ui/toast';
-import { state } from '../src/store';
-import { OTA_STATE, STOVE_STATE } from '../src/domain';
+import { loadConfig, state } from '../src/store';
+import { CLICK_KIND, LANG, OTA_STATE, STOVE_STATE } from '../src/domain';
+import { setLang } from '../src/i18n/index';
 import { OTA_ASSET, stoveModel, type FakeBox } from './fakebox';
 import { bench, type Bench } from './harness';
 
@@ -46,10 +47,14 @@ describe('tableau de bord', () => {
     box.stoveRefuses = false;
   });
   it('la consigne et la puissance partent avec leur valeur', async () => {
-    await app.find('input[type=number]').setValue(23);
+    await app.find('button[aria-label="Monter la consigne"]').trigger('click');   // 21 -> 22
+    await app.find('button[aria-label="Monter la consigne"]').trigger('click');   // -> 23
+    await app.find('button[aria-label="Monter la consigne"]').trigger('click');   // -> 24
+    await app.find('button[aria-label="Baisser la consigne"]').trigger('click');  // -> 23
     const [setpoint, power] = app.findAll('button').filter(b => b.text().trim() === '✓');
     await setpoint!.trigger('click');
-    await app.find('select').setValue('4');
+    await app.find('button[aria-label="Niveau 4"]').trigger('click');
+    expect(app.text()).toContain('Poêle : P3');                                   // choisi, pas encore envoye
     await power!.trigger('click');
     await settle();
     expect(posted('/api/stove/setpoint/23')).toHaveLength(1);
@@ -97,6 +102,73 @@ describe('tableau de bord, selon le poele', () => {
     expect(app.text()).not.toContain('Consigne ambiance');
     box.stove = {};
     await settle(5000);
+  });
+  it('la puissance reelle se lit sous les segments, niveau pour niveau', async () => {
+    expect(app.findAll('.real span.on')).toHaveLength(3);                       // power_real 3
+    box.stove = { power_real: 1 };
+    await settle(5000);
+    expect(app.findAll('.real span.on')).toHaveLength(1);
+    box.stove = {};
+    await settle(5000);
+  });
+  it('la puissance reelle se lit aussi au lecteur d\'ecran', () => {
+    const real = app.find('.real');
+    expect(real.attributes('role')).toBe('meter');
+    expect(real.attributes('aria-label')).toBe('Puissance réelle');
+    expect(real.attributes('aria-valuenow')).toBe('3');
+    expect(real.attributes('aria-valuetext')).toBe('P3');
+  });
+  it('une consigne choisie pendant un envoi reste a l\'ecran quand la reponse arrive', async () => {
+    let release!: () => void;
+    box.settingHold = new Promise<void>(r => { release = r; });
+    const shown = () => app.find('.dial .big').text();
+    await app.find('button[aria-label="Monter la consigne"]').trigger('click');   // 21 -> 22
+    await app.find('button[aria-label="Envoyer la consigne"]').trigger('click');  // part, la reponse attend
+    await app.find('button[aria-label="Monter la consigne"]').trigger('click');   // -> 23, pendant l'envoi
+    box.settingHold = null;
+    release();
+    await settle(5000);                                                          // le statut redit 21
+    expect(shown()).toContain('23');
+    await app.find('button[aria-label="Baisser la consigne"]').trigger('click');
+    await app.find('button[aria-label="Baisser la consigne"]').trigger('click');  // de retour a 21
+    await settle(5000);
+  });
+  it('le bouton d\'envoi devient principal tant que le choix differe du poele', async () => {
+    const sendSetpoint = () => app.find('button[aria-label="Envoyer la consigne"]');
+    expect(sendSetpoint().classes()).not.toContain('primary');
+    await app.find('button[aria-label="Monter la consigne"]').trigger('click');
+    expect(sendSetpoint().classes()).toContain('primary');
+    await app.find('button[aria-label="Baisser la consigne"]').trigger('click');  // de retour a la valeur du poele
+    expect(sendSetpoint().classes()).not.toContain('primary');
+  });
+  it('les ventilations du type se montrent, en mode et avec la consigne du canal', async () => {
+    const fans = () => app.findAll('.op-card').find(c => c.text().includes('Ventilations'));
+    expect(fans()?.text()).toContain('Canal 1');
+    expect(fans()?.text()).toContain('AUTO');                                  // fan_can1 2, type en modes
+    expect(fans()?.text()).not.toContain('Canal 2');                           // pas dans le bloc extra du type
+    box.stove = { model: { ...stoveModel(), extra: { fan_can1: 1, set_can1: 24 } } };
+    await settle(5000);
+    expect(fans()?.text()).toContain('COMFORT');
+    expect(fans()?.text()).toContain('consigne 24 °C');
+    box.stove = { model: { ...stoveModel(), extra: {} } };                     // aucune ventilation : la case disparait
+    await settle(5000);
+    expect(fans()).toBeUndefined();
+    box.stove = {};
+    await settle(5000);
+  });
+  it('Personnaliser masque une case, et ce navigateur s\'en souvient', async () => {
+    const tile = (title: string) => app.findAll('.op-card h2').some(h => h.text() === title);
+    expect(tile('Allumages')).toBe(true);
+    await click('Personnaliser');
+    const chip = () => app.findAll('.op-chip').find(c => c.text() === 'Allumages')!;
+    await chip().trigger('click');
+    expect(tile('Allumages')).toBe(false);
+    expect(chip().attributes('aria-pressed')).toBe('false');
+    expect(JSON.parse(localStorage.getItem('dashboard_hidden') ?? '[]')).toEqual(['starts']);
+    await chip().trigger('click');
+    expect(tile('Allumages')).toBe(true);
+    expect(JSON.parse(localStorage.getItem('dashboard_hidden') ?? '[]')).toEqual([]);
+    await click('Personnaliser');
   });
   it('l\'en-tete montre l\'heure du module et l\'horloge du poele, avec son ecart', () => {
     expect(app.text()).toContain('Horloge poêle');
@@ -234,6 +306,16 @@ describe('poele', () => {
     expect(text).toContain('cle_inconnue');
     expect(text).toContain('code 99 (inconnu pour ce type)');
     box.alarms = null;
+  });
+  it('maintenance : historique du poele, mois deduits de son horloge, libelles selon le type', () => {
+    const card = app.findAll('.op-card').find(c => c.text().includes('Historique du poêle'));
+    expect(card).toBeDefined();
+    const text = card?.text() ?? '';
+    expect(text).toMatch(/12\/12\D+09:05/);
+    expect(text).toMatch(/28\/11\D+20:10/);
+    expect(text).toMatch(/30\/10\D+07:00/);
+    expect(text).toContain('Échec allumage');
+    expect(text).toContain('Porte ouverte (réservoir, foyer ou tiroir à cendres)');
   });
   it('maintenance : des fumees froides ne se signalent que poele en marche', async () => {
     box.stove = { state: STOVE_STATE.off, t_smoke: 40 };
@@ -684,6 +766,46 @@ describe('systeme', () => {
     expect(app.text()).toContain('Pas encore pris en compte par le firmware');
     expect(app.find<HTMLInputElement>('input[role=switch]').element.disabled).toBe(true);
     expect(posted('/config.json')).toHaveLength(before);
+  });
+  it('Carte Click : ses mesures dans la langue de la page, et le choix enregistre', async () => {
+    await go('system/click');
+    expect(app.text()).toContain('Ambient 6 Click');
+    expect(app.text()).toContain('Luminosité : 412 lx');
+    setLang(LANG.en);
+    await settle();
+    expect(app.text()).toContain('Illuminance : 412 lx');
+    setLang(LANG.fr);
+    await settle();
+    await app.find('#click-select').setValue('none');
+    await click('Enregistrer');
+    expect(posted('/api/click').at(-1)?.body).toEqual({ choice: 'none' });
+  });
+  it('Carte Click : un relais et une lumiere se commandent, l\'etat montre est celui du module', async () => {
+    box.click = { ...box.click, id: 'relay-click', name: 'Relay Click', values: [
+      { label: 'Relais 1', label_en: 'Relay 1', value: 'OFF', unit: '', order: 'relay_1', kind: CLICK_KIND.switch },
+      { label: 'Lampe', label_en: 'Lamp', value: '40', unit: '', order: 'lamp', kind: CLICK_KIND.light }] };
+    await settle(5000);
+    const relay = app.find<HTMLInputElement>('.control input[role=switch]');
+    expect(relay.element.checked).toBe(false);
+    await relay.setValue(true);
+    await settle(500);
+    expect(posted('/api/click').at(-1)?.body).toEqual({ order: 'relay_1', value: 'ON' });
+    expect(app.find<HTMLInputElement>('.control input[role=switch]').element.checked).toBe(true);
+    const lamp = app.find<HTMLInputElement>('.control input[type=range]');
+    lamp.element.value = '75';
+    await lamp.trigger('change');
+    await settle(500);
+    expect(posted('/api/click').at(-1)?.body).toEqual({ order: 'lamp', value: '75' });
+    expect(app.text()).toContain('Lampe : 75 %');
+  });
+  it('Carte Click : absente d\'une carte sans mikroBUS', async () => {
+    box.mikrobus = false;
+    await loadConfig();
+    await settle();
+    expect(app.text()).not.toContain('Carte Click');
+    box.mikrobus = true;
+    await loadConfig();
+    await settle();
   });
   it('bus Micronova et journal : relus en direct', async () => {
     await go('system/bus');

@@ -1,11 +1,14 @@
 // Les reponses du firmware (firmware/main/web_ui.c et les modules qu'il appelle), champ pour champ. Les ecrans ne
 // lisent que ces types ; les fausses reponses des essais (test/fakebox.ts) sont verifiees contre eux.
-import type { FrameDir, GuardianAction, OtaState, StoveCommand } from '../domain';
+import type { ClickKind, ClickState, FrameDir, GuardianAction, OtaState, StoveCommand } from '../domain';
 
 /* GET /status.json */
 export interface WifiStatus { connected: boolean; ssid: string; ip: string; hostname: string }
 /* L'horloge du poele, lue dans son EEPROM (heure locale, a la minute) : seulement la ou elle est verifiee. */
 export interface StoveClock { wday: number; hour: number; minute: number; day: number; month: number; year: number }
+/* Une ligne de l'historique d'alarmes que le poele garde lui-meme : le code, et le jour du mois, l'heure et la minute
+   (le poele ne garde ni le mois ni l'annee). */
+export interface StoveAlarmLogEntry { code: number; day: number; hour: number; minute: number }
 /* Le bloc model : le type en service, sa table, et les registres propres a ce type (mn_stove_extra_json, micronova.c).
    Les cles de extra et les valeurs de alarms sont celles du firmware : la page les nomme dans model.ts. */
 export interface StoveModel {
@@ -19,6 +22,7 @@ export interface StoveModel {
   amb_min: number; amb_max: number;
   temp_min: number; temp_max: number;
   clock?: StoveClock;
+  alarm_log?: StoveAlarmLogEntry[];  // les 5 dernieres alarmes du poele, la plus recente d'abord ; absent tant que non lu
   extra: Record<string, number>;
   alarm_key: string | null;
   alarms: Record<string, string>;    // code decimal -> cle d'alarme du type
@@ -97,6 +101,7 @@ export interface Config {
   ha_discovery: boolean;
   publish_interval_ms: number;
   cloud_enabled: boolean;
+  click_available?: boolean;         // la carte a un mikroBUS ; absent sur un firmware d'avant
   cloud_supported: boolean;          // le profil de la carte a le pont cloud (carte d'origine)
   tc2_username?: string;             // seulement si cloud_supported
   tc2_password_set?: boolean;
@@ -182,3 +187,8 @@ export interface Release { tag_name?: string; name?: string; assets?: ReleaseAss
 
 /* Les reponses courtes { ok } des commandes. */
 export interface OkReply { ok: boolean }
+
+/* /api/click et /api/click/catalog : la carte du mikroBUS. choice : un CLICK_CHOICE, ou l'id d'une Click. */
+export interface ClickValue { label: string; label_en: string; value: string; unit: string; order?: string; kind?: ClickKind }
+export interface ClickStatus { choice: string; state: ClickState; id?: string; name?: string; values: ClickValue[] }
+export interface ClickCatalog { clicks: { id: string; name: string }[] }

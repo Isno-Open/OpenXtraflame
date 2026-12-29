@@ -15,9 +15,19 @@ export type TabId = ValueOf<typeof TAB>;
 export const SECTION = {
   consumption: 'conso', maintenance: 'maint', settings: 'config',
   wifi: 'wifi', mqtt: 'mqtt', cloud: 'cloud',
-  device: 'device', bus: 'bus', log: 'log',
+  device: 'device', click: 'click', bus: 'bus', log: 'log',
 } as const;
 export type SectionId = ValueOf<typeof SECTION>;
+
+/* La carte branchee sur le mikroBUS (/api/click) : ce qu'on demande au module, ou l'id d'une Click publiee, et ou il
+   en est avec elle (oic_service.c, STATE_NAME). */
+export const CLICK_CHOICE = { auto: 'auto', none: 'none' } as const;
+export const CLICK_STATE = { off: 'off', missing: 'missing', waiting: 'waiting', noRoom: 'no_room', fetching: 'fetching', running: 'running' } as const;
+export type ClickState = ValueOf<typeof CLICK_STATE>;
+/* Une entite qui se commande : sa nature (celle de Home Assistant, oic_ha.c) et les ordres d'une marche-arret. */
+export const CLICK_KIND = { switch: 'switch', light: 'light', number: 'number' } as const;
+export type ClickKind = (typeof CLICK_KIND)[keyof typeof CLICK_KIND];
+export const CLICK_ORDER = { on: 'ON', off: 'OFF' } as const;
 
 /* Commandes du poele : la fin de la route /api/stove/<commande> (web_ui.c, handle_stove_cmd). */
 export const STOVE_COMMAND = { on: 'on', off: 'off', resetAlarm: 'reset_alarm' } as const;
@@ -64,7 +74,7 @@ export const LOCALE: Record<Lang, string> = { fr: 'fr-FR', it: 'it-IT', en: 'en-
 export const FALLBACK_LANG: Lang = LANG.en;
 
 /* Cles du navigateur (localStorage) : voir storage-keys.ts, lu aussi par vite.config.ts. */
-export { LANG_STORAGE_KEY, STOVE_MODEL_STORAGE_KEY, THEME_STORAGE_KEY } from './storage-keys';
+export { DASHBOARD_HIDDEN_STORAGE_KEY, LANG_STORAGE_KEY, STOVE_MODEL_STORAGE_KEY, THEME_STORAGE_KEY } from './storage-keys';
 
 /* Valeurs communes aux interfaces ISNO, declarees dans isno-ui (ui/shared). */
 export { BUTTON, THEME, TONE, type ButtonVariant, type Theme, type Tone } from '#isno-ui/kinds';

@@ -99,6 +99,11 @@ typedef enum {
     MN_RAM_SBLOCCO           = 0x06,               /* RAM_SBLOCCO_ADDR, tous types ; jamais écrit */
     MN_RAM_T_CAMERA          = MN_RAM_FUMES_TEMP,  /* alias approx */
 
+    /* Codes des 5 dernières alarmes gardées par le poêle, EEPROM 0xE0-0xE4,
+     * banque 0 pour tous les types (le reste de l'historique : stove_map.h,
+     * al_hist). Vérifié sur Teodora Evo et Terry Plus, 2026-12. */
+    MN_EEP_ALARM_LOG_CODES   = 0x1E0,
+
     /* 0x000-0x0FF RAM, 0x100-0x1FF EEPROM banque 0 (loc 0x20),
      * 0x200-0x2FF EEPROM banque 1 (loc 0x21, compteurs de plusieurs types :
      * voir stove_map.h). */

@@ -67,6 +67,7 @@ describe('type de poele', () => {
     const fn = micronovaC.slice(micronovaC.indexOf('char *mn_stove_extra_json(void)'), micronovaC.indexOf('char *mn_chrono_json(void)'));
     for (const key of Object.keys(stoveModel())) expect(new RegExp(`\\((?:o|ck), "${key}"`).test(fn), key).toBe(true);
     for (const key of Object.keys(stoveModel().clock ?? {})) expect(fn.includes(`(ck, "${key}"`), key).toBe(true);
+    for (const key of Object.keys(stoveModel().alarm_log?.[0] ?? {})) expect(fn.includes(`(e, "${key}"`), key).toBe(true);
   });
   it('les commandes que la page active sont celles que le statut annonce, une par route', () => {
     for (const cmd of Object.values(STOVE_COMMAND)) expect(webUi.includes(`(commands, "${cmd}",`), cmd).toBe(true);

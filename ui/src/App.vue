@@ -29,9 +29,9 @@ function remember(key: string, value: string): void { try { localStorage.setItem
 function chooseTheme(next: Theme): void { theme.value = next; html.dataset.theme = next; remember(THEME_STORAGE_KEY, next); }
 
 /* La barre d'onglets et celle des sections, traduites. La section Cloud n'existe que si le firmware a le pont
-   (cloud_supported, carte d'origine). */
+   (cloud_supported, carte d'origine), Carte Click que si la carte a un mikroBUS. */
 const tabs = computed<TabItem<TabId>[]>(() => TABS.map(x => ({ id: x.id, label: t(x.label), icon: x.icon, ...(x.short ? { short: t(x.short) } : {}) })));
-const sections = computed(() => (TABS.find(x => x.id === route.tab)?.sections ?? []).filter(s => !s.cloudOnly || !!state.config?.cloud_supported));
+const sections = computed(() => (TABS.find(x => x.id === route.tab)?.sections ?? []).filter(s => (!s.cloudOnly || !!state.config?.cloud_supported) && (!s.mikrobusOnly || !!state.config?.click_available)));
 const subtabs = computed<SubtabItem<SectionId>[]>(() => sections.value.map(s => ({ id: s.id, label: t(s.label) })));
 const section = computed<SectionId | null>(() => (sections.value.some(s => s.id === route.section) ? route.section : sections.value[0]?.id ?? null));
 const lastOkTime = computed(() => (state.statusOkAt ? new Date(state.statusOkAt).toLocaleTimeString(locale()) : ''));
@@ -48,7 +48,7 @@ onMounted(async () => {
   <div class="page">
     <AppHeader :theme="theme" @toggle-theme="chooseTheme(theme === THEME.dark ? THEME.light : THEME.dark)" />
     <OpNotice v-if="state.offline">{{ t('Module injoignable : nouvelle tentative toutes les 5 s.') }}<template v-if="lastOkTime"> {{ t('Affiché : l\'état de {0}.', lastOkTime) }}</template></OpNotice>
-    <OpTabs :tabs="tabs" :active="route.tab" @choose="id => navigate(id)" />
+    <OpTabs :tabs="tabs" :active="route.tab" :bottom-limit="5" @choose="id => navigate(id)" />
     <main class="content">
       <OpSubtabs v-if="subtabs.length" :items="subtabs" :active="section" @choose="id => navigate(`${route.tab}/${id}`)" />
       <DashboardView v-if="route.tab === TAB.dashboard" />

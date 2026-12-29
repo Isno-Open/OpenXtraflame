@@ -396,6 +396,9 @@ void mn_get_snapshot(mn_stove_state_snapshot_t *out)
     }
 }
 
+/* Défini avec la tâche du bus : relecture de l'historique d'alarmes du poêle. */
+static volatile bool mn_hist_pending;
+
 /* Mise à jour snapshot depuis shadow RAM après chaque frame reçue */
 static void update_snapshot_from_shadow(void)
 {
@@ -418,6 +421,22 @@ static void update_snapshot_from_shadow(void)
     mn_snapshot.stove_type      = mn_detected_stove_type();
     {
         mn_snapshot.alarm_code = mn_ram_shadow[MN_RAM_ALLARM];
+        /* Une alarme qui commence ou finit : le poêle a pu ajouter une ligne
+         * à son historique, il est relu (20 lectures, une seule fois). */
+        {
+            static bool hist_code_seen = false;
+            static uint8_t hist_code = 0;
+            if (mn_alarm_seen) {
+                /* Première lecture : une alarme déjà en cours a pu décaler
+                 * l'historique pendant le tour du démarrage, lancé avant elle
+                 * (0x33 n'est pas en tête de la liste chaude) : un tour de plus.
+                 * Ensuite : à chaque changement du code. */
+                if (hist_code_seen ? mn_snapshot.alarm_code != hist_code : mn_snapshot.alarm_code != 0)
+                    mn_hist_pending = true;
+                hist_code = mn_snapshot.alarm_code;
+                hist_code_seen = true;
+            }
+        }
         /* Historique : seulement une fois le registre d'alarme vraiment lu
          * (au boot l'ombre vaut 0 et fermerait à tort une alarme en cours).
          * alarm_history_on_code_change() est appelée à chaque lecture, même
@@ -559,6 +578,49 @@ static int hot_n = 0;
  * quand le type choisi change. */
 static stove_type_t poll_lists_type = STOVE_TYPE_UNKNOWN;
 
+/* Historique d'alarmes du poêle (5 codes + minute, heure, jour) : 20 adresses
+ * qui ne changent qu'avec une alarme. Pas dans la liste froide : elles sont
+ * lues une fois au démarrage, puis à chaque changement du code d'alarme, à la
+ * place de tours de la liste froide (une transaction par tick, comme toujours). */
+#define HIST_N 20
+static uint16_t hist_addrs[HIST_N];
+static int hist_n = 0;
+/* mn_hist_pending = un tour est demandé ; hist_active = un tour est en cours.
+ * La demande est effacée quand le tour commence : une alarme qui change
+ * pendant un tour en redemande un autre, lancé dès la fin de celui-ci. */
+static volatile bool mn_hist_pending = true;
+static bool hist_active = false;
+static int hist_idx = 0;
+static int hist_ok = 0;   /* lectures réussies pendant le tour en cours */
+/* Un tour où une lecture n'a pas abouti (poêle qui ne répond pas encore juste
+ * après le démarrage, somme fausse) : nouveau tour 30 s plus tard, sinon
+ * l'historique resterait absent jusqu'à la prochaine alarme. Compté sur les
+ * lectures de CE tour : un registre connu d'un tour précédent ne compte pas.
+ * 0 = rien prévu. */
+#define HIST_RETRY_MS 30000
+static TickType_t hist_retry_at = 0;
+/* Les 20 octets du dernier tour complet, pris à la fin du tour (seule la
+ * tâche du bus écrit ces registres) : le tour suivant leur est comparé. Une
+ * alarme qui décale l'historique pendant un tour donne un mélange d'octets
+ * d'avant et d'après, quel que soit le moment où le poêle écrit son EEPROM ou
+ * où le code d'alarme est relu ; deux tours de suite identiques ne peuvent pas
+ * en être un. Un tour qui diffère du précédent en redemande un aussitôt, au
+ * plus HIST_MISMATCH_MAX fois de suite, puis après HIST_RETRY_MS. */
+static uint8_t hist_last[HIST_N];
+static bool hist_last_ok = false;
+static int hist_mismatch = 0;
+#define HIST_MISMATCH_MAX 4
+/* Ce que rend /status.json : une copie de hist_last, prise seulement quand un
+ * tour complet est identique au précédent et qu'aucune nouvelle demande n'est
+ * arrivée entre-temps. Pendant la relecture, la page garde l'historique
+ * précédent. Protégée par mn_mutex.
+ * Même ordre que hist_addrs : 5 codes, 5 minutes, 5 heures, 5 jours. */
+static uint8_t hist_pub[HIST_N];
+static bool hist_pub_ok = false;
+/* Un tour stable dont la copie n'a pas encore pu être prise (mn_mutex occupé
+ * plus de 50 ms) : retentée aux ticks suivants, sans relire le poêle. */
+static bool hist_pub_due = false;
+
 /* Un registre est lu en continu s'il est dans la liste chaude ou dans la froide. */
 static bool mn_is_polled(uint16_t addr)
 {
@@ -659,6 +721,21 @@ static void build_poll_lists(stove_type_t t)
      * Le watcher passif (=save NVS à chaque cycle) reste désactivé : c'était le
      * vrai coupable du brick 2026-07-09 (=NVS write flood + saturation). */
     for (int i = 0; i < 0x40; i++) poll_list_add(0x140 + i);
+
+    hist_n = 0;
+    if (m->al_hist != SM_NA) {
+        for (int i = 0; i < 5; i++)  hist_addrs[hist_n++] = (uint16_t)(MN_EEP_ALARM_LOG_CODES + i);
+        for (int i = 0; i < 15; i++) hist_addrs[hist_n++] = (uint16_t)(m->al_hist + i);
+    }
+    hist_idx = 0;
+    hist_ok = 0;
+    hist_active = false;
+    hist_pub_ok = false;      /* l'historique publié était celui de l'autre type */
+    hist_pub_due = false;
+    hist_last_ok = false;     /* le tour d'avant était celui de l'autre type */
+    hist_mismatch = 0;
+    hist_retry_at = 0;
+    mn_hist_pending = true;   /* nouveau type : relire son historique */
 
     poll_lists_type = t;
     ESP_LOGI(TAG, "poll lists for %s: %d hot, %d cold", m->name, hot_n, poll_list_count);
@@ -876,11 +953,17 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
     }
     bool state_reg = !is_write && !superseded && reg_addr == MN_RAM_STOVE_STATE;
     const bool cksum_ok = cksum == expected_cksum;
+    /* La valeur lue est-elle vraiment en mémoire ? mn_set_ram peut échouer
+     * (mn_mutex pris plus de 200 ms) : la mémoire garde alors l'ancienne
+     * valeur, qui ne doit pas passer pour lue (revue PR #33). */
+    bool stored = true;
     if (superseded) {
         ESP_LOGI(TAG, "read reg=0x%03X superseded by a queued write, ignored", reg_addr);
     } else if (reg_addr < MN_RAM_MAX && !(state_reg && !cksum_ok)) {
-        mn_set_ram((mn_ram_addr_t)reg_addr, is_write ? value_to_write : value);
+        stored = mn_set_ram((mn_ram_addr_t)reg_addr, is_write ? value_to_write : value) == ESP_OK;
+        if (!stored) ESP_LOGW(TAG, "reg=0x%03X not stored (mutex timeout), not marked read", reg_addr);
     }
+    if (!stored) state_reg = false;
     if (!is_write && reg_addr == MN_RAM_ALLARM) mn_alarm_seen = true;
     /* La confirmation se décide sous le verrou de la file, APRÈS la mise en
      * mémoire : une écriture mise en file entre le premier contrôle et ici
@@ -893,13 +976,18 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
         taskENTER_CRITICAL(&write_q_lock);
         if (!is_write && mn_write_pending[reg_addr] != 0) { superseded = true; state_reg = false; }
         if (state_reg && cksum_ok) mn_state_read = true;
-        mn_ram_known_flag[reg_addr] = (!is_write && cksum_ok && !superseded) ? 1 : 0;
+        mn_ram_known_flag[reg_addr] = (!is_write && cksum_ok && !superseded && stored) ? 1 : 0;
         taskEXIT_CRITICAL(&write_q_lock);
     }
     mn_debug_push(MN_DIR_TX_REPLY, addr, is_write ? value_to_write : value);
 
     if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
         mn_snapshot.rx_frames_count++;
+        /* Le poêle répond de nouveau après une coupure (le watchdog l'avait
+         * mis hors ligne) : une alarme a pu entrer dans son historique et en
+         * sortir pendant ce temps, sans que le code relu ait changé. Son
+         * historique est relu (revue PR #33). */
+        if (!mn_snapshot.online) mn_hist_pending = true;
         mn_snapshot.online = true;
         xSemaphoreGive(mn_mutex);
     }
@@ -1003,9 +1091,69 @@ static void mn_slave_task(void *arg)
          * tour de la liste prioritaire ; la liste froide porte le reste. */
         static int hot_idx = 0;
         static bool hot_turn = true;
+        if (!mn_hist_pending && !hist_active && hist_retry_at != 0
+            && (int32_t)(xTaskGetTickCount() - hist_retry_at) >= 0) {
+            hist_retry_at = 0;
+            mn_hist_pending = true;
+        }
+        /* Copie d'un tour stable pour /status.json, retentée tant que mn_mutex
+         * ne se prend pas ; abandonnée si un nouveau tour est demandé (il
+         * publiera lui-même). */
+        if (hist_pub_due && !hist_active && !mn_hist_pending) {
+            if (xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+                memcpy(hist_pub, hist_last, HIST_N);
+                hist_pub_ok = true;
+                hist_pub_due = false;
+                xSemaphoreGive(mn_mutex);
+            }
+        } else if (mn_hist_pending) {
+            hist_pub_due = false;
+        }
         if (hot_turn && hot_n > 0) {
             mn_do_transaction(0x00, hot_addrs[hot_idx % hot_n], 0);
             hot_idx = (hot_idx + 1) % hot_n;
+        } else if ((hist_active || mn_hist_pending) && hist_n > 0) {
+            /* Historique du poêle demandé : ce tour-ci à la place de la liste
+             * froide, jusqu'à ce que les 20 adresses soient lues. */
+            if (!hist_active) {
+                hist_active = true;
+                mn_hist_pending = false;
+                hist_idx = 0;
+                hist_ok = 0;
+            }
+            uint16_t ha = hist_addrs[hist_idx];
+            if (mn_do_transaction(0x00, ha, 0) && mn_ram_known_flag[ha]) hist_ok++;
+            if (++hist_idx >= hist_n) {
+                hist_idx = 0;
+                hist_active = false;
+                const bool complete = hist_ok == hist_n && hist_n == HIST_N;
+                bool stable = false;
+                hist_retry_at = 0;
+                if (complete) {
+                    uint8_t cur[HIST_N];
+                    for (int i = 0; i < HIST_N; i++) cur[i] = mn_ram_shadow[hist_addrs[i]];
+                    stable = hist_last_ok && memcmp(cur, hist_last, HIST_N) == 0;
+                    memcpy(hist_last, cur, HIST_N);
+                    hist_last_ok = true;
+                    if (stable) {
+                        hist_mismatch = 0;
+                    } else if (++hist_mismatch < HIST_MISMATCH_MAX) {
+                        mn_hist_pending = true;   /* un tour de plus pour confirmer */
+                    } else {
+                        hist_mismatch = 0;
+                        hist_retry_at = xTaskGetTickCount() + pdMS_TO_TICKS(HIST_RETRY_MS);
+                    }
+                } else {
+                    /* Un tour incomplet ne sert pas de référence : deux tours
+                     * complets de suite sont nécessaires. */
+                    hist_last_ok = false;
+                    hist_retry_at = xTaskGetTickCount() + pdMS_TO_TICKS(HIST_RETRY_MS);
+                }
+                /* Publié seulement s'il est identique au tour complet d'avant
+                 * et qu'aucune alarme n'a redemandé un tour pendant celui-ci :
+                 * le tour redemandé publiera. */
+                hist_pub_due = stable && !mn_hist_pending;
+            }
         } else if (poll_list_count > 0) {
             uint16_t addr = poll_list[poll_idx % poll_list_count];
             mn_do_transaction(0x00, addr, 0);
@@ -1787,6 +1935,34 @@ char *mn_stove_extra_json(void)
                 cJSON_AddNumberToObject(ck, "month",  v[4]);
                 cJSON_AddNumberToObject(ck, "year",   2000 + v[5]);
                 cJSON_AddItemToObject(o, "clock", ck);
+            }
+        }
+        /* Historique d'alarmes du poêle, la plus récente d'abord : rendu
+         * seulement après deux tours de lecture complets et identiques
+         * (hist_pub : jamais un mélange d'avant et d'après une alarme qui
+         * décale l'historique). Une ligne vide (code 0)
+         * ou une heure impossible est sautée. Le code 0xFF est une vraie
+         * alarme (blackout pendant l'allumage) : gardé si son heure est
+         * valide ; une case jamais écrite (0xFF partout) tombe sur l'heure
+         * impossible. Le mois et l'année ne sont pas gardés par le poêle :
+         * la page les déduit de son horloge. */
+        if (hist_n == HIST_N) {
+            if (hist_pub_ok) {
+                cJSON *lg = cJSON_CreateArray();
+                for (int i = 0; i < 5; i++) {
+                    uint8_t code = hist_pub[i];
+                    uint8_t mi = hist_pub[5 + i];
+                    uint8_t hr = hist_pub[10 + i];
+                    uint8_t dy = hist_pub[15 + i];
+                    if (code == 0 || mi > 59 || hr > 23 || dy < 1 || dy > 31) continue;
+                    cJSON *e = cJSON_CreateObject();
+                    cJSON_AddNumberToObject(e, "code",   code);
+                    cJSON_AddNumberToObject(e, "day",    dy);
+                    cJSON_AddNumberToObject(e, "hour",   hr);
+                    cJSON_AddNumberToObject(e, "minute", mi);
+                    cJSON_AddItemToArray(lg, e);
+                }
+                cJSON_AddItemToObject(o, "alarm_log", lg);
             }
         }
         xSemaphoreGive(mn_mutex);

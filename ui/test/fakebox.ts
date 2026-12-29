@@ -1,10 +1,10 @@
 // Un faux module OpenXtraflame pour les essais : les routes du firmware (web_ui.c), avec des reponses typees par
 // src/api/types.ts (satisfies : une reponse qui ne suit plus le contrat ne compile pas). Chaque appel est note ;
 // une route inconnue repond 404 ET est notee a part, pour que l'essai qui l'a provoquee echoue.
-import { FRAME_DIR, GUARDIAN_ACTION, OTA_STATE, type OtaState } from '../src/domain';
+import { CLICK_CHOICE, CLICK_STATE, FRAME_DIR, GUARDIAN_ACTION, OTA_STATE, type OtaState } from '../src/domain';
 import { OTA_RELEASES_URL } from '../src/ota';
 import type {
-  AccessPoint, AlarmEvent, BusDump, Chrono, ChronoReply, Config, EepromSnapshot, MqttDiscovery, MqttTestReply, OkReply, OtaStatus,
+  AccessPoint, AlarmEvent, BusDump, ClickCatalog, ClickStatus, Chrono, ChronoReply, Config, EepromSnapshot, MqttDiscovery, MqttTestReply, OkReply, OtaStatus,
   Release, Status, StoveModel, TechParams, TechWriteReply,
 } from '../src/api/types';
 
@@ -20,6 +20,8 @@ export const stoveModel = (): StoveModel => ({
   type_id: 3, type_name: 'I_CANAL_2', type_selectable: true, type_chosen: true, verified: true, pr_table: false, fan_modes: true,
   amb_min: 6, amb_max: 38, temp_min: 0, temp_max: 0,
   clock: { wday: 6, hour: 16, minute: 48, day: 12, month: 12, year: 2026 },
+  /* La plus recente d'abord : le 12 de ce mois, puis le 28 (donc novembre), puis le 30 (donc octobre). */
+  alarm_log: [{ code: 16, day: 12, hour: 9, minute: 5 }, { code: 144, day: 28, hour: 20, minute: 10 }, { code: 16, day: 30, hour: 7, minute: 0 }],
   extra: { t_chamber_k: 410, brazier_pos: 0, fan_can1: 2, fumes_fan: 1650, mystere: 7 },
   alarm_key: null,
   alarms: { 16: 'mancata_accensione', 144: 'porta_aperta', 145: 'cle_inconnue' },
@@ -41,7 +43,7 @@ export const status = (): Status => ({
 } satisfies Status);
 
 export const config = (): Config => ({
-  provisioned: true, wifi_ssid: 'maison', wifi_password_set: true, mqtt_password_set: true, mqtt_user_set: true,
+  provisioned: true, click_available: true, wifi_ssid: 'maison', wifi_password_set: true, mqtt_password_set: true, mqtt_user_set: true,
   mqtt_host: '192.168.1.10', mqtt_port: 1883, mqtt_user: 'ha', mqtt_prefix: 'openxtraflame', mqtt_tls: false,
   stove_type: 3, stove_name: 'Salon', ha_discovery: true, publish_interval_ms: 5000,
   stove_types: [
@@ -80,7 +82,20 @@ function field(body: unknown, key: string): number {
   return v;
 }
 
+function textField(body: unknown, key: string): string {
+  const v: unknown = body && typeof body === 'object' ? Reflect.get(body, key) : undefined;
+  if (typeof v !== 'string') throw new Error(`corps sans ${key} : ${JSON.stringify(body)}`);
+  return v;
+}
+/* Une Ambient 6 reconnue, qui lit 412 lx. */
+const click = (): ClickStatus => ({
+  choice: CLICK_CHOICE.auto, state: CLICK_STATE.running, id: 'ambient6-click', name: 'Ambient 6 Click',
+  values: [{ label: 'Luminosité', label_en: 'Illuminance', value: '412', unit: 'lx' }],
+} satisfies ClickStatus);
+
 export interface FakeBox {
+  mikrobus: boolean;             // la carte a un mikroBUS (click_available)
+  click: ClickStatus;            // la carte du mikroBUS (/api/click)
   calls: Call[];
   unknown: Call[];
   routes: Route[];
@@ -94,6 +109,7 @@ export interface FakeBox {
   alarms: AlarmEvent[] | null;   // l'historique que l'essai impose a /api/history/alarms
   techFails: boolean;            // /api/params/tech : le module repond en erreur
   chronoFailed: number;          // POST /api/chrono : ecritures refusees par le module (file pleine)
+  settingHold: Promise<void> | null;  // POST /api/stove/setpoint|power : la reponse attend cette promesse
   chronoHold: Promise<void> | null;  // POST /api/chrono : la reponse attend cette promesse
   chronoLost: boolean;           // POST /api/chrono : la requete part, la reponse se perd (connexion tombee)
   hit: (method: string, path: string) => Call[];
@@ -102,8 +118,8 @@ export interface FakeBox {
 
 export function fakeBox(): FakeBox {
   const box: FakeBox = {
-    calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false, pullRefused: false, stovePower: null,
-    stove: {}, prTable: true, prWrite: false, alarms: null, techFails: false, chronoFailed: 0, chronoHold: null, chronoLost: false,
+    mikrobus: true, click: click(), calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false, pullRefused: false, stovePower: null,
+    stove: {}, prTable: true, prWrite: false, alarms: null, techFails: false, chronoFailed: 0, chronoHold: null, chronoLost: false, settingHold: null,
     routes: [],
     hit: (method, path) => box.calls.filter(c => c.method === method && c.path === path),
     fetch: async (input, init) => {
@@ -131,14 +147,22 @@ export function fakeBox(): FakeBox {
       if (box.stovePower !== null) s.stove.power = box.stovePower;
       return { ...s, stove: { ...s.stove, ...box.stove } };
     } },
-    { method: 'GET', path: '/config.json', reply: config },
+    { method: 'GET', path: '/config.json', reply: () => ({ ...config(), click_available: box.mikrobus }) },
     { method: 'POST', path: '/config.json', reply: ok },
     { method: 'POST', path: '/reboot', reply: ok },
     { method: 'POST', path: '/factory', reply: ok },
     { method: 'POST', path: '/api/safe_mode', reply: ok },
     { method: 'GET', path: '/ap.json', reply: () => [{ ssid: 'faible', chan: 6, rssi: -80, auth: 3 }, { ssid: 'maison', chan: 1, rssi: -50, auth: 3 }] satisfies AccessPoint[] },
     { method: 'POST', path: /^\/api\/stove\/(on|off|reset_alarm)$/, reply: ok, status: stove },
-    { method: 'POST', path: /^\/api\/stove\/(setpoint|power)\/\d+$/, reply: ok, status: stove },
+    { method: 'POST', path: /^\/api\/stove\/(setpoint|power)\/\d+$/, reply: ok, status: stove, wait: () => box.settingHold },
+    { method: 'GET', path: '/api/click', reply: () => box.click },
+    { method: 'POST', path: '/api/click', reply: c => {
+      const order = c.body && typeof c.body === 'object' && 'order' in c.body ? textField(c.body, 'order') : null;
+      box.click = order === null ? { ...box.click, choice: textField(c.body, 'choice') }
+        : { ...box.click, values: box.click.values.map(v => (v.order === order ? { ...v, value: textField(c.body, 'value') } : v)) };
+      return box.click;
+    } },
+    { method: 'GET', path: '/api/click/catalog', reply: () => ({ clicks: [{ id: 'ambient6-click', name: 'Ambient 6 Click' }] }) satisfies ClickCatalog },
     { method: 'POST', path: '/mqtt/test', reply: () => ({ ok: false, message: 'Broker : refuse (CONNACK=5)' }) satisfies MqttTestReply },
     { method: 'GET', path: '/mqtt/discover', reply: () => ({ host: '192.168.1.20', port: 1884 }) satisfies MqttDiscovery },
     { method: 'GET', path: '/api/chrono', reply: chrono },
