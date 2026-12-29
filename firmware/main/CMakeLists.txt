@@ -76,6 +76,7 @@ endif()
 idf_component_register(
     SRCS
         "main.c"
+        "launcher_update.c"
         "config_nvs.c"
         "wifi_bridge.c"
         "mdns_name.c"

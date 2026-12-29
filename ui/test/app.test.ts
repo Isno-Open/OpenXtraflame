@@ -883,7 +883,8 @@ describe('systeme', () => {
 describe('contrat', () => {
   it('chaque route du faux module a ete appelee, et aucune inconnue', () => {
     expect(box.unknown).toEqual([]);
-    const missed = box.routes.filter(r => !box.calls.some(c => c.method === r.method && (typeof r.path === 'string' ? c.path === r.path : r.path.test(c.path))));
+    /* /ota/launcher : une carte installee par ISNO Launcher, essayee dans ota-launcher.test.ts. */
+    const missed = box.routes.filter(r => r.path !== '/ota/launcher' && !box.calls.some(c => c.method === r.method && (typeof r.path === 'string' ? c.path === r.path : r.path.test(c.path))));
     expect(missed.map(r => `${r.method} ${String(r.path)}`)).toEqual([]);
   });
 });

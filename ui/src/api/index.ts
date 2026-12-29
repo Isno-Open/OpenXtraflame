@@ -55,6 +55,8 @@ const api = {
   /* Le module telecharge et ecrit l'image lui-meme ; l'avancement se lit sur /ota/status. Un refus (400 « url
      required », 500 « task fail ») rejette avec son code ; une connexion coupee non. */
   otaPull: (url: string): Promise<void> => tolerantOfDisconnect(post('/ota/pull', { url })),
+  /* La carte repart sur ISNO Launcher, qui installe la derniere version et relance. Un refus rejette. */
+  otaByLauncher: (): Promise<void> => tolerantOfDisconnect(post('/ota/launcher')),
   otaRollback: (): Promise<void> => tolerant(post('/ota/rollback')),
   /* L'image envoyee telle quelle dans le corps, avec son avancement : fetch ne donne pas celui d'un envoi. Rejette
      avec le code HTTP d'un refus, ou CONNECTION_LOST si la connexion tombe. */

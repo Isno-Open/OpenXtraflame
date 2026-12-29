@@ -12,6 +12,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
@@ -39,6 +40,14 @@ esp_err_t ota_init(void);
 
 /* Get current status (=thread-safe snapshot) */
 void ota_get_status(ota_status_t *out);
+
+/* Firmware installé par ISNO Launcher : sa table de partitions n'a qu'un emplacement, celui qui tourne, qu'aucune
+ * image ne peut remplacer en marche. Les mises à jour viennent alors du launcher, et ce module refuse les siennes
+ * (ESP_ERR_NOT_SUPPORTED). */
+bool ota_by_launcher(void);
+/* Confie la mise à jour au launcher : dépose la demande et redémarre sur lui peu après, le temps que la réponse
+ * HTTP parte. Faux : carte sans launcher, launcher trop ancien, ou demande déjà partie ; rien ne redémarre. */
+bool ota_ask_launcher(void);
 
 /* Streamed upload API - called from HTTP handler */
 esp_err_t ota_upload_begin(size_t total_bytes);

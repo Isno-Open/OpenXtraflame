@@ -64,7 +64,7 @@ fi
 ui="$root/ui/src"
 [ -f "$ui/ota.ts" ] || ko "ui/src/ota.ts n'existe plus"
 cat > "$out/pick.mjs" <<JS
-import { otaAssetUrl } from '$ui/ota.ts';
+import { backFromLauncher, otaAssetUrl } from '$ui/ota.ts';
 const a = n => ({ name: n, browser_download_url: 'https://x/' + n });
 const rel = [a('openxtraflame-external-ota.bin'), a('openextraflame-external.bin'), a('openxtraflame-blacklabel-ota.bin')];
 const eq = (got, want, msg) => { if (got !== want) { console.log('ÉCHEC : ' + msg + ' (' + got + ')'); process.exitCode = 1; } };
@@ -73,6 +73,10 @@ eq(otaAssetUrl(rel, 'openxtraflame-external-opto-ota.bin'), null, 'external-opto
 eq(otaAssetUrl([a('xopenxtraflame-external-ota.bin')], 'openxtraflame-external-ota.bin'), null, 'un nom qui finit pareil passe pour le bon');
 eq(otaAssetUrl(rel, null), null, 'une carte inconnue se voit proposer une image');
 eq(otaAssetUrl(undefined, 'openxtraflame-external-ota.bin'), null, 'une version sans fichiers propose une image');
+eq(backFromLauncher(false, 'v1', 'v1'), false, 'la carte pas encore partie passe pour revenue');
+eq(backFromLauncher(true, 'v1', 'v1'), true, 'le retour sur la meme version ne se voit pas');
+eq(backFromLauncher(false, 'v1', 'v2'), true, 'telephone verrouille : la nouvelle version ne se voit pas');
+eq(backFromLauncher(false, '', 'v2'), false, 'version de depart inconnue : ce n est pas un changement');
 JS
 node --disable-warning=ExperimentalWarning "$out/pick.mjs" || fail=1
 
@@ -81,6 +85,18 @@ need() { grep -Fq -- "$2" "$1" || ko "$3"; }
 need "$main/web_ui.c" 'cJSON_AddStringToObject(o, "target", TARGET_NAME);' "web_ui.c n'annonce plus la carte déclarée (TARGET_NAME)"
 need "$main/web_ui.c" 'cJSON_AddStringToObject(o, "ota_asset", OTA_ASSET_NAME);' "web_ui.c ne donne plus le nom de l'image de la carte"
 need "$main/web_ui.c" '#include "hardware_config.h"' "web_ui.c n'inclut plus la déclaration de la carte"
+# Carte installée par ISNO Launcher (un seul emplacement) : le refus est appelé, et la page le sait.
+need "$main/web_ui.c" 'cJSON_AddBoolToObject(o, "ota_by_launcher", ota_by_launcher());' "la page ne sait plus que les mises à jour viennent du launcher"
+[ "$(grep -cF 'if (ota_by_launcher()) return ESP_ERR_NOT_SUPPORTED;' "$main/ota.c")" = 2 ] || ko "ota.c : une entrée de mise à jour ne vérifie plus ota_by_launcher"
+[ "$(grep -cF 'if (ota_by_launcher()) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, OTA_LAUNCHER_REFUSAL);' "$main/web_ui.c")" = 2 ] || ko "web_ui.c : une route de mise à jour ne dit plus pourquoi elle refuse"
+need "$ui/views/OtaView.vue" '<div v-if="byLauncher && !launcherUpdates" class="ota">' "la page OTA ne renvoie plus au launcher"
+# Un launcher qui sait mettre à jour sur demande : le bouton, la route, la demande et l'ordre des gestes.
+need "$ui/views/OtaView.vue" 'if (byLauncher.value) { await installByLauncher(); return; }' "la page OTA ne propose plus la mise à jour par le launcher"
+need "$main/web_ui.c" 'cJSON_AddBoolToObject(o, "launcher_update", launcher_update_offered());' "la page ne sait plus si le launcher met à jour sur demande"
+need "$main/web_ui.c" 'if (!ota_ask_launcher()) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, OTA_LAUNCHER_REFUSAL);' "la route /ota/launcher ne demande plus rien"
+need "$main/ota.c" 'if (!ota_by_launcher() || atomic_exchange(&s_asked, true)) return false;' "une carte sans launcher pourrait être envoyée dessus"
+need "$main/launcher_update.c" 'if (note == NULL || !launcher_update_offered()) return ESP_ERR_NOT_SUPPORTED;' "la demande part vers un launcher qui ne sait pas la servir"
+need "$main/launcher_update.c" 'if (err == ESP_OK) err = esp_partition_erase_range(note, 0, note->erase_size);' "la note de démarrage est effacée même sans demande"
 # Aucune cible écrite à la main, nulle part dans le firmware.
 if grep -rnE '"target" *, *"' "$main" --include=*.c; then
     ko "une cible écrite à la main dans le firmware (déduction au lieu de la carte déclarée)"

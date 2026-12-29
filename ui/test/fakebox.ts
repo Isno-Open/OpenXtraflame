@@ -113,6 +113,9 @@ export interface FakeBox {
   routes: Route[];
   otaStates: OtaState[];         // les etats successifs que /ota/status rendra pendant un Pull
   stoveRefuses: boolean;         // les commandes du poele rendent 409
+  config: Partial<Config>;       // les champs que l'essai impose a /config.json
+  offline: boolean;              // la carte ne repond plus (elle est sur le launcher)
+  launcherInstalls: string;      // la version que le launcher laisse sur la carte (celle d'avant : il n'a pas pu)
   pullRefused: boolean;          // /ota/pull rend 400 (« url required »)
   stovePower: number | null;     // la puissance que /status.json rapporte, si l'essai l'impose
   stove: Partial<Status['stove']>;   // les champs du poele que l'essai impose a /status.json
@@ -132,7 +135,7 @@ export interface FakeBox {
 
 export function fakeBox(): FakeBox {
   const box: FakeBox = {
-    mikrobus: true, click: click(), calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false, pullRefused: false, stovePower: null,
+    mikrobus: true, click: click(), calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false, pullRefused: false, launcherInstalls: 'v0.2.0', config: {}, offline: false, stovePower: null,
     stove: {}, prTable: true, prWrite: false, alarms: null, techFails: false, chronoFailed: 0, ductLoaded: true, ductReading: false, chronoHold: null, chronoLost: false, settingHold: null,
     routes: [],
     hit: (method, path) => box.calls.filter(c => c.method === method && c.path === path),
@@ -149,7 +152,7 @@ export function fakeBox(): FakeBox {
       if (!route) { box.unknown.push(call); return new Response('not found', { status: 404 }); }
       box.calls.push(call);
       await route.wait?.();
-      if (route.lost?.()) throw new TypeError('Failed to fetch');
+      if (box.offline || route.lost?.()) throw new TypeError('Failed to fetch');
       const code = route.status?.(call) ?? 200;
       const reply = route.reply(call);
       return new Response(route.text ? String(reply) : JSON.stringify(reply), { status: code });
@@ -163,7 +166,7 @@ export function fakeBox(): FakeBox {
       if (box.stovePower !== null) s.stove.power = box.stovePower;
       return { ...s, stove: { ...s.stove, ...box.stove } };
     } },
-    { method: 'GET', path: '/config.json', reply: () => ({ ...config(), click_available: box.mikrobus }) },
+    { method: 'GET', path: '/config.json', reply: () => ({ ...config(), ...box.config, click_available: box.mikrobus }) },
     { method: 'POST', path: '/config.json', reply: ok },
     { method: 'POST', path: '/reboot', reply: ok },
     { method: 'POST', path: '/factory', reply: ok },
@@ -193,6 +196,7 @@ export function fakeBox(): FakeBox {
     { method: 'GET', path: '/ota/status', reply: () => ({ state: box.otaStates.shift() ?? OTA_STATE.rebooting, total: 1000, written: 500, message: '', version: 'v0.1.0' }) satisfies OtaStatus },
     { method: 'POST', path: '/ota/pull', reply: ok, status: () => (box.pullRefused ? 400 : 200) },
     { method: 'POST', path: '/ota/rollback', reply: ok },
+    { method: 'POST', path: '/ota/launcher', reply: () => { box.config.version = box.launcherInstalls; return { ok: true }; } },
     { method: 'GET', path: '/debug/uart', reply: () => ({ seq: 7, frames: [{ t_ms: 1200, dir: FRAME_DIR.rxRead, addr: 0x21, data: 4 }, { t_ms: 1210, dir: FRAME_DIR.txReply, addr: 0x21, data: 4 }] }) satisfies BusDump },
     { method: 'GET', path: '/debug/logs', reply: () => 'I (12) WEB: pret\nW (13) MN: lent\nE (14) MQTT: refuse\n', text: true },
     {
