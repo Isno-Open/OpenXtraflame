@@ -13,8 +13,9 @@ Report a finding only if it can hurt a user, a stove or the project. Say what go
 
 - No command reaches the stove on its own. Switching on, switching off, resetting an alarm or writing EEPROM follows a
   user action, a saved schedule or a documented rule, never a boot, a reconnection, a retry or a default value.
-- A register address, bound or scale that nobody has read on a real stove is marked as such (`verified` in
-  `stoves/<id>.json`). Never present it as confirmed, in the code, the interface or the docs.
+- A register address, bound or scale that nobody has read on a real stove is marked as such (`status` in
+  `stoves/<id>.json`: `verified`, `module_table` or `reported`). Never present it as confirmed, in the code, the
+  interface or the docs.
 - An unknown or unreadable value is shown as unknown. It is never replaced by zero, by the last value without saying so,
   or by a plausible guess.
 - Writes stay inside the bounds declared for that stove type. EEPROM is written only when the value changes.
