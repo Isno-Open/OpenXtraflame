@@ -202,6 +202,8 @@ static esp_err_t handle_status_json(httpd_req_t *req)
     /* Bornes de la consigne d'un programme horaire (eau sur chaudière et hydros). */
     cJSON_AddNumberToObject(stove, "chrono_temp_min", map->chrono_min);
     cJSON_AddNumberToObject(stove, "chrono_temp_max", map->chrono_max);
+    /* Chronos des canaux de ventilation (0 à 2) : la page ajoute leurs onglets. */
+    cJSON_AddNumberToObject(stove, "chrono_ducts", mn_chrono_ducts());
     cJSON_AddNumberToObject(stove, "hours_total",  s.hours_total);
     cJSON_AddNumberToObject(stove, "starts_total", s.starts_total);
     cJSON_AddNumberToObject(stove, "hours_p1", s.hours_p1);
@@ -754,12 +756,35 @@ static esp_err_t handle_registers_live(httpd_req_t *req)
     return ESP_OK;
 }
 
-/* GET  /api/chrono → dump les 4 programmes.
+/* GET  /api/chrono → dump les 4 programmes ; ?duct=N → ceux du canal N.
  * POST /api/chrono → applique modifs. Body :
  *   { "programs": [ { "id":1..4, "enabled":bool, "start":"HH:MM", "stop":"HH:MM",
  *                     "temp_c": int, "days": [bool×7] } ] } */
 static esp_err_t handle_chrono(httpd_req_t *req)
 {
+    /* ?duct=1 ou 2 : chrono d'un canal de ventilation, en lecture seule tant
+     * que l'écriture de la banque EEPROM 1 n'a pas été essayée sur un poêle. */
+    int duct = 0;
+    bool refresh = false;   /* ?refresh=1 : relire le canal sur le poêle tout de suite */
+    char q[48];
+    if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK) {
+        char v[8];
+        if (httpd_query_key_value(q, "duct", v, sizeof(v)) == ESP_OK) duct = atoi(v);
+        if (httpd_query_key_value(q, "refresh", v, sizeof(v)) == ESP_OK) refresh = atoi(v) != 0;
+    }
+    if (duct) {
+        if (req->method != HTTP_GET)
+            return httpd_resp_send_err(req, HTTPD_405_METHOD_NOT_ALLOWED, "duct chrono is read-only");
+        if (duct < 1 || duct > mn_chrono_ducts())
+            return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "no such duct chrono");
+        char *json = mn_duct_chrono_json(duct, refresh);
+        if (!json) return httpd_resp_send_500(req);   /* plus de mémoire */
+        httpd_resp_set_type(req, "application/json");
+        SET_NO_CACHE(req);
+        httpd_resp_send(req, json, strlen(json));
+        free(json);
+        return ESP_OK;
+    }
     if (req->method == HTTP_GET) {
         char *json = mn_chrono_json();
         if (!json) return httpd_resp_send_500(req);

@@ -1,0 +1,25 @@
+{
+  "$schema": "./stove.schema.json",
+  "id": "eva-calor-n100",
+  "name": "EVA_CALOR_N100",
+  "number": 14,
+  "brand": "Eva Calòr",
+  "status": "reported",
+  "source": "Adresses par défaut du composant micronova d'ESPHome (https://esphome.io/components/micronova/, dépôt esphome/esphome, lu le 2026-12-30), utilisées par @Otnarac sur une Eva Calòr Carol à carte Micronova N100, avec une ISNO Link (https://github.com/Isno-Open/OpenXtraflame/discussions/60). Seules les adresses et les valeurs, qui sont des faits, en sont reprises, aucun code.",
+  "models": ["Carol"],
+  "switching": {"method": "state_register", "on": "0x01", "off": "0x06"},
+  "firmware": {
+    "set_power": "0x7F",
+    "tamb": "0x01"
+  },
+  "notes": {
+    "switching": "ESPHome allume en écrivant 1 dans le registre d'état RAM 0x21 et éteint en y écrivant 6, comme le groupe MCZ. @Otnarac ne l'a pas encore essayé sur ce poêle.",
+    "set_power": "Puissance en EEPROM 0x7F, écrite telle quelle, lue par loc 0x20. Seule écriture validée par @Otnarac, dans les deux sens : depuis Home Assistant et depuis le poêle.",
+    "tamb": "Température ambiante en RAM 0x01, en demi-degrés (octet / 2), comme chez Extraflame.",
+    "t_fumes": "Température des fumées en RAM 0x5A, l'adresse commune du firmware, et non 0x3E comme pour MCZ_MICRONOVA : rien à déclarer.",
+    "set_amb": "ESPHome lit et écrit la consigne en EEPROM 0x7D, en degrés entiers. Elle n'est pas déclarée : ni sa valeur ni ses bornes n'ont été comparées à l'écran de ce poêle, et le firmware n'écrit pas une consigne sans bornes.",
+    "chrono": "La source ne donne pas les programmes horaires : aucun n'est déclaré, et le firmware n'en écrit aucun pour ce type (mn_chrono_supported).",
+    "wiring": "Prise DB9 à l'arrière du poêle, par un adaptateur vers bornier. Le rôle des broches 7 et 8 reste à confirmer.",
+    "unverified": "Rien de ce fichier n'a été essayé avec OpenXtraflame. Les codes d'alarme (RAM 0x33) et la puissance réelle (RAM 0x34) sont lus comme chez Extraflame, sans savoir s'ils veulent dire la même chose."
+  }
+}

@@ -271,6 +271,14 @@ char *mn_stats_json(void);
  * days[7] (=lundi-dimanche), temp_c. Caller frees. */
 char *mn_chrono_json(void);
 
+/* Chronos des canaux de ventilation du type en service : 0, 1 ou 2. */
+int mn_chrono_ducts(void);
+/* Les 4 programmes du canal duct (1 ou 2), en lecture seule : JSON alloué
+ * { "loaded": bool, "read_only": true, "reading": bool, "programs": [...] },
+ * à libérer par l'appelant ; NULL si le type n'a pas ce canal. refresh :
+ * relire ce canal sur le poêle tout de suite (« Recharger » de la page). */
+char *mn_duct_chrono_json(int duct, bool refresh);
+
 /* Heure d'un programme horaire : octet = N × 10 min depuis minuit (0..143),
  * et 144 = « OFF », la valeur qui suit 23:50 sur la télécommande (vérifié sur
  * Terry Plus, chrono principal banque 0 et chronos des canaux banque 1).

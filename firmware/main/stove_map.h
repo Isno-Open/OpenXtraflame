@@ -79,6 +79,13 @@ typedef struct {
      * (Teodora Evo, I_VENT), 0x1C0 en banque 1 (Terry Plus, I_CANAL_2), les
      * deux vérifiés en 2026-12 ; les autres types suivent la même règle. */
     uint16_t al_hist;
+    /* Programmes horaires des canaux de ventilation 1 et 2 (Terry Plus, banque
+     * EEPROM 1) : début de P1, puis un programme tous les 10 octets (début,
+     * fin, 7 jours, un octet) ; activation de P1 à chrono_duct_en, P2 à P4 aux
+     * octets suivants. Lus seulement, par tours à la demande comme
+     * l'historique, pas dans la liste froide. SM_NA = pas de chrono de canal. */
+    uint16_t chrono_duct[2];
+    uint16_t chrono_duct_en[2];
 
     /* RAM */
     uint16_t tamb, th20, mod, causa_st7, serbatoio_vuoto, t_camera;

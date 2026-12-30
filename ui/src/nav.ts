@@ -9,6 +9,7 @@ export interface Section {
   label: Message;
   mikrobusOnly?: boolean;    // seulement si la carte a un mikroBUS (click_available)
   cloudOnly?: boolean;       // section montree seulement si le firmware dit avoir le pont cloud (cloud_supported)
+  duct?: 1 | 2;              // chrono d'un canal : seulement si le type en a au moins autant (stove.chrono_ducts)
 }
 export interface Tab {
   id: TabId;
@@ -28,7 +29,16 @@ export const TABS: Tab[] = [
       { id: SECTION.settings, label: 'Configuration' },
     ],
   },
-  { id: TAB.schedule, label: 'Programmations', short: 'Horaires', icon: ICON.schedule },
+  {
+    id: TAB.schedule, label: 'Programmations', short: 'Horaires', icon: ICON.schedule,
+    /* Le chrono du poele, puis celui de chaque canal de ventilation que le type declare. Sans canal, une seule
+       section : la barre des sections n'apparait pas. */
+    sections: [
+      { id: SECTION.scheduleStove, label: 'Poêle' },
+      { id: SECTION.duct1, label: 'Canal 1', duct: 1 },
+      { id: SECTION.duct2, label: 'Canal 2', duct: 2 },
+    ],
+  },
   {
     id: TAB.network, label: 'Réseau', icon: ICON.network,
     sections: [{ id: SECTION.wifi, label: 'Wi-Fi' }, { id: SECTION.mqtt, label: 'MQTT' }, { id: SECTION.cloud, label: 'Cloud', cloudOnly: true }],

@@ -8,6 +8,14 @@
 // Mise en page : le cadran 24 h (jour affiche, programme choisi) a cote de la liste sur grand ecran, au-dessus sur
 // telephone. Le programme choisi est deplie (heures, consigne, puissance, jours) ; les autres tiennent sur une ligne.
 // La barre d'enregistrement reste en bas de l'ecran et compte les modifications pas encore envoyees.
+//
+// duct : 0 pour le chrono du poele, 1 ou 2 pour celui d'un canal de ventilation (meme ecran, sans consigne ni
+// puissance : un programme de canal n'a que ses heures, ses jours et son activation ; GET /api/chrono?duct=N). Le
+// firmware le rend en lecture seule (read_only) tant que l'ecriture de la banque EEPROM 1 n'a pas ete essayee sur un
+// poele : l'ecran montre alors les programmes sans rien proposer de modifier. loaded faux : le module ne les a pas
+// encore lus, l'ecran reste sur « Chargement... » et redemande a la relecture suivante. « Recharger depuis poêle »
+// y demande au module de relire le canal sur le poele (une vingtaine de secondes) : tant que reading est vrai, la
+// barre le dit et l'ecran redemande toutes les READING_MS.
 import { computed, onActivated, onDeactivated, onUnmounted, ref } from 'vue';
 import api from '../api/index';
 import type { ChronoProgram, ChronoProgramUpdate } from '../api/types';
@@ -23,9 +31,21 @@ import OpChip from '#isno-ui/components/OpChip.vue';
 import OpField from '#isno-ui/components/OpField.vue';
 import ChronoDial from '../components/domain/ChronoDial.vue';
 
+const props = withDefaults(defineProps<{ duct?: number }>(), { duct: 0 });
+/* Le prefixe des id des champs : celui du poele garde « chrono », un canal a le sien (canN). */
+const idp = props.duct ? `can${props.duct}` : 'chrono';
 const REFRESH_MS = 10000;
 const RELOAD_AFTER_SAVE_MS = 2000;
+const READING_MS = 2000;
 const programs = ref<ChronoProgram[] | null>(null);
+const readOnly = ref(false);
+const reading = ref(false);
+/* De quand datent les programmes d'un canal (age_s du module) : la barre le dit, la valeur affichee n'est pas
+   forcement celle du poele a l'instant. */
+const age = ref<number | null>(null);
+const ageText = computed(() => (age.value === null ? '' : age.value < 60 ? t('lu à l\'instant') : t('lu il y a {0} min', Math.floor(age.value / 60))));
+let follow: ReturnType<typeof setTimeout> | undefined;
+let active = false;   // l'ecran est affiche (KeepAlive : entre onActivated et onDeactivated)
 const result = ref('');
 /* Modifs pas encore enregistrees : la relecture automatique ne doit pas les ecraser. Remis a faux par le
    rechargement manuel (on abandonne les modifs) et des qu'un enregistrement reussit, sauf si une modif a ete faite
@@ -50,19 +70,27 @@ const changes = computed(() => (programs.value ?? []).reduce((n, p) => {
 const day = ref((new Date().getDay() + 6) % 7);
 const selected = ref<number | null>(null);
 
-async function load(): Promise<void> {
+async function load(refresh = false): Promise<void> {
   if (dirty) return;
-  const d = await api.chrono().catch(() => null);
+  const d = await api.chrono(props.duct, refresh).catch(() => null);
   if (!d || dirty) return;   // une modif pendant la lecture
+  reading.value = d.reading === true;
+  clearTimeout(follow);
+  /* Une reponse arrivee apres la sortie de l'ecran ne relance pas le suivi : la vue cachee ne doit rien demander. */
+  if (reading.value && active) follow = setTimeout(() => { void load(); }, READING_MS);
+  if (d.loaded === false) return;   // pas encore lu par le module
+  age.value = d.age_s ?? null;
+  readOnly.value = d.read_only === true;
   programs.value = d.programs;
   snapshot.value = new Map(d.programs.map(p => [p.id, fields(p)]));
   if (selected.value === null) selected.value = (d.programs.find(p => p.enabled) ?? d.programs[0])?.id ?? null;
 }
 function dialChange(id: number, field: TimeField, value: string): void {
+  if (readOnly.value) return;
   const p = programs.value?.find(x => x.id === id);
   if (p) setTime(p, field, value);
 }
-function reload(): void { dirty = false; result.value = ''; load(); }
+function reload(): void { dirty = false; result.value = ''; load(props.duct > 0); }
 
 /* « OFF » a la place d'une heure, comme sur la telecommande (apres 23:50) : le firmware le rend et l'accepte
    tel quel (octet 144). Decocher OFF rend l'heure qu'avait le champ avant, ou 00:00. */
@@ -95,6 +123,7 @@ function powerLevels(): number[] {
 }
 /* Boutons - / + : un degre, un niveau, dans les bornes du type. */
 function bumpTemp(p: ChronoProgram, d: number): void {
+  if (p.temp_c === undefined) return;
   const lo = state.status?.stove.chrono_temp_min ?? -Infinity, hi = state.status?.stove.chrono_temp_max ?? Infinity;
   const v = Math.min(hi, Math.max(lo, (Number(p.temp_c) || 0) + d));
   if (v !== p.temp_c) { p.temp_c = v; edited(); }
@@ -148,7 +177,8 @@ function warning(p: ChronoProgram): string {
 function copyTo(from: ChronoProgram, id: number): void {
   const to = programs.value?.find(x => x.id === id);
   if (!to) return;
-  to.start = from.start; to.stop = from.stop; to.temp_c = from.temp_c;
+  to.start = from.start; to.stop = from.stop;
+  if (from.temp_c !== undefined && to.temp_c !== undefined) to.temp_c = from.temp_c;
   if (from.power !== undefined && to.power !== undefined) to.power = from.power;
   to.days.forEach((d, i) => { d.enabled = from.days[i]?.enabled ?? false; });
   edited();
@@ -157,12 +187,17 @@ function copyTo(from: ChronoProgram, id: number): void {
 
 function summary(p: ChronoProgram): string {
   const len = spanMin(p.start, p.stop);
-  return [`${p.start} → ${p.stop}${len !== null ? ` (${fmtSpan(len)})` : ''}`, `${p.temp_c} °C`,
+  return [`${p.start} → ${p.stop}${len !== null ? ` (${fmtSpan(len)})` : ''}`,
+    ...(p.temp_c !== undefined ? [`${p.temp_c} °C`] : []),
     ...(p.power !== undefined ? [`${t('Puissance')} ${p.power}`] : [])].join(' · ');
+}
+/* Les champs du programme deplie : debut et fin, puis consigne et puissance quand il en a. */
+function fieldCount(p: ChronoProgram): string {
+  return ['two', 'three', 'four'][Number(p.temp_c !== undefined) + Number(p.power !== undefined)] ?? 'four';
 }
 
 async function save(): Promise<void> {
-  if (!programs.value) return;
+  if (!programs.value || readOnly.value) return;
   const sent = edits;
   /* Ce qui part : si l'envoi reussit, c'est la nouvelle reference de la barre, sans attendre la relecture (une
      modif faite entre-temps la retarde). Sinon, revenir a 3 apres avoir envoye 4 ne compterait pour rien. */
@@ -207,16 +242,19 @@ async function save(): Promise<void> {
 /* L'ecran reste monte hors de son onglet (KeepAlive dans App.vue) : la relecture ne tourne que quand il est
    affiche, et reprend a son retour, sans ecraser une modification pas encore enregistree. */
 let timer: ReturnType<typeof setInterval> | undefined;
-function stop(): void { clearInterval(timer); timer = undefined; }
-onActivated(() => { load(); stop(); timer = setInterval(() => { if (!document.hidden) load(); }, REFRESH_MS); });
-onDeactivated(stop);
-onUnmounted(stop);
+function stop(): void { clearInterval(timer); timer = undefined; clearTimeout(follow); }
+function leave(): void { active = false; stop(); }
+onActivated(() => { stop(); active = true; load(); timer = setInterval(() => { if (!document.hidden) load(); }, REFRESH_MS); });
+onDeactivated(leave);
+onUnmounted(leave);
 </script>
 
 <template>
-  <OpCard :title="t('Chrono programmateur hebdo')" :sub="t('Les programmes enregistrés sont écrits dans le poêle.')">
+  <OpCard :title="duct ? t('Chrono du canal {0}', duct) : t('Chrono programmateur hebdo')"
+          :sub="duct ? t('Quand la ventilation du canal {0} fonctionne. Programmes lus dans le poêle : pour l\'instant ils se règlent à la télécommande.', duct) : t('Les programmes enregistrés sont écrits dans le poêle.')">
     <p v-if="state.status?.stove.read_only" class="hint">{{ t('Lecture seule : les programmes sont affichés, rien ne s\'écrit dans le poêle.') }}</p>
-    <p v-if="state.status?.stove.chrono_supported === false" class="hint">{{ t('Les programmes horaires ne sont pas déclarés pour ce type de poêle : rien ne s\'y écrit.') }}</p>
+    <!-- chrono_supported vaut pour le chrono du poele ; celui d'un canal est declare a part (chrono_ducts). -->
+    <p v-if="!duct && state.status?.stove.chrono_supported === false" class="hint">{{ t('Les programmes horaires ne sont pas déclarés pour ce type de poêle : rien ne s\'y écrit.') }}</p>
     <p v-else-if="!programs" class="hint">{{ t('Chargement...') }}</p>
     <div v-else class="layout">
       <section class="dial-box">
@@ -232,7 +270,7 @@ onUnmounted(stop);
           <header class="head">
             <button type="button" class="name" :aria-pressed="selected === p.id" :aria-expanded="selected === p.id"
                     :title="t('Régler sur le cadran')" @click="selected = p.id">P{{ p.id }}</button>
-            <OpSwitch v-model="p.enabled" @update:model-value="edited">{{ p.enabled ? t('Actif') : t('Non actif') }}</OpSwitch>
+            <OpSwitch v-model="p.enabled" :disabled="readOnly" @update:model-value="edited">{{ p.enabled ? t('Actif') : t('Non actif') }}</OpSwitch>
             <button v-if="selected !== p.id" type="button" class="peek" @click="selected = p.id">
               <span class="summary">{{ summary(p) }}</span><span class="chev" aria-hidden="true" />
             </button>
@@ -241,37 +279,37 @@ onUnmounted(stop);
 
           <div v-show="selected === p.id" class="body">
             <p class="range">{{ summary(p) }}</p>
-            <div class="grid" :class="p.power === undefined ? 'three' : 'four'">
-              <OpField v-for="f in TIME_FIELDS" :key="f.field" :label="t(f.label)" :control="`chrono-${p.id}-${f.field}`">
+            <div v-if="!readOnly" class="grid" :class="fieldCount(p)">
+              <OpField v-for="f in TIME_FIELDS" :key="f.field" :label="t(f.label)" :control="`${idp}-${p.id}-${f.field}`">
                 <div class="time">
-                  <select :id="`chrono-${p.id}-${f.field}`" :value="hourOf(p[f.field])" :disabled="p[f.field] === OFF" class="op-input"
+                  <select :id="`${idp}-${p.id}-${f.field}`" :value="hourOf(p[f.field])" :disabled="p[f.field] === OFF" class="op-input"
                           @change="setPart(p, f.field, 'h', ($event.target as HTMLSelectElement).value)">
                     <option v-if="p[f.field] === OFF" value="">--</option>
                     <option v-for="h in HOURS" :key="h" :value="h">{{ h }}</option>
                   </select>
                   <span class="colon">:</span>
-                  <select :id="`chrono-${p.id}-${f.field}-min`" :aria-label="t(f.label)" :value="minuteOf(p[f.field])" :disabled="p[f.field] === OFF" class="op-input"
+                  <select :id="`${idp}-${p.id}-${f.field}-min`" :aria-label="t(f.label)" :value="minuteOf(p[f.field])" :disabled="p[f.field] === OFF" class="op-input"
                           @change="setPart(p, f.field, 'm', ($event.target as HTMLSelectElement).value)">
                     <option v-if="p[f.field] === OFF" value="">--</option>
                     <option v-for="m in MINUTES" :key="m" :value="m">{{ m }}</option>
                   </select>
-                  <label class="off-box"><input :id="`chrono-${p.id}-${f.field}-off`" type="checkbox" :checked="p[f.field] === OFF"
+                  <label class="off-box"><input :id="`${idp}-${p.id}-${f.field}-off`" type="checkbox" :checked="p[f.field] === OFF"
                          @change="toggleOff(p, f.field, ($event.target as HTMLInputElement).checked)">OFF</label>
                 </div>
               </OpField>
-              <OpField :label="t('Consigne (°C)')" :control="`chrono-${p.id}-temp`">
+              <OpField v-if="p.temp_c !== undefined" :label="t('Consigne (°C)')" :control="`${idp}-${p.id}-temp`">
                 <div class="stepper">
                   <button type="button" class="step" :aria-label="`${t('Consigne (°C)')} -1`" @click="bumpTemp(p, -1)">−</button>
-                  <input :id="`chrono-${p.id}-temp`" v-model.number="p.temp_c" class="op-input" type="number" step="1"
+                  <input :id="`${idp}-${p.id}-temp`" v-model.number="p.temp_c" class="op-input" type="number" step="1"
                          :min="state.status?.stove.chrono_temp_min" :max="state.status?.stove.chrono_temp_max" @input="edited">
                   <button type="button" class="step" :aria-label="`${t('Consigne (°C)')} +1`" @click="bumpTemp(p, 1)">+</button>
                 </div>
               </OpField>
               <!-- Puissance du programme, comme sur la telecommande : seulement quand le type en a une. -->
-              <OpField v-if="p.power !== undefined" :label="t('Puissance')" :control="`chrono-${p.id}-power`">
+              <OpField v-if="p.power !== undefined" :label="t('Puissance')" :control="`${idp}-${p.id}-power`">
                 <div class="stepper">
                   <button type="button" class="step" :aria-label="`${t('Puissance')} -1`" @click="bumpPower(p, -1)">−</button>
-                  <select :id="`chrono-${p.id}-power`" v-model.number="p.power" class="op-input" @change="edited">
+                  <select :id="`${idp}-${p.id}-power`" v-model.number="p.power" class="op-input" @change="edited">
                     <option v-for="n in powerLevels()" :key="n" :value="n">{{ n }}</option>
                   </select>
                   <button type="button" class="step" :aria-label="`${t('Puissance')} +1`" @click="bumpPower(p, 1)">+</button>
@@ -279,13 +317,13 @@ onUnmounted(stop);
               </OpField>
             </div>
             <div class="days">
-              <OpChip v-for="(d, i) in p.days" :key="i" :on="d.enabled" @click="d.enabled = !d.enabled; edited()">{{ firmwareText(d.name) }}</OpChip>
+              <OpChip v-for="(d, i) in p.days" :key="i" :on="d.enabled" :disabled="readOnly" @click="d.enabled = !d.enabled; edited()">{{ firmwareText(d.name) }}</OpChip>
             </div>
-            <div class="presets">
+            <div v-if="!readOnly" class="presets">
               <button v-for="pr in PRESETS" :key="pr.label" type="button" class="preset" :class="{ on: isPreset(p, pr.days) }"
                       @click="setDays(p, pr.days)">{{ t(pr.label) }}</button>
             </div>
-            <div class="copy">
+            <div v-if="!readOnly" class="copy">
               <span>{{ t('Copier sur') }}</span>
               <button v-for="o in programs.filter(x => x.id !== p.id)" :key="o.id" type="button" class="preset"
                       @click="copyTo(p, o.id)">P{{ o.id }}</button>
@@ -295,12 +333,13 @@ onUnmounted(stop);
       </section>
     </div>
 
-    <footer v-if="state.status?.stove.chrono_supported !== false && !state.status?.stove.read_only" class="savebar">
+    <!-- Un canal n'a que des lectures dans sa barre (relire, age) : elle reste en lecture seule du module. -->
+    <footer v-if="duct || (state.status?.stove.chrono_supported !== false && !state.status?.stove.read_only)" class="savebar">
       <span class="state" :class="{ pending: changes > 0 }" role="status">
-        {{ result || (changes > 0 ? t('{0} modifications non enregistrées', changes) : t('Aucune modification')) }}
+        {{ readOnly ? (reading ? t('Lecture du poêle...') : [t('Lecture seule'), ageText].filter(Boolean).join(' · ')) : result || (changes > 0 ? t('{0} modifications non enregistrées', changes) : t('Aucune modification')) }}
       </span>
       <OpButton :variant="BUTTON.ghost" @click="reload">{{ t('Recharger depuis poêle') }}</OpButton>
-      <OpButton :variant="BUTTON.primary" :disabled="!programs" @click="save">{{ t('Enregistrer chrono') }}</OpButton>
+      <OpButton v-if="!readOnly" :variant="BUTTON.primary" :disabled="!programs" @click="save">{{ t('Enregistrer chrono') }}</OpButton>
     </footer>
   </OpCard>
 </template>
@@ -331,7 +370,7 @@ onUnmounted(stop);
 .body{display:grid;gap:12px;padding:0 14px 14px}
 .range{margin:0;font-size:1.05rem;font-weight:650;font-variant-numeric:tabular-nums}
 .grid{display:grid;gap:10px}
-@media (min-width:620px){.grid.three,.grid.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (min-width:620px){.grid.two,.grid.three,.grid.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .time{display:flex;align-items:center;gap:4px}
 .time .op-input{flex:1;min-width:0}
 .colon{font-weight:600}

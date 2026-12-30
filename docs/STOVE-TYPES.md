@@ -152,3 +152,11 @@ Pour la valider sur un vrai poêle, dans l'ordre, poêle froid et surveillé :
 4. Relever la consigne `0x7D` (lecture `loc 0x20`) pour deux valeurs connues de l'écran, avant que le firmware ne l'écrive.
 
 Chaque point contrôlé passe dans `verified_on` ; le statut devient `verified` quand l'allumage et l'extinction le sont.
+
+## Eva Calòr sur carte Micronova N100 (type `EVA_CALOR_N100`, non vérifié)
+
+Déclaré dans [`stoves/eva-calor-n100.json`](../stoves/eva-calor-n100.json), statut `reported`. Les adresses sont celles, par défaut, du [composant micronova d'ESPHome](https://esphome.io/components/micronova/), que [@Otnarac](https://github.com/Isno-Open/OpenXtraflame/discussions/60) utilise sur une Eva Calòr Carol avec une ISNO Link. **Rien n'a été essayé avec OpenXtraflame.**
+
+C'est le type `MCZ_MICRONOVA`, à une adresse près : les fumées sont en RAM `0x5A`, comme chez Extraflame, et non en `0x3E`. La consigne (EEPROM `0x7D`) serait en degrés entiers, et non en demi-degrés ; elle n'est pas déclarée tant qu'elle n'a pas été comparée à l'écran du poêle. Seule la puissance (`0x7F`) a été écrite et relue sur ce poêle, avec ESPHome.
+
+La validation suit les mêmes étapes que pour le groupe MCZ, ci-dessus : d'abord la lecture seule, comparée à l'écran.

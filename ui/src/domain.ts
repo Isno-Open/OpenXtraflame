@@ -16,6 +16,7 @@ export const SECTION = {
   consumption: 'conso', maintenance: 'maint', settings: 'config',
   wifi: 'wifi', mqtt: 'mqtt', cloud: 'cloud',
   device: 'device', click: 'click', bus: 'bus', log: 'log',
+  scheduleStove: 'main', duct1: 'can1', duct2: 'can2',
 } as const;
 export type SectionId = ValueOf<typeof SECTION>;
 
