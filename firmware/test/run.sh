@@ -40,6 +40,14 @@ main="$here/../main"
 mc="$main/micronova.c"
 fail=0
 need() { grep -Fq -- "$1" "$mc" || { echo "ÉCHEC : $2"; fail=1; }; }
+# La mise à jour depuis une adresse suit la redirection de GitHub vers son
+# stockage, à une adresse d'un millier de caractères : des tampons HTTP de 2048
+# octets (512 par défaut : ESP_FAIL avant le premier octet, ISNO Link 2026-12-30).
+ota_pull=$(awk 'index($0, "esp_err_t ota_pull_from_url(const char *url)") == 1 {p=1} p{print} p&&/^}/{exit}' "$main/ota.c")
+grep -Fq "#define OTA_HTTP_BUFFER 2048" "$main/ota.c" \
+    && printf '%s\n' "$ota_pull" | grep -Fq ".buffer_size = OTA_HTTP_BUFFER," \
+    && printf '%s\n' "$ota_pull" | grep -Fq ".buffer_size_tx = OTA_HTTP_BUFFER," \
+    || { echo "ÉCHEC : la mise à jour depuis une adresse garde les tampons HTTP par défaut (redirection de GitHub)"; fail=1; }
 
 for f in mn_turn_on mn_turn_off mn_clear_alarm; do
     grep -Eq "^esp_err_t $f\(void\) *\{ *return mn_run_request\(" "$mc" \
