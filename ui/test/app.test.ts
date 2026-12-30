@@ -722,6 +722,21 @@ describe('programmations', () => {
     expect(got('/api/chrono').at(-1)?.query).toBe('duct=1');                  // sans relancer de lecture
     expect(app.find('.savebar .state').text()).toBe('Lecture seule · lu il y a 3 min');   // l'age des valeurs, dit
   });
+  it('une lecture de canal qui repond apres la sortie de l\'ecran ne relance pas le suivi', async () => {
+    await go('chrono/can1');
+    box.ductReading = true;
+    let release = (): void => {};
+    box.chronoReadHold = new Promise<void>(r => { release = r; });
+    await click('Recharger depuis poêle');                  // la reponse reste en route
+    await go('dashboard');                                  // on quitte l'ecran avant qu'elle arrive
+    box.chronoReadHold = null;
+    release();
+    await settle();
+    const asked = got('/api/chrono').length;
+    await settle(6500);                                     // plus de trois READING_MS
+    expect(got('/api/chrono')).toHaveLength(asked);         // la vue cachee ne redemande rien
+    box.ductReading = false;
+  });
   it('le chrono du poele reste modifiable a cote des canaux', async () => {
     await go('chrono/main');
     expect(app.find('#chrono-1-start').exists()).toBe(true);

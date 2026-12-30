@@ -45,6 +45,7 @@ const reading = ref(false);
 const age = ref<number | null>(null);
 const ageText = computed(() => (age.value === null ? '' : age.value < 60 ? t('lu à l\'instant') : t('lu il y a {0} min', Math.floor(age.value / 60))));
 let follow: ReturnType<typeof setTimeout> | undefined;
+let active = false;   // l'ecran est affiche (KeepAlive : entre onActivated et onDeactivated)
 const result = ref('');
 /* Modifs pas encore enregistrees : la relecture automatique ne doit pas les ecraser. Remis a faux par le
    rechargement manuel (on abandonne les modifs) et des qu'un enregistrement reussit, sauf si une modif a ete faite
@@ -75,7 +76,8 @@ async function load(refresh = false): Promise<void> {
   if (!d || dirty) return;   // une modif pendant la lecture
   reading.value = d.reading === true;
   clearTimeout(follow);
-  if (reading.value) follow = setTimeout(() => { void load(); }, READING_MS);
+  /* Une reponse arrivee apres la sortie de l'ecran ne relance pas le suivi : la vue cachee ne doit rien demander. */
+  if (reading.value && active) follow = setTimeout(() => { void load(); }, READING_MS);
   if (d.loaded === false) return;   // pas encore lu par le module
   age.value = d.age_s ?? null;
   readOnly.value = d.read_only === true;
@@ -241,9 +243,10 @@ async function save(): Promise<void> {
    affiche, et reprend a son retour, sans ecraser une modification pas encore enregistree. */
 let timer: ReturnType<typeof setInterval> | undefined;
 function stop(): void { clearInterval(timer); timer = undefined; clearTimeout(follow); }
-onActivated(() => { load(); stop(); timer = setInterval(() => { if (!document.hidden) load(); }, REFRESH_MS); });
-onDeactivated(stop);
-onUnmounted(stop);
+function leave(): void { active = false; stop(); }
+onActivated(() => { stop(); active = true; load(); timer = setInterval(() => { if (!document.hidden) load(); }, REFRESH_MS); });
+onDeactivated(leave);
+onUnmounted(leave);
 </script>
 
 <template>

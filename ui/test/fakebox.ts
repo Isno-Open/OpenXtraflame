@@ -131,6 +131,7 @@ export interface FakeBox {
   ductReading: boolean;          // GET /api/chrono?duct=N : le module relit le canal sur le poele
   settingHold: Promise<void> | null;  // POST /api/stove/setpoint|power : la reponse attend cette promesse
   chronoHold: Promise<void> | null;  // POST /api/chrono : la reponse attend cette promesse
+  chronoReadHold: Promise<void> | null;  // GET /api/chrono : la reponse attend cette promesse
   chronoLost: boolean;           // POST /api/chrono : la requete part, la reponse se perd (connexion tombee)
   hit: (method: string, path: string) => Call[];
   fetch: typeof fetch;
@@ -139,7 +140,7 @@ export interface FakeBox {
 export function fakeBox(): FakeBox {
   const box: FakeBox = {
     mikrobus: true, click: click(), calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false, pullRefused: false, launcherInstalls: 'v0.2.0', config: {}, offline: false, stovePower: null,
-    stove: {}, prTable: true, prWrite: false, alarms: null, techFails: false, chronoFailed: 0, chronoNoPower: false, ductLoaded: true, ductReading: false, chronoHold: null, chronoLost: false, settingHold: null,
+    stove: {}, prTable: true, prWrite: false, alarms: null, techFails: false, chronoFailed: 0, chronoNoPower: false, ductLoaded: true, ductReading: false, chronoHold: null, chronoReadHold: null, chronoLost: false, settingHold: null,
     routes: [],
     hit: (method, path) => box.calls.filter(c => c.method === method && c.path === path),
     fetch: async (input, init) => {
@@ -187,7 +188,8 @@ export function fakeBox(): FakeBox {
     { method: 'GET', path: '/api/click/catalog', reply: () => ({ clicks: [{ id: 'ambient6-click', name: 'Ambient 6 Click' }] }) satisfies ClickCatalog },
     { method: 'POST', path: '/mqtt/test', reply: () => ({ ok: false, message: 'Broker : refuse (CONNACK=5)' }) satisfies MqttTestReply },
     { method: 'GET', path: '/mqtt/discover', reply: () => ({ host: '192.168.1.20', port: 1884 }) satisfies MqttDiscovery },
-    { method: 'GET', path: '/api/chrono', reply: c => (ductOf(c) ? ductChrono(ductOf(c), box.ductLoaded, box.ductReading) : chrono(box.chronoNoPower)) },
+    { method: 'GET', path: '/api/chrono', reply: c => (ductOf(c) ? ductChrono(ductOf(c), box.ductLoaded, box.ductReading) : chrono(box.chronoNoPower)),
+      wait: () => box.chronoReadHold },
     { method: 'POST', path: '/api/chrono', reply: () => ({ ok: box.chronoFailed === 0, writes: 3, failed: box.chronoFailed }) satisfies ChronoReply,
       wait: () => box.chronoHold, lost: () => box.chronoLost },
     { method: 'GET', path: '/api/params/tech', reply: () => techParams(box.prTable, box.prWrite), status: () => (box.techFails ? 500 : 200) },
