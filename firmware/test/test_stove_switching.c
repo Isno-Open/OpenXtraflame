@@ -116,6 +116,16 @@ int main(void)
     CHECK(strcmp(stove_map_status_name(stove_map_get(STOVE_TYPE_I_CALD)->status), "module_table") == 0, "I_CALD : l'API ne dit pas module_table");
     /* MCZ : pas de consigne tant que son échelle (× 2) n'est pas prise en charge. */
     CHECK(mcz->set_amb == SM_NA && mcz->amb_max == 0, "MCZ : consigne déclarée");
+    /* Eva Calòr N100 (stoves/eva-calor-n100.json, adresses d'ESPHome) : comme MCZ, sauf les fumées à l'adresse commune. */
+    const stove_map_t *eva = stove_map_get(STOVE_TYPE_EVA_CALOR_N100);
+    p = plan(STOVE_TYPE_EVA_CALOR_N100, STOVE_REQUEST_ON, 0);
+    CHECK(p.count == 1 && p.writes[0].reg == 0x21 && p.writes[0].value == 0x01, "Eva Calòr : allumer = 0x21 <- 1");
+    p = plan(STOVE_TYPE_EVA_CALOR_N100, STOVE_REQUEST_OFF, 4);
+    CHECK(p.count == 1 && p.writes[0].reg == 0x21 && p.writes[0].value == 0x06, "Eva Calòr : éteindre = 0x21 <- 6");
+    CHECK(eva->status == STOVE_STATUS_REPORTED && !eva->verified, "Eva Calòr : statut autre que reported");
+    CHECK(eva->tamb == mcz->tamb && eva->set_power == mcz->set_power && eva->set_power != SM_NA, "Eva Calòr : ambiance ou puissance");
+    CHECK(eva->t_fumes != mcz->t_fumes, "Eva Calòr : fumées à l'adresse de MCZ");
+    CHECK(eva->set_amb == SM_NA && eva->amb_max == 0, "Eva Calòr : consigne déclarée");
     if (failures) { printf("stove_switching : %d échec(s)\n", failures); return 1; }
     printf("stove_switching : chaque type s'allume comme il le déclare\n");
     return 0;
