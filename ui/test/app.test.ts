@@ -7,9 +7,9 @@ import OpFileInput from '#isno-ui/components/OpFileInput.vue';
 import { askState } from '#isno-ui/ask';
 import { toastState } from '#isno-ui/toast';
 import { loadConfig, state } from '../src/store';
-import { CLICK_KIND, LANG, OTA_STATE, STOVE_STATE } from '../src/domain';
+import { CLICK_KIND, LANG, OTA_STATE, READ_ONLY_MODE, STOVE_STATE } from '../src/domain';
 import { setLang } from '../src/i18n/index';
-import { OTA_ASSET, stoveModel, type FakeBox } from './fakebox';
+import { OTA_ASSET, collection, stoveModel, type FakeBox } from './fakebox';
 import { bench, type Bench } from './harness';
 
 let b: Bench;
@@ -823,6 +823,93 @@ describe('systeme', () => {
     await go('system/log');
     expect(got('/debug/logs').length).toBeGreaterThan(0);
     expect(app.find('.log .e').text()).toContain('MQTT: refuse');
+  });
+});
+
+describe('poele non documente (discussion #64)', () => {
+  it('la lecture seule se choisit dans Bus Micronova, et part telle quelle', async () => {
+    await go('system/bus');
+    expect(app.text()).toContain('Pas en vigueur : les commandes écrivent dans le poêle.');
+    await app.find('#read-only-mode').setValue(String(READ_ONLY_MODE.on));
+    await click('Enregistrer');
+    expect(posted('/config.json').at(-1)?.body).toEqual({ read_only_mode: READ_ONLY_MODE.on });
+  });
+  it('en lecture seule : un bandeau, aucune commande ni reglage, les programmes sans enregistrement', async () => {
+    box.stove = { read_only: true, commands: { on: false, off: false, reset_alarm: false } };
+    await settle(5000);
+    expect(app.text()).toContain('Lecture seule : le module n\'écrit rien dans le poêle.');
+    expect(app.find('.notice a').attributes('href')).toBe('#system/bus');
+    await go('dashboard');
+    for (const label of ['Monter la consigne', 'Baisser la consigne', 'Monter la puissance', 'Baisser la puissance'])
+      expect(app.find(`button[aria-label="${label}"]`).attributes('disabled'), label).toBeDefined();
+    await go('chrono');
+    expect(app.text()).toContain('Lecture seule : les programmes sont affichés');
+    expect(app.find('.savebar').exists()).toBe(false);
+    await go('system/bus');
+    expect(app.text()).toContain('En vigueur : le module n\'écrit rien dans le poêle.');
+    box.stove = {};
+    await settle(5000);
+  });
+  it('le choix du modele mene a la collecte', async () => {
+    await go('stove/config');
+    const link = app.findAll('a').find(a => a.text() === 'Collecte de données, en lecture seule');
+    expect(link?.attributes('href')).toBe('#system/bus');
+  });
+  it('une collecte part avec son etiquette et l\'heure du navigateur, suit son avancement, puis se range', async () => {
+    await go('system/bus');
+    expect(app.text()).toContain('Viviana 0');
+    box.collectChanges = { 0x21: 4, 0x5A: 182 };
+    await click('Poêle en marche');                       // la suggestion remplit l'etiquette
+    expect(app.find<HTMLInputElement>('#collect-label').element.value).toBe('Poêle en marche');
+    await click('Lancer la collecte');
+    const body = posted('/api/collect').at(-1)?.body;
+    expect(body).toMatchObject({ label: 'Poêle en marche' });
+    expect(Reflect.get(Object(body), 'client_unix')).toBeGreaterThan(1700000000);
+    expect(app.text()).toContain('Collecte « Poêle en marche » en cours');
+    expect(app.text()).toContain('EEPROM : 128 / 256 adresses (2 sur 3)');
+    expect(app.findAll('button').find(x => x.text() === 'Lancer la collecte')?.attributes('disabled')).toBeDefined();
+    await settle(2000);
+    expect(app.text()).not.toContain('en cours');
+    expect(app.text()).toContain('RAM 255/256');
+    expect(app.findAll('a').find(a => a.text() === 'Télécharger le paquet')?.attributes('href')).toBe('/api/collect/package');
+  });
+  it('deux collectes se comparent : seuls les registres qui changent, lus des deux cotes', async () => {
+    await click('Comparer');
+    expect(got('/api/collect/package').length).toBeGreaterThan(0);
+    expect(app.text()).toContain('2 registres différents');
+    const rows = app.findAll('.op-table tbody tr').map(r => r.text());
+    expect(rows.some(r => r.includes('0x21') && r.includes('33 (0x21)') && r.includes('4 (0x04)'))).toBe(true);
+    expect(rows.some(r => r.includes('0x5A') && r.includes('182 (0xB6)'))).toBe(true);
+    expect(rows.some(r => r.includes('0x11'))).toBe(false);   // sans reponse d'un cote : pas une difference
+  });
+  it('une etiquette trop longue ne part pas ; le module plein ou occupe le dit', async () => {
+    const before = posted('/api/collect').length;
+    await app.find('#collect-label').setValue('é'.repeat(16));   // 32 octets
+    expect(app.findAll('button').find(x => x.text() === 'Lancer la collecte')?.attributes('disabled')).toBeDefined();
+    await app.find('#collect-label').setValue('Allumage');
+    box.collectBusy = true;
+    await click('Lancer la collecte');
+    expect(app.text()).toContain('Une collecte ou un balayage est déjà en cours.');
+    box.collectBusy = false;
+    box.collections.push(collection(2, 'x'), collection(3, 'y'));
+    await go('system/device');
+    await go('system/bus');
+    expect(app.text()).toContain('Le module garde déjà 4 collectes');
+    expect(app.findAll('button').find(x => x.text() === 'Lancer la collecte')?.attributes('disabled')).toBeDefined();
+    expect(posted('/api/collect')).toHaveLength(before + 1);
+  });
+  it('effacer une collecte se confirme', async () => {
+    const before = posted('/api/collect/delete').length;
+    const del = (): ReturnType<VueWrapper['findAll']>[number] => app.findAll('.list button').at(-1)!;
+    await del().trigger('click');
+    await settle();
+    await answer(false);
+    expect(posted('/api/collect/delete')).toHaveLength(before);
+    await del().trigger('click');
+    await settle();
+    await answer(true);
+    expect(posted('/api/collect/delete').at(-1)?.body).toEqual({ id: 3 });
+    expect(app.text()).not.toContain('Le module garde déjà 4 collectes');
   });
 });
 

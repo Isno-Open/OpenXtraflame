@@ -6,7 +6,7 @@
 // echouent, au lieu d'une page qui affiche « Etat 3 » ou qui envoie un champ que plus personne ne lit.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { FAN_MODE, FRAME_DIR, OTA_STATE, STOVE_COMMAND, STOVE_STATE, STOVE_TABLE_STATUS } from '../src/domain';
+import { COLLECT_ERROR, COLLECT_SPACE, FAN_MODE, FRAME_DIR, OTA_STATE, READ_ONLY_MODE, STOVE_COMMAND, STOVE_STATE, STOVE_TABLE_STATUS } from '../src/domain';
 import { FIRMWARE_TEXTS } from '../src/i18n/dict';
 import type { ConfigUpdate, PelletConfig } from '../src/api/types';
 import { ALARM_KEY_LABEL, MODEL_EXTRA } from '../src/model';
@@ -44,6 +44,20 @@ describe('valeurs numerotees', () => {
     expect(Object.values(STOVE_TABLE_STATUS).sort()).toEqual(schema.properties.status.oneOf.map(o => o.const).sort());
     expect(micronovaC.includes('(o, "status", stove_map_status_name(m->status))')).toBe(true);
     expect(webUi.includes('(stove, "chrono_supported", mn_chrono_supported())')).toBe(true);
+  });
+  it('READ_ONLY_MODE suit read_only_mode_t de read_only.h, entree pour entree', () => {
+    const readOnlyH = read('read_only.h');
+    for (const [key, value] of Object.entries(READ_ONLY_MODE)) expect(define(readOnlyH, `READ_ONLY_${upper(key)}`), key).toBe(value);
+    expect((readOnlyH.match(/\bREAD_ONLY_(?:AUTO|ON|OFF)\s*=/g) ?? []).length).toBe(Object.keys(READ_ONLY_MODE).length);
+  });
+  it('COLLECT_SPACE suit les noms d\'espace de bus_scan.c, dans l\'ordre', () => {
+    const names = read('bus_scan.c').match(/space_names\[[^\]]*\]\s*=\s*\{([^}]*)\}/)?.[1] ?? '';
+    expect([...names.matchAll(/"([a-z0-9_]+)"/g)].map(m => m[1])).toEqual(Object.values(COLLECT_SPACE));
+  });
+  it('COLLECT_ERROR suit les echecs que rend collect_run.c', () => {
+    const collectC = read('collect_run.c');
+    for (const e of Object.values(COLLECT_ERROR).filter(Boolean)) expect(collectC.includes(`error = "${e}"`), e).toBe(true);
+    expect(new Set([...collectC.matchAll(/error = "([a-z_]*)"/g)].map(m => m[1]))).toEqual(new Set(Object.values(COLLECT_ERROR)));
   });
   it('FAN_MODE suit les SM_FAN_MODE_* de stove_map.h, entree pour entree', () => {
     for (const [key, value] of Object.entries(FAN_MODE)) expect(define(stoveMapH, `SM_FAN_MODE_${upper(key)}`), key).toBe(value);
@@ -138,7 +152,7 @@ describe('routes et champs', () => {
   /* Chaque champ que la page peut envoyer : la liste est verifiee COMPLETE par le compilateur (satisfies). */
   const UPDATE_KEYS = {
     wifi_ssid: true, wifi_pwd: true, mqtt_host: true, mqtt_port: true, mqtt_user: true, mqtt_pwd: true, mqtt_prefix: true, mqtt_tls: true,
-    stove_name: true, stove_type: true, ha_discovery: true, publish_interval_ms: true, cloud_enabled: true, tc2_username: true, tc2_password: true, pellet: true,
+    stove_name: true, stove_type: true, read_only_mode: true, ha_discovery: true, publish_interval_ms: true, cloud_enabled: true, tc2_username: true, tc2_password: true, pellet: true,
   } as const satisfies Record<keyof ConfigUpdate, true>;
   const PELLET_KEYS = {
     tank_capacity_kg: true, sack_size_kg: true, price_per_sack: true, winter_days: true,

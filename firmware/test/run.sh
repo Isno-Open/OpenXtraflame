@@ -32,6 +32,12 @@ ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$here/../main" \
 ${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
     "$here/test_alarm_log.c" "$here/../main/alarm_log.c" -o "$out/test_alarm_log"
 "$out/test_alarm_log"
+${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
+    "$here/test_read_only.c" "$here/../main/read_only.c" -o "$out/test_read_only"
+"$out/test_read_only"
+${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
+    "$here/test_collect.c" "$here/../main/collect.c" "$here/../main/bus_scan.c" -o "$out/test_collect"
+"$out/test_collect"
 
 # L'APPEL, pas seulement la règle : la décision ne protège rien si le firmware
 # ne la consulte pas, ou la consulte avec un état faux. Chaque garde du
@@ -145,6 +151,48 @@ if grep -Eq "micronova\.h|uart|mn_do_transaction|mn_bus_exchange|mn_write|mn_enq
 fi
 [ "$sfail" -eq 0 ] && echo "appels : le balayage ne lit le poêle que par mn_scan_read, trame de lecture seule"
 [ "$sfail" -eq 0 ] || fail=1
+
+# Lecture seule (discussion #64) : la règle (read_only.c) ne protège rien si
+# l'écriture ne la consulte pas. Le dernier rempart est mn_do_transaction, par
+# où passe toute écriture ; mn_uart_send ne laisse partir que les trames de
+# lecture connues (routes de débogage comprises) ; les entrées refusent plus tôt.
+rfail=0
+rneed() { printf '%s\n' "$1" | grep -Fq -- "$2" || { echo "ÉCHEC : $3"; rfail=1; }; }
+tx=$(body "$mc" "static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_write)")
+rneed "$tx" "if (is_write && mn_read_only()) {" "mn_do_transaction envoie une écriture en lecture seule"
+# Le refus vient avant toute émission.
+[ -n "$tx" ] && [ "$(printf '%s\n' "$tx" | grep -nF "if (is_write && mn_read_only()) {" | cut -d: -f1)" -lt \
+                  "$(printf '%s\n' "$tx" | grep -nF "mn_bus_exchange(" | cut -d: -f1)" ] \
+    || { echo "ÉCHEC : mn_do_transaction émet avant le refus de lecture seule"; rfail=1; }
+send=$(body "$mc" "static bool mn_uart_send(const uint8_t *buf, size_t len, TickType_t wait)")
+rneed "$send" "if (mn_read_only() && !read_only_frame_allowed(buf, len)) {" "mn_uart_send émet une trame autre qu'une lecture en lecture seule"
+rneed "$(body "$mc" "static bool mn_bus_exchange(const uint8_t *tx, size_t tx_len, uint16_t reg_addr, uint8_t rx[2])")" \
+      "if (!mn_uart_send(tx, tx_len, pdMS_TO_TICKS(50))) return false;" "une trame refusée attend quand même sa réponse"
+rneed "$(body "$mc" "esp_err_t mn_write_register(mn_ram_addr_t addr, uint8_t value)")" \
+      "if (mn_read_only()) return ESP_ERR_NOT_ALLOWED;" "mn_write_register met une écriture en file en lecture seule"
+rneed "$(body "$mc" "static esp_err_t mn_run_request(stove_request_t request)")" \
+      "if (mn_read_only()) {" "une commande passe en lecture seule"
+rneed "$(body "$mc" "bool mn_command_would_write(stove_request_t request)")" \
+      "if (mn_read_only()) return false;" "la page offre des commandes en lecture seule"
+# Le seul uart_write_bytes hors de mn_uart_send (rafale de débogage) refuse d'abord.
+rneed "$(body "$mc" "char *mn_tx_self_check(void)" | sed -n 3p)" "if (mn_read_only()) return strdup(" "la rafale de débogage part en lecture seule"
+# La page web dit pourquoi, au lieu d'un échec muet.
+wu="$main/web_ui.c"
+rneed "$(body "$wu" "static esp_err_t handle_stove_cmd(httpd_req_t *req)")" \
+      "if (r == ESP_ERR_NOT_ALLOWED) return send_read_only(req);" "une commande refusée en lecture seule n'est pas expliquée"
+rneed "$(body "$wu" "static esp_err_t handle_chrono(httpd_req_t *req)")" \
+      "if (mn_read_only()) return send_read_only(req);" "le chrono s'enregistre en lecture seule"
+# La collecte ne touche le bus que par les balayages en lecture seule, et la
+# NVS seulement à la fin d'une collecte ou sur effacement demandé.
+cr="$main/collect_run.c"
+if grep -Eq "uart|mn_do_transaction|mn_bus_exchange|mn_write|mn_enqueue|mn_set_ram|mn_raw_tx|mn_addr_scan" "$cr"; then
+    echo "ÉCHEC : la collecte touche le bus autrement que par mn_bus_scan_run"; rfail=1
+fi
+[ "$(grep -c "nvs_set_blob" "$cr")" -eq 1 ] && body "$cr" "static void collect_task(void *arg)" | grep -Fq "nvs_set_blob(" \
+    || { echo "ÉCHEC : la collecte écrit en NVS ailleurs qu'à la fin de sa tâche"; rfail=1; }
+grep -Eq "collect_run\.h|collect_(start|task|delete)|nvs_set" "$mc" && { echo "ÉCHEC : la boucle maître connaît la collecte (NVS dans la boucle d'interrogation ?)"; rfail=1; }
+[ "$rfail" -eq 0 ] && echo "appels : lecture seule consultée avant toute écriture, la collecte n'écrit qu'en fin de tâche"
+[ "$rfail" -eq 0 ] || fail=1
 
 # L'historique d'alarmes du module passe par la règle des alarmes brèves
 # (alarm_log.c), appelée à chaque lecture du code d'alarme.

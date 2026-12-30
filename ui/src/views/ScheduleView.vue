@@ -215,6 +215,7 @@ onUnmounted(stop);
 
 <template>
   <OpCard :title="t('Chrono programmateur hebdo')" :sub="t('Les programmes enregistrés sont écrits dans le poêle.')">
+    <p v-if="state.status?.stove.read_only" class="hint">{{ t('Lecture seule : les programmes sont affichés, rien ne s\'écrit dans le poêle.') }}</p>
     <p v-if="state.status?.stove.chrono_supported === false" class="hint">{{ t('Les programmes horaires ne sont pas déclarés pour ce type de poêle : rien ne s\'y écrit.') }}</p>
     <p v-else-if="!programs" class="hint">{{ t('Chargement...') }}</p>
     <div v-else class="layout">
@@ -294,7 +295,7 @@ onUnmounted(stop);
       </section>
     </div>
 
-    <footer v-if="state.status?.stove.chrono_supported !== false" class="savebar">
+    <footer v-if="state.status?.stove.chrono_supported !== false && !state.status?.stove.read_only" class="savebar">
       <span class="state" :class="{ pending: changes > 0 }" role="status">
         {{ result || (changes > 0 ? t('{0} modifications non enregistrées', changes) : t('Aucune modification')) }}
       </span>

@@ -84,9 +84,11 @@ Teodora Evo and the Terry Plus have been checked on a real stove.
 
 The type is detected automatically on the Black Label module. Elsewhere, you choose it under **Stove > Configuration**.
 
-Another brand with a Micronova board? The protocol is the same, but the addresses change. Three scans that write nothing help map
-an unknown stove: `/api/ram/scan`, `/api/eeprom/scan` and `/api/eeprom1/scan` ([how to use them](docs/MAINTENANCE.md)). Tell us
-what you read in an [issue](https://github.com/Isno-Open/OpenXtraflame/issues).
+Another brand with a Micronova board? The protocol is the same, but the addresses change. Under **System > Micronova bus**,
+put the module in **read only** (it then writes nothing to the stove), then run a **data collection** with the stove off
+and one with it running: the three memories are read in full, kept in the module, and the package can be downloaded
+([how to use it](docs/MAINTENANCE.md)). Send it, with a photo of the display, in an
+[issue](https://github.com/Isno-Open/OpenXtraflame/issues).
 
 ## Features
 

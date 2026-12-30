@@ -27,6 +27,8 @@
 #include "cloud_bridge.h"
 #include "micronova.h"
 #include "bus_scan.h"
+#include "collect_run.h"
+#include "read_only.h"
 #include "ota.h"
 #include "launcher_update.h"
 #include "log_ring.h"
@@ -106,6 +108,14 @@ static esp_err_t handle_ap_json(httpd_req_t *req)
     return ESP_OK;
 }
 
+/* Refus d'une écriture en lecture seule (mn_read_only) : 403 et la raison. */
+static esp_err_t send_read_only(httpd_req_t *req)
+{
+    httpd_resp_set_status(req, "403 Forbidden");
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"read only: the module writes nothing to the stove\"}");
+}
+
 static esp_err_t handle_stove_cmd(httpd_req_t *req)
 {
     /* Extract command from URL after /api/stove/ */
@@ -118,6 +128,7 @@ static esp_err_t handle_stove_cmd(httpd_req_t *req)
     else if (strncmp(cmd, "setpoint/", 9) == 0) r = mn_set_setpoint(atoi(cmd + 9));
     else if (strncmp(cmd, "power/", 6) == 0)    r = mn_set_power(atoi(cmd + 6));
     else return httpd_resp_send_404(req);
+    if (r == ESP_ERR_NOT_ALLOWED) return send_read_only(req);
     if (r == ESP_ERR_INVALID_STATE) {
         /* Refus lié à l'état du poêle (alarme, bus hors ligne), pas à la valeur. */
         httpd_resp_set_status(req, "409 Conflict");
@@ -171,6 +182,8 @@ static esp_err_t handle_status_json(httpd_req_t *req)
     /* Consigne réglable pour ce type (I_CALD n'en a pas) : la page la retire
      * sinon, comme l'entité Home Assistant. */
     cJSON_AddBoolToObject(stove, "setpoint_settable", mn_setpoint_settable());
+    /* Lecture seule (discussion #64) : la page n'offre alors aucune commande ni réglage. */
+    cJSON_AddBoolToObject(stove, "read_only", mn_read_only());
     /* Les commandes qui écriraient quelque chose maintenant, décidées par
      * stove_plan comme à l'exécution : la page n'active que celles-là. Les
      * clés sont les fins de route /api/stove/<commande>. « off » reste
@@ -248,6 +261,7 @@ static esp_err_t handle_config_get(httpd_req_t *req)
     cJSON_AddStringToObject(o, "mqtt_prefix",  g_cfg->mqtt_topic_prefix);
     cJSON_AddBoolToObject(o,   "mqtt_tls",     g_cfg->mqtt_use_tls);
     cJSON_AddNumberToObject(o, "stove_type",   g_cfg->stove_type);
+    cJSON_AddNumberToObject(o, "read_only_mode", g_cfg->read_only_mode);
     /* Les types de poêle et leurs modèles commerciaux (stove_map.c), pour le
      * choix dans la page, et le type retenu sans choix. La page ne recopie
      * aucune de ces listes. */
@@ -408,6 +422,12 @@ static esp_err_t handle_config_post(httpd_req_t *req)
             g_cfg->stove_type = (stove_type_t)v->valueint;
     }
     GET_STR_KEEP_EMPTY("stove_name",   g_cfg->stove_name);
+    /* Lecture seule : 0 auto, 1 active, 2 coupée (read_only_mode_t), sinon ignoré. */
+    {
+        cJSON *v = cJSON_GetObjectItem(o, "read_only_mode");
+        if (cJSON_IsNumber(v) && v->valueint >= 0 && v->valueint < READ_ONLY_MODE_COUNT)
+            g_cfg->read_only_mode = (uint8_t)v->valueint;
+    }
     GET_BOOL("ha_discovery", g_cfg->ha_discovery_enabled);
     GET_NUM("publish_interval_ms", g_cfg->publish_interval_ms, uint16_t);
     GET_BOOL("cloud_enabled", g_cfg->cloud_enabled);
@@ -751,6 +771,7 @@ static esp_err_t handle_chrono(httpd_req_t *req)
     }
     /* POST. Rien n'est écrit pour un type sans programmes déclarés : ni
      * heures, ni jours, dont les adresses ne sont connues que chez Extraflame. */
+    if (mn_read_only()) return send_read_only(req);
     if (!mn_chrono_supported()) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "no schedule declared for this stove type");
     char body[2048] = {0};
     int rd = httpd_req_recv(req, body, sizeof(body) - 1);
@@ -1336,6 +1357,91 @@ static esp_err_t handle_maint_reset_cleaning(httpd_req_t *req)
     return httpd_resp_send(req, "{\"ok\":true}", 11);
 }
 
+/* GET /api/collect : l'avancement et les collectes gardées.
+ * POST /api/collect {"label":"...","client_unix":N} : démarre une collecte (discussion #64). */
+static esp_err_t handle_collect(httpd_req_t *req)
+{
+    if (req->method == HTTP_POST) {
+        char buf[256];
+        if (req->content_len >= sizeof(buf) || read_body(req, buf, sizeof(buf)) != ESP_OK)
+            return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "body too long");
+        cJSON *o = cJSON_Parse(buf);
+        if (!o) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad json");
+        cJSON *l = cJSON_GetObjectItem(o, "label");
+        cJSON *t = cJSON_GetObjectItem(o, "client_unix");
+        const esp_err_t r = collect_start(cJSON_IsString(l) ? l->valuestring : NULL,
+                                          cJSON_IsNumber(t) ? (int64_t)t->valuedouble : 0);
+        cJSON_Delete(o);
+        httpd_resp_set_type(req, "application/json");
+        if (r == ESP_ERR_INVALID_ARG) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "label: 1 to 31 bytes, no control character");
+        if (r == ESP_ERR_INVALID_STATE) {
+            httpd_resp_set_status(req, "409 Conflict");
+            return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"busy\"}");
+        }
+        if (r != ESP_OK) {
+            httpd_resp_set_status(req, "507 Insufficient Storage");
+            return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"full\"}");
+        }
+        return httpd_resp_sendstr(req, "{\"ok\":true}");
+    }
+    char *json = collect_status_json();
+    if (!json) return httpd_resp_send_500(req);
+    httpd_resp_set_type(req, "application/json");
+    SET_NO_CACHE(req);
+    httpd_resp_send(req, json, strlen(json));
+    free(json);
+    return ESP_OK;
+}
+
+/* GET /api/collect/package : toutes les collectes, un fichier à envoyer. Par
+ * morceaux, une collecte à la fois (quelques Ko chacune). Que des valeurs de
+ * registres : ni journal, ni Wi-Fi, ni adresse IP ou MAC. */
+static esp_err_t handle_collect_package(httpd_req_t *req)
+{
+    char head[256];
+    const esp_app_desc_t *desc = esp_app_get_description();
+    int n = collect_package_head(head, sizeof(head), TARGET_NAME, desc ? desc->version : "");
+    if (n < 0) return httpd_resp_send_500(req);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"openxtraflame-collect.json\"");
+    SET_NO_CACHE(req);
+    if (httpd_resp_send_chunk(req, head, n) != ESP_OK) return ESP_FAIL;
+    bool first = true;
+    for (int i = 0; i < COLLECT_MAX; i++) {
+        char *js = collect_slot_json(i);
+        if (!js) continue;
+        esp_err_t r = first ? ESP_OK : httpd_resp_send_chunk(req, ",", 1);
+        if (r == ESP_OK) r = httpd_resp_send_chunk(req, js, strlen(js));
+        free(js);
+        if (r != ESP_OK) return ESP_FAIL;
+        first = false;
+    }
+    n = collect_package_tail(head, sizeof(head));
+    if (n < 0 || httpd_resp_send_chunk(req, head, n) != ESP_OK) return ESP_FAIL;
+    return httpd_resp_send_chunk(req, NULL, 0);
+}
+
+/* POST /api/collect/delete {"id":N} : efface la collecte N. */
+static esp_err_t handle_collect_delete(httpd_req_t *req)
+{
+    char buf[64];
+    if (req->content_len >= sizeof(buf) || read_body(req, buf, sizeof(buf)) != ESP_OK)
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad body");
+    cJSON *o = cJSON_Parse(buf);
+    cJSON *id = o ? cJSON_GetObjectItem(o, "id") : NULL;
+    const int slot = cJSON_IsNumber(id) ? id->valueint : -1;
+    cJSON_Delete(o);
+    const esp_err_t r = collect_delete(slot);
+    if (r == ESP_ERR_INVALID_ARG) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad id");
+    httpd_resp_set_type(req, "application/json");
+    if (r == ESP_ERR_INVALID_STATE) {
+        httpd_resp_set_status(req, "409 Conflict");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"busy\"}");
+    }
+    if (r != ESP_OK) return httpd_resp_send_500(req);
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
 static esp_err_t handle_history_alarms(httpd_req_t *req)
 {
     char *json = alarm_history_dump_json();
@@ -1438,6 +1544,10 @@ esp_err_t web_ui_start(app_config_t *cfg)
           .user_ctx = (void *)(uintptr_t)BUS_SCAN_EEPROM_BANK1, },
         { .uri = "/api/ram/scan",         .method = HTTP_GET,  .handler = handle_bus_scan,
           .user_ctx = (void *)(uintptr_t)BUS_SCAN_RAM, },
+        { .uri = "/api/collect",          .method = HTTP_GET,  .handler = handle_collect, },
+        { .uri = "/api/collect",          .method = HTTP_POST, .handler = handle_collect, },
+        { .uri = "/api/collect/package",  .method = HTTP_GET,  .handler = handle_collect_package, },
+        { .uri = "/api/collect/delete",   .method = HTTP_POST, .handler = handle_collect_delete, },
         { .uri = "/api/params/tech",      .method = HTTP_GET,  .handler = handle_params_tech, },
         { .uri = "/api/params/tech/write", .method = HTTP_POST, .handler = handle_params_write, },
         { .uri = "/api/params/tech/snapshot", .method = HTTP_POST, .handler = handle_params_snapshot, },

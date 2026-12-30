@@ -211,8 +211,14 @@ void mn_get_snapshot(mn_stove_state_snapshot_t *out);
 esp_err_t mn_set_ram(mn_ram_addr_t addr, uint8_t value);
 
 /* Queue an actual Micronova WRITE frame to the stove and update the shadow.
- * Non-blocking; the master task drains the queue between polls. */
+ * Non-blocking; the master task drains the queue between polls.
+ * ESP_ERR_NOT_ALLOWED en lecture seule (mn_read_only) : rien n'est mis en file. */
 esp_err_t mn_write_register(mn_ram_addr_t addr, uint8_t value);
+
+/* Lecture seule en vigueur (read_only.h, discussion #64) : aucune écriture ne
+ * part vers le poêle, et le module n'émet que des trames de lecture connues.
+ * Les commandes et réglages rendent alors ESP_ERR_NOT_ALLOWED. */
+bool mn_read_only(void);
 
 /* Commandes et réglages du poêle : les SEULES entrées à utiliser depuis la
  * page web, MQTT et le pont cloud. Elles bornent la valeur avant d'écrire, car
@@ -314,6 +320,12 @@ char *mn_raw_tx(const char *tx_hex, int timeout_ms);
  * détenir bus_scan_claim(). Rend le JSON alloué (l'appelant libère), ou NULL. */
 #include "bus_scan.h"
 char *mn_bus_scan(bus_scan_space_t space);
+/* Même balayage, résultat brut (collecte, collect_run.c) : valable jusqu'au
+ * balayage suivant, l'appelant tenant bus_scan_claim(). NULL si un balayage
+ * tourne déjà. */
+const bus_scan_t *mn_bus_scan_run(bus_scan_space_t space);
+/* Adresses déjà lues par le balayage en cours, 0 sans balayage. */
+int mn_bus_scan_progress(void);
 
 /* Same but with an optional SLIP wrapper (=C0 payload C0 + escape rules). */
 char *mn_raw_tx_ex(const char *tx_hex, int timeout_ms, bool wrap_slip);
