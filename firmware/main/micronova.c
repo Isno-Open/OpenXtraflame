@@ -2249,8 +2249,11 @@ char *mn_duct_chrono_json(int duct, bool refresh)
               && cJSON_AddStringToObject(p, "stop", pfmt)
               && cJSON_AddNumberToObject(p, "start_raw", sraw)
               && cJSON_AddNumberToObject(p, "stop_raw", praw);
+            /* Tableau créé seulement si tout ce qui précède a réussi : créé
+             * avant, il resterait détaché, donc perdu (revue PR #62). */
+            if (!ok) break;
             cJSON *days = cJSON_CreateArray();
-            if (!ok || !duct_attach(p, "days", days)) { ok = false; break; }
+            if (!duct_attach(p, "days", days)) { ok = false; break; }
             for (int d = 0; d < 7 && ok; d++) {
                 cJSON *day = cJSON_CreateObject();
                 ok = duct_attach(days, NULL, day)

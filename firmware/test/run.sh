@@ -76,6 +76,8 @@ need "cJSON_Delete(item);" "un élément du chrono d'un canal que cJSON n'a pas 
 duct_json=$(awk 'index($0, "char *mn_duct_chrono_json(int duct, bool refresh)") == 1 {p=1} p{print} p&&/^}/{exit}' "$mc")
 [ -n "$duct_json" ] && ! printf '%s\n' "$duct_json" | grep -Eq "mn_write|mn_enqueue|mn_set_ram|mn_do_transaction" \
     || { echo "ÉCHEC : la lecture du chrono des canaux écrit ou touche le bus"; fail=1; }
+printf '%s\n' "$duct_json" | tr -d '\r' | grep -B1 -F 'cJSON *days = cJSON_CreateArray();' | head -n 1 | grep -Fq 'if (!ok) break;' \
+    || { echo "ÉCHEC : le tableau des jours d'un programme de canal est créé même après un échec, et fuit"; fail=1; }
 grep -Fq 'return httpd_resp_send_err(req, HTTPD_405_METHOD_NOT_ALLOWED, "duct chrono is read-only");' "$main/web_ui.c" \
     || { echo "ÉCHEC : le chrono des canaux s'écrit par POST /api/chrono"; fail=1; }
 # La confirmation se décide sous le verrou de la file, avec un dernier contrôle des écritures en file.
