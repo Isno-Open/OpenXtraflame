@@ -223,7 +223,7 @@ const diffColumns = computed<Column[]>(() => {
       </ul>
       <p v-else-if="collect" class="hint">{{ t('Aucune collecte gardée.') }}</p>
       <div class="row">
-        <OpButton :href="COLLECT_PACKAGE_URL" download="openxtraflame-collect.json" :disabled="!kept.length || running">{{ t('Télécharger le paquet') }}</OpButton>
+        <OpButton :href="COLLECT_PACKAGE_URL" download :disabled="!kept.length || running">{{ t('Télécharger le paquet') }}</OpButton>
         <span class="hint">{{ t('{0} sur {1}', kept.length, collect?.max ?? '-') }}</span>
       </div>
     </div>
