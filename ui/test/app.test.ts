@@ -882,6 +882,19 @@ describe('poele non documente (discussion #64)', () => {
     expect(rows.some(r => r.includes('0x5A') && r.includes('182 (0xB6)'))).toBe(true);
     expect(rows.some(r => r.includes('0x11'))).toBe(false);   // sans reponse d'un cote : pas une difference
   });
+  it('une collecte arrivee apres la comparaison n\'est pas comparee sur des valeurs jamais lues', async () => {
+    box.collectChanges = { 0x30: 7 };
+    await click('Allumage');
+    await click('Lancer la collecte');
+    await settle(2000);                                        // la collecte 2 est gardee
+    expect(app.text()).not.toContain('registres différents');  // l'ancien paquet ne vaut plus
+    await app.find('#compare-b').setValue('2');
+    expect(app.text()).not.toContain('0 registres différents');
+    const reads = got('/api/collect/package').length;
+    await click('Comparer');
+    expect(got('/api/collect/package')).toHaveLength(reads + 1);
+    expect(app.findAll('.op-table tbody tr').map(r => r.text()).some(r => r.includes('0x30') && r.includes('7 (0x07)'))).toBe(true);
+  });
   it('une etiquette trop longue ne part pas ; le module plein ou occupe le dit', async () => {
     const before = posted('/api/collect').length;
     await app.find('#collect-label').setValue('é'.repeat(16));   // 32 octets
@@ -891,7 +904,7 @@ describe('poele non documente (discussion #64)', () => {
     await click('Lancer la collecte');
     expect(app.text()).toContain('Une collecte ou un balayage est déjà en cours.');
     box.collectBusy = false;
-    box.collections.push(collection(2, 'x'), collection(3, 'y'));
+    box.collections.push(collection(3, 'y'));
     await go('system/device');
     await go('system/bus');
     expect(app.text()).toContain('Le module garde déjà 4 collectes');
@@ -910,6 +923,22 @@ describe('poele non documente (discussion #64)', () => {
     await answer(true);
     expect(posted('/api/collect/delete').at(-1)?.body).toEqual({ id: 3 });
     expect(app.text()).not.toContain('Le module garde déjà 4 collectes');
+  });
+  it('une lecture de l\'avancement qui repond apres la sortie de la section ne relance pas le suivi', async () => {
+    await click('Nettoyage final');
+    await click('Lancer la collecte');
+    box.collectPolls = 10;                                     // la collecte dure
+    let release = (): void => {};
+    box.collectHold = new Promise<void>(r => { release = r; });
+    await settle(2000);                                        // une relecture part et reste en route
+    await go('system/device');                                 // on quitte la section avant sa reponse
+    box.collectHold = null;
+    release();
+    await settle();
+    const asked = got('/api/collect').length;
+    await settle(6500);
+    expect(got('/api/collect')).toHaveLength(asked);           // la section quittee ne redemande rien
+    box.collectPolls = 0;
   });
 });
 

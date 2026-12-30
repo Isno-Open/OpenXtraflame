@@ -41,33 +41,52 @@ static void slot_key(int slot, char key[4])
     key[0] = 'c'; key[1] = (char)('0' + slot); key[2] = '\0';
 }
 
-/* Charge l'emplacement slot dans *out ; faux s'il est vide ou illisible. */
-static bool slot_load(nvs_handle_t h, int slot, collect_record_t *out)
+/* L'espace de noms des collectes : absent (ESP_ERR_NVS_NOT_FOUND), aucune
+ * collecte n'a jamais été gardée ; toute autre erreur n'en dit rien. */
+typedef enum { NS_OPEN, NS_ABSENT, NS_FAILED } ns_state_t;
+
+static ns_state_t ns_open(nvs_handle_t *h)
+{
+    const esp_err_t err = nvs_open(COLLECT_NVS_NS, NVS_READONLY, h);
+    if (err == ESP_OK) return NS_OPEN;
+    if (err == ESP_ERR_NVS_NOT_FOUND) return NS_ABSENT;
+    ESP_LOGW(TAG, "collections unreadable: %s", esp_err_to_name(err));
+    return NS_FAILED;
+}
+
+/* Charge l'emplacement slot dans *out et dit ce qu'il contient. */
+static collect_slot_t slot_load(nvs_handle_t h, int slot, collect_record_t *out)
 {
     char key[4];
     slot_key(slot, key);
     size_t len = sizeof(*out);
-    if (nvs_get_blob(h, key, out, &len) != ESP_OK) return false;
-    return collect_record_valid(out, len);
+    const esp_err_t err = nvs_get_blob(h, key, out, &len);
+    const collect_read_t read = err == ESP_OK ? COLLECT_READ_OK
+        : err == ESP_ERR_NVS_NOT_FOUND ? COLLECT_READ_ABSENT
+        : err == ESP_ERR_NVS_INVALID_LENGTH ? COLLECT_READ_FOREIGN : COLLECT_READ_FAILED;
+    return collect_slot_classify(read, err == ESP_OK && collect_record_valid(out, len));
 }
 
-static bool slot_used(nvs_handle_t h, int slot)
+/* L'état d'un emplacement quand l'espace de noms n'a pas pu être ouvert. */
+static collect_slot_t slot_without_ns(ns_state_t ns)
 {
-    char key[4];
-    slot_key(slot, key);
-    size_t len = 0;
-    return nvs_get_blob(h, key, NULL, &len) == ESP_OK;
+    return ns == NS_ABSENT ? COLLECT_SLOT_EMPTY : COLLECT_SLOT_UNREADABLE;
 }
 
-/* Premier emplacement libre, -1 si tout est pris. Sans espace de noms : tout est libre. */
+/* Premier emplacement libre (collect_pick_slot) : COLLECT_PICK_FULL ou
+ * COLLECT_PICK_FAILED sinon. Un échec de lecture n'est jamais pris pour un
+ * emplacement vide. */
 static int free_slot(void)
 {
+    collect_record_t *r = malloc(sizeof(*r));
+    if (!r) return COLLECT_PICK_FAILED;
+    collect_slot_t states[COLLECT_MAX];
     nvs_handle_t h;
-    if (nvs_open(COLLECT_NVS_NS, NVS_READONLY, &h) != ESP_OK) return 0;
-    int slot = -1;
-    for (int i = 0; i < COLLECT_MAX && slot < 0; i++) if (!slot_used(h, i)) slot = i;
-    nvs_close(h);
-    return slot;
+    const ns_state_t ns = ns_open(&h);
+    for (int i = 0; i < COLLECT_MAX; i++) states[i] = ns == NS_OPEN ? slot_load(h, i, r) : slot_without_ns(ns);
+    if (ns == NS_OPEN) nvs_close(h);
+    free(r);
+    return collect_pick_slot(states);
 }
 
 static void collect_task(void *arg)
@@ -121,7 +140,10 @@ esp_err_t collect_start(const char *label, int64_t client_unix)
     /* Le bus n'a qu'un balayage à la fois : la collecte le garde jusqu'au bout. */
     if (!bus_scan_claim()) return ESP_ERR_INVALID_STATE;
     const int slot = free_slot();
-    if (slot < 0) { bus_scan_release(); return ESP_ERR_NO_MEM; }
+    if (slot < 0) {
+        bus_scan_release();
+        return slot == COLLECT_PICK_FULL ? ESP_ERR_NVS_NOT_ENOUGH_SPACE : ESP_FAIL;
+    }
 
     const time_t now = time(NULL);
     const int64_t started = now > 1700000000 ? (int64_t)now : (client_unix > 1700000000 ? client_unix : 0);
@@ -148,19 +170,24 @@ esp_err_t collect_start(const char *label, int64_t client_unix)
     return ESP_OK;
 }
 
-char *collect_slot_json(int slot)
+esp_err_t collect_slot_json(int slot, char **out)
 {
-    if (slot < 0 || slot >= COLLECT_MAX) return NULL;
+    *out = NULL;
+    if (slot < 0 || slot >= COLLECT_MAX) return ESP_ERR_INVALID_ARG;
     collect_record_t *r = malloc(sizeof(*r));
-    if (!r) return NULL;
-    char *out = NULL;
+    if (!r) return ESP_ERR_NO_MEM;
     nvs_handle_t h;
-    if (nvs_open(COLLECT_NVS_NS, NVS_READONLY, &h) == ESP_OK) {
-        if (slot_load(h, slot, r)) out = collect_record_json(r, slot, mn_stove_type_name((stove_type_t)r->stove_type), true);
-        nvs_close(h);
+    const ns_state_t ns = ns_open(&h);
+    const collect_slot_t state = ns == NS_OPEN ? slot_load(h, slot, r) : slot_without_ns(ns);
+    if (ns == NS_OPEN) nvs_close(h);
+    esp_err_t err = ESP_OK;
+    if (state == COLLECT_SLOT_UNREADABLE) err = ESP_FAIL;
+    else if (state == COLLECT_SLOT_KEPT) {
+        *out = collect_record_json(r, slot, mn_stove_type_name((stove_type_t)r->stove_type), true);
+        if (!*out) err = ESP_ERR_NO_MEM;
     }
     free(r);
-    return out;
+    return err;
 }
 
 char *collect_status_json(void)
@@ -191,12 +218,17 @@ char *collect_status_json(void)
           && cJSON_AddStringToObject(o, "space", bus_scan_space_name((bus_scan_space_t)space))
           && cJSON_AddNumberToObject(o, "done", mn_bus_scan_progress());
     }
-    /* Le résumé de chaque collecte gardée (sans les valeurs). */
+    /* Le résumé de chaque collecte gardée (sans les valeurs). Un emplacement
+     * illisible fait échouer la liste : elle ne se donne pas pour complète. */
     collect_record_t *r = ok ? malloc(sizeof(*r)) : NULL;
     nvs_handle_t h;
-    if (r && nvs_open(COLLECT_NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+    const ns_state_t ns = r ? ns_open(&h) : NS_FAILED;
+    if (r && ns == NS_FAILED) ok = false;
+    if (r && ns == NS_OPEN) {
         for (int i = 0; i < COLLECT_MAX && ok; i++) {
-            if (!slot_load(h, i, r)) continue;
+            const collect_slot_t state = slot_load(h, i, r);
+            if (state == COLLECT_SLOT_UNREADABLE) { ok = false; break; }
+            if (state != COLLECT_SLOT_KEPT) continue;
             char *js = collect_record_json(r, i, mn_stove_type_name((stove_type_t)r->stove_type), false);
             cJSON *item = js ? cJSON_Parse(js) : NULL;
             free(js);

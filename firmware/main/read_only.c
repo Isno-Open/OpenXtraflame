@@ -10,6 +10,13 @@ read_only_mode_t read_only_mode_missing(bool provisioned)
     return provisioned ? READ_ONLY_OFF : READ_ONLY_AUTO;
 }
 
+read_only_mode_t read_only_mode_load(read_only_stored_t stored, uint8_t value, bool provisioned)
+{
+    if (stored == READ_ONLY_STORED_MISSING) return read_only_mode_missing(provisioned);
+    if (stored == READ_ONLY_STORED_OK && value < READ_ONLY_MODE_COUNT) return (read_only_mode_t)value;
+    return READ_ONLY_ON;
+}
+
 bool read_only_effective(uint8_t mode, bool type_selectable, bool type_chosen)
 {
     switch (mode) {

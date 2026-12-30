@@ -66,6 +66,31 @@ bus_cell_status_t collect_cell_status(const collect_record_t *r, int space, int 
 /* Un blob relu de la NVS est-il un enregistrement de cette version ? */
 bool collect_record_valid(const void *blob, size_t len);
 
+/* Ce que la lecture d'un emplacement NVS a donné. */
+typedef enum {
+    COLLECT_READ_OK = 0,      /* blob lu */
+    COLLECT_READ_ABSENT,      /* pas de blob (ESP_ERR_NVS_NOT_FOUND) */
+    COLLECT_READ_FOREIGN,     /* un blob d'une autre taille (autre version) */
+    COLLECT_READ_FAILED,      /* toute autre erreur : l'emplacement peut être plein */
+} collect_read_t;
+
+typedef enum {
+    COLLECT_SLOT_EMPTY = 0,   /* libre : rien, ou un blob qui n'est pas une collecte de cette version */
+    COLLECT_SLOT_KEPT,        /* une collecte */
+    COLLECT_SLOT_UNREADABLE,  /* inconnu : ni à remplacer, ni à passer sous silence */
+} collect_slot_t;
+
+/* valid : le blob lu est une collecte de cette version (collect_record_valid). */
+collect_slot_t collect_slot_classify(collect_read_t read, bool valid);
+
+#define COLLECT_PICK_FULL   (-1)
+#define COLLECT_PICK_FAILED (-2)
+
+/* Le premier emplacement libre ; COLLECT_PICK_FULL si les COLLECT_MAX sont
+ * pris ; COLLECT_PICK_FAILED si l'un est illisible (il peut contenir une
+ * collecte : on n'en choisit aucun plutôt que d'en écraser une). */
+int collect_pick_slot(const collect_slot_t states[COLLECT_MAX]);
+
 /* Nombre d'adresses d'un espace par verdict (counts[BUS_CELL_STATUS_COUNT]). */
 void collect_space_counts(const collect_record_t *r, int space, int counts[BUS_CELL_STATUS_COUNT]);
 

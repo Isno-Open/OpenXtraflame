@@ -1378,10 +1378,11 @@ static esp_err_t handle_collect(httpd_req_t *req)
             httpd_resp_set_status(req, "409 Conflict");
             return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"busy\"}");
         }
-        if (r != ESP_OK) {
+        if (r == ESP_ERR_NVS_NOT_ENOUGH_SPACE) {
             httpd_resp_set_status(req, "507 Insufficient Storage");
             return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"full\"}");
         }
+        if (r != ESP_OK) return httpd_resp_send_500(req);
         return httpd_resp_sendstr(req, "{\"ok\":true}");
     }
     char *json = collect_status_json();
@@ -1393,29 +1394,38 @@ static esp_err_t handle_collect(httpd_req_t *req)
     return ESP_OK;
 }
 
-/* GET /api/collect/package : toutes les collectes, un fichier à envoyer. Par
- * morceaux, une collecte à la fois (quelques Ko chacune). Que des valeurs de
- * registres : ni journal, ni Wi-Fi, ni adresse IP ou MAC. */
+/* GET /api/collect/package : toutes les collectes, un fichier à envoyer. Que
+ * des valeurs de registres : ni journal, ni Wi-Fi, ni adresse IP ou MAC.
+ * Chaque collecte est relue avant le premier octet envoyé (quelques Ko
+ * chacune) : si l'une ne peut pas l'être (mémoire, NVS), la réponse est une
+ * erreur 500, jamais un paquet qui la tairait et qu'on croirait complet. */
 static esp_err_t handle_collect_package(httpd_req_t *req)
 {
+    char *parts[COLLECT_MAX] = { 0 };
+    esp_err_t err = ESP_OK;
+    for (int i = 0; i < COLLECT_MAX && err == ESP_OK; i++) err = collect_slot_json(i, &parts[i]);
     char head[256];
     const esp_app_desc_t *desc = esp_app_get_description();
-    int n = collect_package_head(head, sizeof(head), TARGET_NAME, desc ? desc->version : "");
-    if (n < 0) return httpd_resp_send_500(req);
+    int n = err == ESP_OK ? collect_package_head(head, sizeof(head), TARGET_NAME, desc ? desc->version : "") : -1;
+    if (n < 0) {
+        for (int i = 0; i < COLLECT_MAX; i++) free(parts[i]);
+        ESP_LOGW(TAG, "collect package refused: %s", esp_err_to_name(err));
+        return httpd_resp_send_500(req);
+    }
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"openxtraflame-collect.json\"");
     SET_NO_CACHE(req);
-    if (httpd_resp_send_chunk(req, head, n) != ESP_OK) return ESP_FAIL;
+    esp_err_t r = httpd_resp_send_chunk(req, head, n);
     bool first = true;
     for (int i = 0; i < COLLECT_MAX; i++) {
-        char *js = collect_slot_json(i);
-        if (!js) continue;
-        esp_err_t r = first ? ESP_OK : httpd_resp_send_chunk(req, ",", 1);
-        if (r == ESP_OK) r = httpd_resp_send_chunk(req, js, strlen(js));
-        free(js);
-        if (r != ESP_OK) return ESP_FAIL;
-        first = false;
+        if (r == ESP_OK && parts[i]) {
+            if (!first) r = httpd_resp_send_chunk(req, ",", 1);
+            if (r == ESP_OK) r = httpd_resp_send_chunk(req, parts[i], strlen(parts[i]));
+            first = false;
+        }
+        free(parts[i]);
     }
+    if (r != ESP_OK) return ESP_FAIL;
     n = collect_package_tail(head, sizeof(head));
     if (n < 0 || httpd_resp_send_chunk(req, head, n) != ESP_OK) return ESP_FAIL;
     return httpd_resp_send_chunk(req, NULL, 0);

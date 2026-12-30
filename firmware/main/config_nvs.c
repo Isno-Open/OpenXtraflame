@@ -167,9 +167,15 @@ esp_err_t config_nvs_load(app_config_t *cfg)
     nvs_get_u16(h, "m_cln_r",   &cfg->maint_cleaning_starts_at_reset);
     if (nvs_get_u8(h, "safe_next", &u8) == ESP_OK) cfg->safe_mode_next_boot = (u8 != 0);
     /* Sans la clé : un module déjà provisionné vient d'une version sans lecture
-     * seule et garde ses commandes ; un module neuf suit le type (AUTO). */
-    if (nvs_get_u8(h, KEY_READ_ONLY, &u8) == ESP_OK && u8 < READ_ONLY_MODE_COUNT) cfg->read_only_mode = u8;
-    else cfg->read_only_mode = (uint8_t)read_only_mode_missing(cfg->provisioned);
+     * seule et garde ses commandes ; un module neuf suit le type (AUTO). Une clé
+     * illisible ou hors des valeurs connues laisse la lecture seule active. */
+    {
+        uint8_t ro = 0;
+        const esp_err_t ro_err = nvs_get_u8(h, KEY_READ_ONLY, &ro);
+        const read_only_stored_t ro_stored = ro_err == ESP_OK ? READ_ONLY_STORED_OK
+            : ro_err == ESP_ERR_NVS_NOT_FOUND ? READ_ONLY_STORED_MISSING : READ_ONLY_STORED_UNREADABLE;
+        cfg->read_only_mode = (uint8_t)read_only_mode_load(ro_stored, ro, cfg->provisioned);
+    }
 #ifdef TARGET_BLACKLABEL
     {
         size_t sz;

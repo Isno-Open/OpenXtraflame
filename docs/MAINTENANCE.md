@@ -148,7 +148,7 @@ Exposé MQTT :
 | `/api/eeprom1/scan` | GET | Relit sur le bus la banque EEPROM 1 (0x100-0x1FF), en lecture seule (voir plus bas) |
 | `/api/ram/scan` | GET | Relit sur le bus la RAM 0x00-0xFF, en lecture seule (voir plus bas) |
 | `/api/collect` | GET | Collectes gardées (résumés) et avancement de celle en cours |
-| `/api/collect` | POST | `{"label","client_unix"}` : lance une collecte ; `409` si un balayage tourne, `507` si 4 sont gardées |
+| `/api/collect` | POST | `{"label","client_unix"}` : lance une collecte ; `409` si un balayage tourne, `507` si 4 sont gardées, `500` si une collecte gardée est illisible |
 | `/api/collect/package` | GET | Le paquet à télécharger : toutes les collectes, avec leurs valeurs |
 | `/api/collect/delete` | POST | `{"id"}` : efface une collecte |
 | `/api/history/alarms` | GET | Ring buffer alarmes JSON |
@@ -191,8 +191,9 @@ si sa somme est fausse.
 Bus Micronova) : `0` automatique, `1` active, `2` coupée. En automatique, elle
 vaut tant qu'aucun type de poêle n'est choisi (jamais sur le Black Label, qui
 détecte le type). Un module neuf part en automatique ; un module déjà configuré
-qui se met à jour part en coupée, rien ne change pour lui. Elle vaut avec tout
-type de poêle. En vigueur (`"read_only": true` dans `stove` de `/status.json`),
+qui se met à jour part en coupée, rien ne change pour lui. Un réglage
+enregistré illisible ou hors de ces valeurs donne active : il ne lève jamais la
+protection. Elle vaut avec tout type de poêle. En vigueur (`"read_only": true` dans `stove` de `/status.json`),
 seules les trames de lecture (`0x00`, `0x20`, `0x21`) partent sur le bus : les
 commandes, consignes et programmes rendent `403`, et le firmware refuse encore
 toute écriture juste avant le bus.
@@ -201,6 +202,8 @@ toute écriture juste avant le bus.
 banque 1), sous une étiquette (« Poêle éteint », « Poêle en marche »), environ
 7 minutes. Le module en garde 4 dans sa NVS, écrites une seule fois à la fin de
 chaque collecte ; plein, il refuse la suivante (`507`) et n'en remplace aucune.
+Une collecte qui ne peut pas être relue (NVS, mémoire) n'est jamais prise pour
+un emplacement libre : la suivante est refusée (`500`).
 Si le poêle n'a répondu à aucune adresse de la RAM, rien n'est gardé
 (`"error":"stove_silent"`).
 
@@ -209,7 +212,9 @@ des valeurs de registres : `format`, `format_version`, `board`, `firmware`, puis
 pour chaque collecte `label`, `started_unix` (0 si l'heure est inconnue),
 `stove_type`, `read_only`, et pour chaque espace les décomptes, `values` (256
 valeurs, `null` sans réponse) et `doubtful` (réponses à somme fausse). Ni
-journal, ni Wi-Fi, ni adresse du module.
+journal, ni Wi-Fi, ni adresse du module. Toutes les collectes sont relues avant
+l'envoi : si l'une ne peut pas l'être, le téléchargement échoue (`500`) au lieu
+de sortir sans elle.
 
 La page compare deux collectes : la liste des registres qui changent, lus des
 deux côtés, poêle éteint contre en marche.

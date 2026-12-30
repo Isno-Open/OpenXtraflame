@@ -13,6 +13,15 @@ int main(void)
     CHECK(read_only_mode_missing(false) == READ_ONLY_AUTO, "un module neuf n'est pas en lecture seule automatique");
     CHECK(read_only_mode_missing(true) == READ_ONLY_OFF, "un module déjà en service perd ses commandes après la mise à jour");
 
+    /* Au démarrage : seule une clé absente suit la règle ci-dessus ; illisible ou hors valeurs, la lecture seule reste. */
+    CHECK(read_only_mode_load(READ_ONLY_STORED_OK, READ_ONLY_OFF, true) == READ_ONLY_OFF, "réglage coupé enregistré non relu");
+    CHECK(read_only_mode_load(READ_ONLY_STORED_OK, READ_ONLY_AUTO, true) == READ_ONLY_AUTO, "réglage auto enregistré non relu");
+    CHECK(read_only_mode_load(READ_ONLY_STORED_MISSING, 0, true) == READ_ONLY_OFF, "clé absente sur un module en service : commandes perdues");
+    CHECK(read_only_mode_load(READ_ONLY_STORED_MISSING, 0, false) == READ_ONLY_AUTO, "clé absente sur un module neuf : pas en automatique");
+    CHECK(read_only_mode_load(READ_ONLY_STORED_OK, READ_ONLY_MODE_COUNT, true) == READ_ONLY_ON, "réglage hors valeurs lève la lecture seule");
+    CHECK(read_only_mode_load(READ_ONLY_STORED_OK, 0xFF, true) == READ_ONLY_ON, "réglage 0xFF lève la lecture seule");
+    CHECK(read_only_mode_load(READ_ONLY_STORED_UNREADABLE, READ_ONLY_OFF, true) == READ_ONLY_ON, "clé illisible lève la lecture seule");
+
     /* AUTO : actif tant qu'aucun type n'est choisi, seulement là où le type se choisit. */
     CHECK(read_only_effective(READ_ONLY_AUTO, true, false), "auto sans type choisi laisse écrire");
     CHECK(!read_only_effective(READ_ONLY_AUTO, true, true), "auto avec un type choisi bloque les commandes");

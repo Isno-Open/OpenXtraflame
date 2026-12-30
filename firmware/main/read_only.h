@@ -27,6 +27,18 @@ typedef enum {
  * commandes (OFF). Un module déjà en service est un module provisionné. */
 read_only_mode_t read_only_mode_missing(bool provisioned);
 
+/* Ce que la lecture de la clé a donné. */
+typedef enum {
+    READ_ONLY_STORED_OK = 0,      /* lue */
+    READ_ONLY_STORED_MISSING,     /* absente (ESP_ERR_NVS_NOT_FOUND) : version précédente ou module neuf */
+    READ_ONLY_STORED_UNREADABLE,  /* toute autre erreur de lecture */
+} read_only_stored_t;
+
+/* Le réglage au démarrage. Seule une clé absente suit read_only_mode_missing ;
+ * une clé illisible ou hors des valeurs connues donne READ_ONLY_ON : un réglage
+ * abîmé ne lève jamais la protection. value n'est lu que si stored vaut OK. */
+read_only_mode_t read_only_mode_load(read_only_stored_t stored, uint8_t value, bool provisioned);
+
 /* Lecture seule en vigueur. type_selectable : la carte laisse choisir le type
  * (faux sur Black Label, où il vient de secret1) ; type_chosen : un type
  * connu a été choisi. Un réglage inconnu compte comme actif. */

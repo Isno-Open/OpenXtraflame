@@ -70,6 +70,26 @@ bus_cell_status_t collect_cell_status(const collect_record_t *r, int space, int 
     return (bus_cell_status_t)((r->space[space].status[addr / 4] >> ((addr % 4) * 2)) & 3u);
 }
 
+collect_slot_t collect_slot_classify(collect_read_t read, bool valid)
+{
+    switch (read) {
+    case COLLECT_READ_OK:      return valid ? COLLECT_SLOT_KEPT : COLLECT_SLOT_EMPTY;
+    case COLLECT_READ_ABSENT:
+    case COLLECT_READ_FOREIGN: return COLLECT_SLOT_EMPTY;
+    default:                   return COLLECT_SLOT_UNREADABLE;
+    }
+}
+
+int collect_pick_slot(const collect_slot_t states[COLLECT_MAX])
+{
+    int slot = COLLECT_PICK_FULL;
+    for (int i = 0; i < COLLECT_MAX; i++) {
+        if (states[i] == COLLECT_SLOT_UNREADABLE) return COLLECT_PICK_FAILED;
+        if (states[i] == COLLECT_SLOT_EMPTY && slot < 0) slot = i;
+    }
+    return slot;
+}
+
 bool collect_record_valid(const void *blob, size_t len)
 {
     if (blob == NULL || len != sizeof(collect_record_t)) return false;

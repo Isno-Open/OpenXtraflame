@@ -131,6 +131,7 @@ export interface FakeBox {
   collectLabel: string;          // l'etiquette de la collecte en cours
   collectChanges: Record<number, number>;   // les valeurs RAM que la prochaine collecte lira autrement
   collectBusy: boolean;          // POST /api/collect rend 409
+  collectHold: Promise<void> | null;  // GET /api/collect : la reponse attend cette promesse
   hit: (method: string, path: string) => Call[];
   fetch: typeof fetch;
 }
@@ -139,7 +140,7 @@ export function fakeBox(): FakeBox {
   const box: FakeBox = {
     mikrobus: true, click: click(), calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false, pullRefused: false, launcherInstalls: 'v0.2.0', config: {}, offline: false, stovePower: null,
     stove: {}, prTable: true, prWrite: false, alarms: null, techFails: false, chronoFailed: 0, chronoHold: null, chronoLost: false, settingHold: null,
-    collections: [collection(0, 'Viviana 0')], collectPolls: 0, collectLabel: '', collectChanges: {}, collectBusy: false,
+    collections: [collection(0, 'Viviana 0')], collectPolls: 0, collectLabel: '', collectChanges: {}, collectBusy: false, collectHold: null,
     routes: [],
     hit: (method, path) => box.calls.filter(c => c.method === method && c.path === path),
     fetch: async (input, init) => {
@@ -200,7 +201,7 @@ export function fakeBox(): FakeBox {
       const summary = box.collections.map(c => ({ ...c, spaces: c.spaces.map(({ values: _v, doubtful: _d, ...s }) => s) }));
       return { running, max: 4, spaces: 3, addresses: 256, error: COLLECT_ERROR.none, collections: summary,
         ...(running ? { label: box.collectLabel, space_index: 1, space: COLLECT_SPACE.eeprom, done: 128 } : {}) };
-    } },
+    }, wait: () => box.collectHold },
     { method: 'POST', path: '/api/collect', reply: c => {
       const label = textField(c.body, 'label');
       field(c.body, 'client_unix');

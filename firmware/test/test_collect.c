@@ -48,6 +48,25 @@ int main(void)
     /* Un enregistrement reste petit : 4 en NVS (16 à 20 Ko partagés). */
     CHECK(sizeof(collect_record_t) <= 1100, "enregistrement de collecte trop gros pour la NVS");
 
+    /* Un emplacement : un échec de lecture n'est jamais un emplacement libre. */
+    CHECK(collect_slot_classify(COLLECT_READ_OK, true) == COLLECT_SLOT_KEPT, "collecte lue non gardée");
+    CHECK(collect_slot_classify(COLLECT_READ_OK, false) == COLLECT_SLOT_EMPTY, "blob d'une autre version compté comme collecte");
+    CHECK(collect_slot_classify(COLLECT_READ_ABSENT, false) == COLLECT_SLOT_EMPTY, "emplacement absent non libre");
+    CHECK(collect_slot_classify(COLLECT_READ_FOREIGN, false) == COLLECT_SLOT_EMPTY, "blob d'une autre taille non libre");
+    CHECK(collect_slot_classify(COLLECT_READ_FAILED, false) == COLLECT_SLOT_UNREADABLE, "échec de lecture pris pour un emplacement libre");
+    {
+        const collect_slot_t none[COLLECT_MAX] = { COLLECT_SLOT_EMPTY, COLLECT_SLOT_EMPTY, COLLECT_SLOT_EMPTY, COLLECT_SLOT_EMPTY };
+        const collect_slot_t gap[COLLECT_MAX] = { COLLECT_SLOT_KEPT, COLLECT_SLOT_EMPTY, COLLECT_SLOT_KEPT, COLLECT_SLOT_EMPTY };
+        const collect_slot_t full[COLLECT_MAX] = { COLLECT_SLOT_KEPT, COLLECT_SLOT_KEPT, COLLECT_SLOT_KEPT, COLLECT_SLOT_KEPT };
+        const collect_slot_t bad[COLLECT_MAX] = { COLLECT_SLOT_UNREADABLE, COLLECT_SLOT_UNREADABLE, COLLECT_SLOT_UNREADABLE, COLLECT_SLOT_UNREADABLE };
+        const collect_slot_t late[COLLECT_MAX] = { COLLECT_SLOT_EMPTY, COLLECT_SLOT_KEPT, COLLECT_SLOT_KEPT, COLLECT_SLOT_UNREADABLE };
+        CHECK(collect_pick_slot(none) == 0, "premier emplacement libre manqué");
+        CHECK(collect_pick_slot(gap) == 1, "emplacement libre entre deux collectes manqué");
+        CHECK(collect_pick_slot(full) == COLLECT_PICK_FULL, "quatre collectes : un emplacement choisi");
+        CHECK(collect_pick_slot(bad) == COLLECT_PICK_FAILED, "collectes illisibles : l'emplacement 0 serait écrasé");
+        CHECK(collect_pick_slot(late) == COLLECT_PICK_FAILED, "un emplacement illisible passé sous silence");
+    }
+
     static collect_record_t r;
     collect_record_init(&r, "spenta \"A\"", "v0.1.0-rc12", 3, true, 1798640021, 875);
     CHECK(collect_cell_status(&r, BUS_SCAN_RAM, 0) == BUS_CELL_NOT_READ, "case lue avant tout balayage");

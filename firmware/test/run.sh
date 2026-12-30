@@ -191,6 +191,28 @@ fi
 [ "$(grep -c "nvs_set_blob" "$cr")" -eq 1 ] && body "$cr" "static void collect_task(void *arg)" | grep -Fq "nvs_set_blob(" \
     || { echo "ÉCHEC : la collecte écrit en NVS ailleurs qu'à la fin de sa tâche"; rfail=1; }
 grep -Eq "collect_run\.h|collect_(start|task|delete)|nvs_set" "$mc" && { echo "ÉCHEC : la boucle maître connaît la collecte (NVS dans la boucle d'interrogation ?)"; rfail=1; }
+# Un réglage de lecture seule illisible ne la lève pas : seule une clé absente
+# suit la règle de mise à jour (read_only_mode_load, essayé dans test_read_only).
+cn="$(tr -d '\r' < "$main/config_nvs.c")"
+rneed "$cn" "ro_err == ESP_ERR_NVS_NOT_FOUND ? READ_ONLY_STORED_MISSING : READ_ONLY_STORED_UNREADABLE;" "une clé de lecture seule illisible passe pour absente"
+rneed "$cn" "cfg->read_only_mode = (uint8_t)read_only_mode_load(ro_stored, ro, cfg->provisioned);" "le réglage de lecture seule n'est pas relu par read_only_mode_load"
+# Un échec de lecture NVS n'est jamais un emplacement libre (collect_pick_slot,
+# essayé dans test_collect) : seul ESP_ERR_NVS_NOT_FOUND dit « aucune collecte ».
+rneed "$(body "$cr" "static ns_state_t ns_open(nvs_handle_t *h)")" "if (err == ESP_ERR_NVS_NOT_FOUND) return NS_ABSENT;" "un échec d'ouverture NVS passe pour un magasin vide"
+fs=$(body "$cr" "static int free_slot(void)")
+rneed "$fs" "return collect_pick_slot(states);" "l'emplacement libre n'est pas choisi par collect_pick_slot"
+printf '%s\n' "$fs" | grep -Eq "return 0;" && { echo "ÉCHEC : free_slot rend l'emplacement 0 sans l'avoir lu"; rfail=1; }
+rneed "$(body "$cr" "static collect_slot_t slot_load(nvs_handle_t h, int slot, collect_record_t *out)")" \
+      ": err == ESP_ERR_NVS_NOT_FOUND ? COLLECT_READ_ABSENT" "un échec de lecture d'emplacement passe pour un emplacement vide"
+# Le paquet échoue plutôt que de taire une collecte : toutes relues avant le premier octet.
+pk=$(body "$wu" "static esp_err_t handle_collect_package(httpd_req_t *req)")
+rneed "$pk" "for (int i = 0; i < COLLECT_MAX && err == ESP_OK; i++) err = collect_slot_json(i, &parts[i]);" "le paquet ne relit pas chaque collecte avant d'envoyer"
+[ -n "$pk" ] && [ "$(printf '%s\n' "$pk" | grep -nF "collect_slot_json(" | head -n 1 | cut -d: -f1)" -lt \
+                  "$(printf '%s\n' "$pk" | grep -nF "httpd_resp_send_chunk(" | head -n 1 | cut -d: -f1)" ] \
+    || { echo "ÉCHEC : le paquet commence à partir avant d'avoir relu les collectes"; rfail=1; }
+printf '%s\n' "$pk" | grep -Fq "continue;" && { echo "ÉCHEC : le paquet saute une collecte qu'il n'a pas pu relire"; rfail=1; }
+# « Plein » (507) seulement quand les COLLECT_MAX sont pris, pas sur un manque de mémoire.
+rneed "$(body "$wu" "static esp_err_t handle_collect(httpd_req_t *req)")" "if (r == ESP_ERR_NVS_NOT_ENOUGH_SPACE) {" "un échec de démarrage est annoncé comme module plein"
 [ "$rfail" -eq 0 ] && echo "appels : lecture seule consultée avant toute écriture, la collecte n'écrit qu'en fin de tâche"
 [ "$rfail" -eq 0 ] || fail=1
 

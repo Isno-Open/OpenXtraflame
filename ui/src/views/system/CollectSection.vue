@@ -59,16 +59,18 @@ async function saveMode(): Promise<void> {
 const collect = ref<CollectStatus | null>(null);
 const loadError = ref('');
 let timer: ReturnType<typeof setTimeout> | undefined;
+/* Faux une fois la section quittee : une reponse encore en route ne relance pas le suivi. */
+let alive = true;
 async function read(): Promise<void> {
   clearTimeout(timer);
   try {
     collect.value = await api.collect();
     loadError.value = '';
   } catch (e) { loadError.value = t('La liste des collectes n\'a pas pu être lue ({0}).', failureText(e)); }
-  if (collect.value?.running) timer = setTimeout(read, FOLLOW_MS);
+  if (alive && collect.value?.running) timer = setTimeout(read, FOLLOW_MS);
 }
 onMounted(read);
-onBeforeUnmount(() => clearTimeout(timer));
+onBeforeUnmount(() => { alive = false; clearTimeout(timer); });
 
 const running = computed(() => !!collect.value?.running);
 const kept = computed(() => collect.value?.collections ?? []);
@@ -124,7 +126,6 @@ async function start(): Promise<void> {
 async function remove(c: CollectSummary): Promise<void> {
   if (!await ask(t('Effacer la collecte'), t('Effacer « {0} » du module ? Pense à télécharger le paquet avant.', c.label), t('Effacer'), true)) return;
   try { await api.deleteCollect(c.id); } catch (e) { startResult.value = `✗ ${failureText(e)}`; }
-  if (compared.value) pkg.value = null;
   await read();
 }
 
@@ -135,7 +136,17 @@ const answered = (c: CollectSummary): string => c.spaces.map(s => `${spaceText(s
 const pkg = ref<CollectPackage | null>(null);
 const compareA = ref<string | number>('');
 const compareB = ref<string | number>('');
-const compared = computed(() => !!pkg.value);
+/* Les deux collectes choisies, dans le paquet relu ; null si l'une n'y est pas (arrivee apres la lecture) :
+   la page ne compare alors rien, plutot que de dire « aucune difference » sur des valeurs jamais lues. */
+const pair = computed(() => {
+  const p = pkg.value;
+  const a = p?.collections.find(c => c.id === Number(compareA.value));
+  const b = p?.collections.find(c => c.id === Number(compareB.value));
+  return a && b ? { a, b } : null;
+});
+const compared = computed(() => pair.value !== null);
+/* Une collecte ajoutee ou effacee : le paquet relu ne vaut plus. */
+watch(() => kept.value.map(c => c.id).join(','), () => { pkg.value = null; });
 const compareOptions = computed<SelectOption[]>(() => kept.value.map(c => ({ value: c.id, label: c.label })));
 watch(kept, list => {
   const ids = list.map(c => c.id);
@@ -152,10 +163,9 @@ async function loadPackage(): Promise<void> {
 interface DiffRow { key: string; space: string; addr: string; a: string; b: string }
 const hex = (n: number, w: number): string => `0x${n.toString(16).toUpperCase().padStart(w, '0')}`;
 const diff = computed<DiffRow[]>(() => {
-  const p = pkg.value;
-  const a = p?.collections.find(c => c.id === Number(compareA.value));
-  const b = p?.collections.find(c => c.id === Number(compareB.value));
-  if (!a || !b || a.id === b.id) return [];
+  if (!pair.value) return [];
+  const { a, b } = pair.value;
+  if (a.id === b.id) return [];
   const rows: DiffRow[] = [];
   for (const sa of a.spaces) {
     const sb = b.spaces.find(s => s.space === sa.space);
