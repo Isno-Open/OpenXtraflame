@@ -666,6 +666,85 @@ describe('programmations', () => {
     box.stove = {};
     await settle(5000);
   });
+  it('consigne sans puissance par programme (I_VENT_5) : le cadran montre la consigne, les heures dessous', async () => {
+    box.chronoNoPower = true;
+    await go('chrono');
+    await click('Recharger depuis poêle');
+    expect(app.find('.chrono-dial .c-temp').exists()).toBe(true);
+    expect(app.find('.chrono-dial .c-range').exists()).toBe(false);           // pas par-dessus la consigne
+    expect(app.find('.chrono-dial .c-sub').text()).toBe('06:30 → 08:00');
+    box.chronoNoPower = false;
+    await click('Recharger depuis poêle');
+  });
+  it('sans canal declare par le type, une seule section : pas de barre', async () => {
+    await go('chrono');
+    expect(app.find('.op-subtabs').exists()).toBe(false);
+    expect(got('/api/chrono').every(c => c.query === undefined)).toBe(true);
+  });
+  it('canaux de ventilation : une section par canal, le chrono du canal en lecture seule, sans consigne ni puissance', async () => {
+    box.stove = { chrono_ducts: 2 };
+    await settle(5000);
+    const posts = posted('/api/chrono').length;
+    await go('chrono');
+    expect(app.findAll('.op-subtabs .subtab').map(b => b.text())).toEqual(['Poêle', 'Canal 1', 'Canal 2']);
+    await go('chrono/can1');
+    expect(got('/api/chrono').at(-1)?.query).toBe('duct=1');
+    expect(app.text()).toContain('Chrono du canal 1');
+    expect(app.find('.chrono-dial .c-range').text()).toBe('18:00 → 22:00');
+    expect(app.find('#can1-1-start').exists()).toBe(false);                 // rien a regler
+    expect(app.find('#can1-1-temp').exists()).toBe(false);
+    expect(app.find('.program .op-switch input').attributes('disabled')).toBeDefined();
+    expect(app.findAll('.program .days button.op-chip').every(b => b.attributes('disabled') !== undefined)).toBe(true);
+    expect(app.find('.savebar .state').text()).toBe('Lecture seule · lu il y a 3 min');   // l'age des valeurs, dit
+    expect(app.findAll('button').some(b => b.text() === 'Enregistrer chrono')).toBe(false);
+    expect(posted('/api/chrono')).toHaveLength(posts);
+  });
+  it('chrono d\'un canal pas encore lu par le module : chargement, puis affiche a la relecture', async () => {
+    box.ductLoaded = false;
+    await go('chrono/can2');
+    expect(got('/api/chrono').at(-1)?.query).toBe('duct=2');
+    expect(app.text()).toContain('Chargement...');
+    box.ductLoaded = true;
+    await settle(11000);
+    expect(app.text()).not.toContain('Chargement...');
+    expect(app.findAll('.program')).toHaveLength(4);
+  });
+  it('recharger un canal demande au module de relire le poele, et suit la lecture jusqu\'au bout', async () => {
+    await go('chrono/can1');
+    box.ductReading = true;
+    await click('Recharger depuis poêle');
+    expect(got('/api/chrono').at(-1)?.query).toBe('duct=1&refresh=1');
+    expect(app.find('.savebar .state').text()).toBe('Lecture du poêle...');
+    const asked = got('/api/chrono').length;
+    box.ductReading = false;
+    await settle(2500);
+    expect(got('/api/chrono').length).toBeGreaterThan(asked);                  // redemande sans attendre les 10 s
+    expect(got('/api/chrono').at(-1)?.query).toBe('duct=1');                  // sans relancer de lecture
+    expect(app.find('.savebar .state').text()).toBe('Lecture seule · lu il y a 3 min');   // l'age des valeurs, dit
+  });
+  it('une lecture de canal qui repond apres la sortie de l\'ecran ne relance pas le suivi', async () => {
+    await go('chrono/can1');
+    box.ductReading = true;
+    let release = (): void => {};
+    box.chronoReadHold = new Promise<void>(r => { release = r; });
+    await click('Recharger depuis poêle');                  // la reponse reste en route
+    await go('dashboard');                                  // on quitte l'ecran avant qu'elle arrive
+    box.chronoReadHold = null;
+    release();
+    await settle();
+    const asked = got('/api/chrono').length;
+    await settle(6500);                                     // plus de trois READING_MS
+    expect(got('/api/chrono')).toHaveLength(asked);         // la vue cachee ne redemande rien
+    box.ductReading = false;
+  });
+  it('le chrono du poele reste modifiable a cote des canaux', async () => {
+    await go('chrono/main');
+    expect(app.find('#chrono-1-start').exists()).toBe(true);
+    expect(app.find('.savebar .state').text()).not.toBe('Lecture seule');
+    expect(app.findAll('button').some(b => b.text() === 'Enregistrer chrono')).toBe(true);
+    box.stove = {};
+    await settle(5000);
+  });
 });
 
 describe('a propos', () => {

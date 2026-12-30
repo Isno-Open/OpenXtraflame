@@ -615,6 +615,52 @@ static bool hist_pub_ok = false;
  * plus de 50 ms) : retentée aux ticks suivants, sans relire le poêle. */
 static bool hist_pub_due = false;
 
+/* Programmes horaires des canaux de ventilation (chrono_duct de la carte) :
+ * 2 canaux × (4 programmes × 9 octets + 4 activations) = 80 adresses qui ne
+ * changent que depuis la télécommande. Pas dans la liste froide (elle
+ * doublerait) : un tour les lit à la place de tours de la liste froide, comme
+ * l'historique, au démarrage puis quand la page les demande et que le dernier
+ * tour a plus de DUCT_STALE_MS. « Recharger depuis poêle » relit tout de suite
+ * le seul canal affiché (40 adresses, une vingtaine de secondes). Lecture
+ * seule : rien n'est écrit. L'octet 10 de chaque programme (sens inconnu)
+ * n'est pas lu. */
+#define DUCT_PROGS 4
+#define DUCT_PROG_BYTES 9
+#define DUCT_N (2 * DUCT_PROGS * (DUCT_PROG_BYTES + 1))
+#define DUCT_STALE_MS 600000
+#define DUCT_RETRY_MS 5000
+static uint16_t duct_addrs[DUCT_N];
+static int duct_n = 0;
+/* Canal c (0 ou 1) : duct_addrs[duct_seg[c]] à duct_addrs[duct_seg[c + 1] - 1]. */
+static int duct_seg[3];
+/* Demandes, bit c = canal c + 1, mises par la tâche HTTP et prises par celle
+ * du bus sous duct_lock (une demande ne se perd pas) :
+ *   mn_duct_req : relire le canal en entier (démarrage, relecture de routine,
+ *                 « Recharger ») ;
+ *   mn_duct_ask : la page a demandé le canal ; relu s'il a plus de
+ *                 DUCT_STALE_MS. */
+static volatile uint8_t mn_duct_req = 0;
+static volatile uint8_t mn_duct_ask = 0;
+static portMUX_TYPE duct_lock = portMUX_INITIALIZER_UNLOCKED;
+/* Relecture en cours, par canal : duct_got[i] = l'adresse i a répondu PENDANT
+ * cette relecture (remis à 0 quand elle commence). Pas mn_ram_known_flag : une
+ * adresse lue à une relecture précédente y reste connue même si elle ne répond
+ * pas cette fois, et l'ancienne valeur passerait pour relue (revue PR #62). Le
+ * bus perd environ une lecture sur 40 (pas de réponse, somme fausse, relevé du
+ * 2026-12-29 sur Terry Plus) : les adresses manquantes sont relues seules,
+ * DUCT_RETRY_MS plus tard (duct_fill), jusqu'à ce que toutes aient répondu. */
+static uint8_t duct_got[DUCT_N];
+static uint8_t duct_fill = 0;          /* canaux à qui il manque des adresses */
+static TickType_t duct_retry_at = 0;
+static bool duct_active = false;       /* un tour est en cours */
+static uint8_t duct_mask = 0;          /* les canaux du tour en cours */
+static bool duct_tour_fill = false;    /* le tour en cours est un complément */
+static int duct_idx = 0, duct_hi = 0;
+/* Par canal : une relecture complète a abouti (la page peut afficher), et
+ * quand. Chaque canal a les siens : relire l'un ne rajeunit pas l'autre. */
+static volatile bool duct_loaded[2];
+static volatile TickType_t duct_read_at[2];
+
 /* Un registre est lu en continu s'il est dans la liste chaude ou dans la froide. */
 static bool mn_is_polled(uint16_t addr)
 {
@@ -730,6 +776,30 @@ static void build_poll_lists(stove_type_t t)
     hist_mismatch = 0;
     hist_retry_at = 0;
     mn_hist_pending = true;   /* nouveau type : relire son historique */
+
+    duct_n = 0;
+    for (int c = 0; c < 2; c++) {
+        duct_seg[c] = duct_n;
+        if (m->chrono_duct[c] == SM_NA) continue;
+        for (int p = 0; p < DUCT_PROGS; p++)
+            for (int off = 0; off < DUCT_PROG_BYTES; off++)
+                duct_addrs[duct_n++] = (uint16_t)(m->chrono_duct[c] + 10 * p + off);
+        if (m->chrono_duct_en[c] != SM_NA)
+            for (int p = 0; p < DUCT_PROGS; p++)
+                duct_addrs[duct_n++] = (uint16_t)(m->chrono_duct_en[c] + p);
+    }
+    duct_seg[2] = duct_n;
+    duct_active = false;
+    duct_fill = 0;
+    duct_retry_at = 0;
+    for (int c = 0; c < 2; c++) {
+        duct_loaded[c] = false;   /* les programmes lus étaient ceux de l'autre type */
+        duct_read_at[c] = 0;
+    }
+    taskENTER_CRITICAL(&duct_lock);
+    mn_duct_ask = 0;
+    mn_duct_req = (uint8_t)((duct_seg[1] > duct_seg[0] ? 1 : 0) | (duct_seg[2] > duct_seg[1] ? 2 : 0));
+    taskEXIT_CRITICAL(&duct_lock);
 
     poll_lists_type = t;
     ESP_LOGI(TAG, "poll lists for %s: %d hot, %d cold", m->name, hot_n, poll_list_count);
@@ -1103,6 +1173,31 @@ static void mn_slave_task(void *arg)
         } else if (mn_hist_pending) {
             hist_pub_due = false;
         }
+        /* Chrono des canaux : un canal demandé par la page dont la dernière
+         * relecture a plus de DUCT_STALE_MS est relu, sauf complément en attente. Un complément est dû
+         * DUCT_RETRY_MS après le tour où des adresses ont manqué. */
+        bool duct_due = false;
+        if (duct_n > 0 && !duct_active) {
+            const TickType_t now = xTaskGetTickCount();
+            uint8_t ask, stale = 0;
+            taskENTER_CRITICAL(&duct_lock);
+            ask = mn_duct_ask;
+            mn_duct_ask = 0;
+            taskEXIT_CRITICAL(&duct_lock);
+            /* Un canal dont le complément est en attente n'est pas relu en
+             * entier pour autant : la relecture remettrait duct_got à 0 et
+             * annulerait le complément, et une réponse perdue par tour suffirait
+             * à ne jamais finir (revue PR #62). « Recharger » (mn_duct_req) reste
+             * possible. */
+            for (int c = 0; c < 2; c++)
+                if ((ask & (1u << c)) && duct_loaded[c] && !(duct_fill & (1u << c))
+                    && now - duct_read_at[c] >= pdMS_TO_TICKS(DUCT_STALE_MS)) stale |= (uint8_t)(1u << c);
+            taskENTER_CRITICAL(&duct_lock);
+            mn_duct_req |= stale;
+            duct_due = mn_duct_req != 0;
+            taskEXIT_CRITICAL(&duct_lock);
+            if (duct_fill && (int32_t)(now - duct_retry_at) >= 0) duct_due = true;
+        }
         if (hot_turn && hot_n > 0) {
             mn_do_transaction(0x00, hot_addrs[hot_idx % hot_n], 0);
             hot_idx = (hot_idx + 1) % hot_n;
@@ -1147,6 +1242,56 @@ static void mn_slave_task(void *arg)
                  * et qu'aucune alarme n'a redemandé un tour pendant celui-ci :
                  * le tour redemandé publiera. */
                 hist_pub_due = stable && !mn_hist_pending;
+            }
+        } else if ((duct_active || duct_due) && duct_n > 0) {
+            /* Chrono des canaux : ce tour-ci à la place de la liste froide, une
+             * adresse par tour. Une relecture demandée (mn_duct_req) passe
+             * avant un complément et lit ses canaux en entier ; un complément
+             * ne lit que les adresses qui n'ont pas répondu pendant la
+             * relecture de leur canal. */
+            if (!duct_active) {
+                uint8_t req;
+                taskENTER_CRITICAL(&duct_lock);
+                req = mn_duct_req;
+                mn_duct_req = 0;
+                taskEXIT_CRITICAL(&duct_lock);
+                if (req) {
+                    duct_mask = req;
+                    duct_tour_fill = false;
+                    duct_fill &= (uint8_t)~req;   /* relu en entier : le complément tombe */
+                } else {
+                    duct_mask = duct_fill;
+                    duct_tour_fill = true;
+                }
+                const int lo = (duct_mask & 1) ? duct_seg[0] : duct_seg[1];
+                duct_hi = (duct_mask & 2) ? duct_seg[2] : duct_seg[1];
+                if (!duct_tour_fill) for (int i = lo; i < duct_hi; i++) duct_got[i] = 0;
+                duct_idx = lo;
+                duct_active = true;
+            }
+            while (duct_tour_fill && duct_idx < duct_hi && duct_got[duct_idx]) duct_idx++;
+            if (duct_idx < duct_hi) {
+                const uint16_t da = duct_addrs[duct_idx];
+                duct_got[duct_idx] = mn_do_transaction(0x00, da, 0) && mn_ram_known_flag[da];
+                duct_idx++;
+            }
+            if (duct_idx >= duct_hi) {
+                duct_active = false;
+                const TickType_t now = xTaskGetTickCount();
+                for (int c = 0; c < 2; c++) {
+                    const uint8_t bit = (uint8_t)(1u << c);
+                    if (!(duct_mask & bit)) continue;
+                    bool all = true;
+                    for (int i = duct_seg[c]; i < duct_seg[c + 1] && all; i++) all = duct_got[i] != 0;
+                    if (all) {
+                        duct_fill &= (uint8_t)~bit;
+                        duct_read_at[c] = now;
+                        duct_loaded[c] = true;
+                    } else {
+                        duct_fill |= bit;
+                    }
+                }
+                if (duct_fill) duct_retry_at = now + pdMS_TO_TICKS(DUCT_RETRY_MS);
             }
         } else if (poll_list_count > 0) {
             uint16_t addr = poll_list[poll_idx % poll_list_count];
@@ -2026,6 +2171,105 @@ char *mn_chrono_json(void)
     }
     cJSON_AddItemToObject(o, "programs", progs);
     char *s = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    return s;
+}
+
+int mn_chrono_ducts(void)
+{
+    const stove_map_t *m = mn_stove_map();
+    if (m->chrono_duct[0] == SM_NA) return 0;
+    return m->chrono_duct[1] == SM_NA ? 1 : 2;
+}
+
+/* Rattache item à parent (sous key, ou au tableau si key est NULL). Refusé
+ * (item NULL, plus de mémoire) : item est libéré, faux. */
+static bool duct_attach(cJSON *parent, const char *key, cJSON *item)
+{
+    if (!item) return false;
+    if (key ? cJSON_AddItemToObject(parent, key, item) : cJSON_AddItemToArray(parent, item)) return true;
+    cJSON_Delete(item);
+    return false;
+}
+
+/* Les 4 programmes du canal duct (1 ou 2), lus par le dernier tour (pas de
+ * consigne ni de puissance : un programme de canal n'en a pas). NULL si le type
+ * n'a pas ce canal ou si la mémoire manque ; "loaded": false tant qu'aucune
+ * relecture de ce canal n'a abouti.
+ * Chaque appel est une demande de la page : un tour plus vieux que
+ * DUCT_STALE_MS est relu ; refresh (« Recharger ») relit ce canal tout de
+ * suite. "reading" : une lecture est en cours ou demandée ; "age_s" : depuis
+ * quand la dernière relecture complète de ce canal a abouti. Un jour ou un
+ * programme compte comme actif seulement à 1 : 255 est un jour jamais réglé,
+ * que la télécommande affiche OFF. */
+char *mn_duct_chrono_json(int duct, bool refresh)
+{
+    static const char *day_names[7] = {"lun","mar","mer","jeu","ven","sam","dim"};
+    const stove_map_t *m = mn_stove_map();   /* hors mutex */
+    if (duct < 1 || duct > 2 || m->chrono_duct[duct - 1] == SM_NA) return NULL;
+    const uint16_t base0 = m->chrono_duct[duct - 1];
+    const uint16_t en0 = m->chrono_duct_en[duct - 1];
+    const int c = duct - 1;
+    const uint8_t bit = (uint8_t)(1u << c);
+    /* Une relecture de ce canal est en cours, demandée ou à compléter : la
+     * page la signale et redemande. */
+    bool reading;
+    taskENTER_CRITICAL(&duct_lock);
+    mn_duct_ask |= bit;
+    if (refresh) mn_duct_req |= bit;
+    reading = (mn_duct_req & bit) || (duct_active && (duct_mask & bit)) || (duct_fill & bit);
+    taskEXIT_CRITICAL(&duct_lock);
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return NULL;
+    /* Chaque élément est rattaché dès sa création : cJSON_Delete(o) libère
+     * alors tout l'arbre, même s'il est incomplet. Un rattachement refusé (plus
+     * de mémoire) ne prend pas l'élément : duct_attach le libère, et la
+     * réponse est abandonnée (NULL). Sans cela, la relecture de la page toutes
+     * les 2 à 10 s ferait d'un manque de mémoire passager une fuite durable
+     * (revue PR #62). Les cJSON_Add...ToObject libèrent eux-mêmes ce qu'ils
+     * n'ont pas pu rattacher et rendent NULL. */
+    bool ok = true;
+    bool loaded = false;   /* mutex occupé : "loaded": false, la page relira */
+    cJSON *progs = cJSON_CreateArray();
+    if (!duct_attach(o, "programs", progs)) { progs = NULL; ok = false; }
+    if (progs && duct_loaded[c] && xSemaphoreTake(mn_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+        loaded = true;
+        for (int i = 0; i < DUCT_PROGS && ok; i++) {
+            const uint16_t base = (uint16_t)(base0 + 10 * i);
+            cJSON *p = cJSON_CreateObject();
+            if (!duct_attach(progs, NULL, p)) { ok = false; break; }
+            uint8_t sraw = mn_ram_shadow[base + 0];
+            uint8_t praw = mn_ram_shadow[base + 1];
+            char sfmt[8], pfmt[8];
+            mn_chrono_time_fmt(sraw, sfmt, sizeof(sfmt));
+            mn_chrono_time_fmt(praw, pfmt, sizeof(pfmt));
+            ok = cJSON_AddNumberToObject(p, "id", i + 1)
+              && cJSON_AddBoolToObject(p, "enabled", en0 != SM_NA && mn_ram_shadow[en0 + i] == 1)
+              && cJSON_AddStringToObject(p, "start", sfmt)
+              && cJSON_AddStringToObject(p, "stop", pfmt)
+              && cJSON_AddNumberToObject(p, "start_raw", sraw)
+              && cJSON_AddNumberToObject(p, "stop_raw", praw);
+            /* Tableau créé seulement si tout ce qui précède a réussi : créé
+             * avant, il resterait détaché, donc perdu (revue PR #62). */
+            if (!ok) break;
+            cJSON *days = cJSON_CreateArray();
+            if (!duct_attach(p, "days", days)) { ok = false; break; }
+            for (int d = 0; d < 7 && ok; d++) {
+                cJSON *day = cJSON_CreateObject();
+                ok = duct_attach(days, NULL, day)
+                  && cJSON_AddStringToObject(day, "name", day_names[d])
+                  && cJSON_AddBoolToObject(day, "enabled", mn_ram_shadow[base + 2 + d] == 1);
+            }
+        }
+        xSemaphoreGive(mn_mutex);
+    }
+    ok = ok && cJSON_AddBoolToObject(o, "loaded", loaded)
+            && cJSON_AddBoolToObject(o, "read_only", true)
+            && cJSON_AddBoolToObject(o, "reading", reading);
+    /* Âge des valeurs rendues, en secondes : la page dit de quand elles datent. */
+    if (ok && loaded)
+        ok = cJSON_AddNumberToObject(o, "age_s", (double)((xTaskGetTickCount() - duct_read_at[c]) * portTICK_PERIOD_MS / 1000)) != NULL;
+    char *s = ok ? cJSON_PrintUnformatted(o) : NULL;
     cJSON_Delete(o);
     return s;
 }
