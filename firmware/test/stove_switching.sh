@@ -91,6 +91,8 @@ mutate firmware/main/stove_command.c 's/push(\&p, STOVE_REG_STATE, STOVE_STATE_C
 mutate firmware/main/stove_command.c 's/if (state == STOVE_STATE_IGNITION_ALARM) {/if (is_alarm(state)) {/' \
     "acquittement de l'état 8 qui écrit 0x21" || tfail=1
 mutate stoves/mcz-micronova.json 's/"on": "0x01"/"on": "0x02"/' "valeur d'allumage MCZ changée" || tfail=1
+mutate stoves/eva-calor-n100.json 's/"on": "0x01"/"on": "0x02"/' "valeur d'allumage Eva Calòr changée" || tfail=1
+mutate stoves/eva-calor-n100.json 's/"tamb": "0x01"/"tamb": "0x01", "t_fumes": "0x3E"/' "fumées Eva Calòr à l'adresse de MCZ" || tfail=1
 mutate stoves/mcz-micronova.json 's/"status": "reported"/"status": "verified", "verified_on": "témoin"/' "MCZ marqué vérifié" || tfail=1
 mutate firmware/main/web_ui.c 's/if (!mn_chrono_supported()) return httpd_resp_send_err(/if (0) return httpd_resp_send_err(/' \
     "la page écrit les programmes d'un type qui ne les déclare pas" || tfail=1
