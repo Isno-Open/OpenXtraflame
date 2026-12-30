@@ -1,8 +1,2 @@
-# Boutons de soutien affichés sur le repo (bouton "Sponsor ❤" en haut, une fois public).
-# Décommente/remplis les plateformes que tu utilises. Tout est optionnel.
-
-github: [Shad107]          # nécessite d'activer GitHub Sponsors sur ton compte (github.com/sponsors)
+# Bouton « Sponsor » du dépôt.
 ko_fi: zippos92            # Zippos92, mainteneur du projet
-# buy_me_a_coffee: ton-pseudo     # https://buymeacoffee.com/ton-pseudo
-# liberapay: ton-pseudo
-# custom: ["https://paypal.me/ton-pseudo"]
