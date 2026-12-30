@@ -170,14 +170,26 @@ esp_err_t ota_upload_abort(void)
     return ESP_OK;
 }
 
+/* Tampons HTTP de la mise à jour depuis une adresse (voir ota_pull_from_url). */
+#define OTA_HTTP_BUFFER 2048
+
 esp_err_t ota_pull_from_url(const char *url)
 {
     if (ota_by_launcher()) return ESP_ERR_NOT_SUPPORTED;
+    /* GitHub répond à l'adresse d'une version par une redirection vers son
+     * stockage, à une adresse d'un millier de caractères. Avec les tampons par
+     * défaut (512 octets), la requête suivante n'y tient pas et
+     * esp_https_ota_begin rend ESP_FAIL avant le premier octet : la mise à jour
+     * depuis la page échouait sur toutes les cartes (vu sur une ISNO Link, rc9
+     * et rc10, 2026-12-30). Même taille que le téléchargement des pilotes Click
+     * (click/openisnoclick/src/oic_https.c). */
     esp_http_client_config_t http_cfg = {
         .url = url,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .timeout_ms = 15000,
         .keep_alive_enable = true,
+        .buffer_size = OTA_HTTP_BUFFER,
+        .buffer_size_tx = OTA_HTTP_BUFFER,
     };
     esp_https_ota_config_t ota_cfg = { .http_config = &http_cfg };
 
