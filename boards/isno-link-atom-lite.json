@@ -14,8 +14,8 @@
     "micronova.c n'attend pas d'echo, elle ne retire que deux octets qui en ont la forme :",
     "elle marche MASQUE sur ON comme sur OFF.",
     "bus_enable_pin -1 : la broche 22 de la carte d'origine n'a pas de sens ici.",
-    "LED d'etat : l'ATOM Lite n'a qu'une SK6812 (G27), que le firmware ne sait pas piloter",
-    "(une LED simple seulement) : -1, sinon G27 recevrait des niveaux qui la deregleraient.",
+    "LED d'etat : l'ATOM Lite a une seule LED RGB adressable, une SK6812 sur G27. Elle suit le Wi-Fi,",
+    "avec le code couleur commun (status_led.h). Luminosites choisies, a juger a l'oeil sur une carte.",
     "Bouton : G39 (le seul de l'ATOM Lite), declare pour memoire, le firmware ne lit pas",
     "de bouton. Ne pas confondre avec l'AtomS3 Lite, ou G39 est TX.",
     "Validee le 2026-12-18 sur un poele Extraflame a module Black Label (cable Wi-Fi d'origine dans J3,",
@@ -33,5 +33,9 @@
     "rx_enable_pin": -1,
     "bus_enable_pin": -1
   },
-  "ui": { "button": 39, "button_active_low": true, "led": -1 }
+  "ui": {
+    "button": 39, "button_active_low": true,
+    "led_rgb_kind": "addressable", "led_rgb_data": 27,
+    "led_brightness_pct": { "red": 8, "green": 0, "blue": 8 }
+  }
 }

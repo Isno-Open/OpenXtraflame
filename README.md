@@ -179,7 +179,7 @@ changement et s'éteint dix minutes après le poêle ; une alarme le garde allum
 avec le pilote, depuis [OpenIsnoClick](https://github.com/Isno-Open/OpenIsnoClick/tree/main/screens/openxtraflame) ; ici,
 `firmware/main/entities.c` donne seulement la valeur de chaque donnée de [entities.yaml](entities.yaml).
 
-La LED de la Super suit le même code que le launcher ISNO et OpenProfalux : magenta fixe, aucun Wi-Fi configuré ; bleu
+La LED de la Super et celle de l'ATOM Lite du kit ISNO Link suivent le même code que le launcher ISNO et OpenProfalux : magenta fixe, aucun Wi-Fi configuré ; bleu
 clignotant, connexion en cours ; bleu fixe, connecté. Le rouge seul est la carte sans logiciel.
 
 ## Architecture

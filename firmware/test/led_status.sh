@@ -41,13 +41,21 @@ d = json.load(open(sys.argv[1]))
 h = dict(re.findall(r"^#define (\w+)\s+(.*)$", open(sys.argv[2]).read(), re.M))
 ui, name = d.get("ui", {}), d["id"]
 rgb = ui.get("led_rgb")
+kind = ui.get("led_rgb_kind")
 def want(k, v):
     if h.get(k) != v:
         print(f"ÉCHEC : {name} : {k} = {h.get(k)}, la declaration dit {v}")
         return False
     return True
 ok = True
-if rgb:
+if kind == "addressable":
+    ok &= want("STATUS_LED_RGB_KIND", "STATUS_LED_KIND_RGB_ADDRESSABLE")
+    ok &= want("STATUS_LED_PIN_DATA", f"GPIO_NUM_{ui['led_rgb_data']}")
+    for c in ("red", "green", "blue"):
+        ok &= want(f"STATUS_LED_BRIGHTNESS_{c.upper()}_PCT", str(ui["led_brightness_pct"][c]))
+    ok &= want("STATUS_LED_ENABLED", "0")
+elif rgb:
+    ok &= want("STATUS_LED_PIN_DATA", "(-1)")
     ok &= want("STATUS_LED_RGB_KIND", "STATUS_LED_KIND_RGB_DISCRETE")
     for c in ("red", "green", "blue"):
         ok &= want(f"STATUS_LED_PIN_{c.upper()}", f"GPIO_NUM_{rgb[c]}")
@@ -106,14 +114,19 @@ need "$(body "$lc" "void leds_set_wifi(wifi_link_t link)")" "s_link = link;" "le
 need "$(body "$lc" "static void led_task(void *arg)")" "led_status_derive(s_link)" "le pilote RGB ne montre plus le lien"
 need "$(body "$lc" "static void led_task(void *arg)")" "led_color_at(led_status_look(status), now_ms)" "le pilote RGB ne suit plus la table ni le rythme"
 need "$(body "$lc" "static void show(led_color_t color)")" "STATUS_LED_RGB_ACTIVE_HIGH != 0" "le pilote RGB ignore la polarite declaree"
-need "$(body "$lc" "void leds_init(void)")" "STATUS_LED_RGB_ACTIVE_HIGH != 0" "les canaux ne partent pas eteints selon la polarite declaree"
+need "$(body "$lc" "void leds_init(void)")" "if (!output_init()) return;" "le pilote ne prepare plus sa sortie"
+need "$(body "$lc" "static bool output_init(void)")" "STATUS_LED_RGB_ACTIVE_HIGH != 0" "les canaux ne partent pas eteints selon la polarite declaree"
 table=$(awk '/^static const gpio_num_t PIN\[LED_CH_COUNT\] = \{/{p=1} p{print} p&&/^\};/{exit}' "$lc")
 for c in RED GREEN BLUE; do
     need "$table" "[LED_CH_$c]" "le canal $c manque a la table des broches du pilote"
     need "$table" "= STATUS_LED_PIN_$c," "la broche $c n'est plus celle de la declaration"
 done
+# La LED adressable (ATOM Lite) : sa broche declaree, et la couleur de la table.
+pixel=$(awk '/STATUS_LED_KIND_RGB_ADDRESSABLE \*\//{p=1} p{print} p&&/^#endif/{exit}' "$lc")
+need "$pixel" "led_pixel(color, BRIGHTNESS_PCT, pixel);" "la LED adressable ne montre plus la couleur de la table"
+need "$pixel" ".gpio_num          = STATUS_LED_PIN_DATA," "la LED adressable n'est plus sur la broche declaree"
 # Un seul pilote tient ces broches (le launcher l'a appris : « gpio: conflict found »).
-if grep -rln "STATUS_LED_PIN_\(RED\|GREEN\|BLUE\)\|driver/ledc.h\|ledc_" "$main" | grep -v "^$lc\$"; then
+if grep -rln "STATUS_LED_PIN_\(RED\|GREEN\|BLUE\|DATA\)\|driver/ledc.h\|ledc_\|driver/rmt\|rmt_" "$main" | grep -v "^$lc\$"; then
     ko "les broches de la LED RGB ou LEDC sont touchees hors de leds.c"
 fi
 
@@ -147,6 +160,9 @@ mutate tools/gen_board.py 's/for c in LED_CHANNELS:/for c in ("red", "blue"):/' 
 mutate firmware/main/wifi_bridge.c '/led_follow(true);/d' "le Wi-Fi n'appelle plus la LED a la connexion" || tfail=1
 mutate firmware/main/wifi_bridge.c 's/    sta_configured = true;/    sta_configured = false;/' "reseau enregistre oublie" || tfail=1
 mutate tools/gen_board.py 's/errs = check_board_reference.check(path)/errs = []/' "gen_board.py n'appelle plus le controle de la copie" || tfail=1
+mutate firmware/main/status_led.c 's/{ LED_CH_GREEN, LED_CH_RED, LED_CH_BLUE };/{ LED_CH_RED, LED_CH_GREEN, LED_CH_BLUE };/' "octets de la LED adressable dans le mauvais ordre" || tfail=1
+mutate firmware/main/leds.c 's/    led_pixel(color, BRIGHTNESS_PCT, pixel);/    led_pixel(LED_COLOR_OFF, BRIGHTNESS_PCT, pixel);/' "LED adressable toujours eteinte" || tfail=1
+mutate tools/gen_board.py 's/_gpio(led_rgb_data(d)),/_gpio(-1),/' "broche de la LED adressable oubliee dans l'en-tete" || tfail=1
 mutate boards/reference/isno-super.json 's/"led": 26/"led": 47/' "original fige retouche" || tfail=1
 [ "$tfail" -eq 0 ] && echo "led : chaque temoin (polarite, etat fige, broche oubliee, appel) est refuse"
 exit "$tfail"

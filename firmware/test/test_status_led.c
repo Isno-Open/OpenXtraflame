@@ -70,6 +70,16 @@ int main(void)
     CHECK(led_duty(true, 0, false, FULL) == FULL, "un canal a 0 % s'allume");
     CHECK(led_duty(true, 250, true, FULL) == FULL, "une luminosite au-dela de 100 % n'est pas bornee");
 
+    /* La LED adressable de l'ATOM : vert, rouge, bleu, au plus la luminosite declaree. */
+    const unsigned atom[LED_CH_COUNT] = { [LED_CH_RED] = 8, [LED_CH_GREEN] = 0, [LED_CH_BLUE] = 6 };
+    uint8_t px[LED_PIXEL_BYTES];
+    led_pixel(LED_COLOR_MAGENTA, atom, px);
+    CHECK(px[0] == 0 && px[1] == 20 && px[2] == 15, "adressable : magenta faux (ordre vert, rouge, bleu)");
+    led_pixel(LED_COLOR_BLUE, atom, px);
+    CHECK(px[0] == 0 && px[1] == 0 && px[2] == 15, "adressable : bleu faux");
+    led_pixel(LED_COLOR_OFF, atom, px);
+    CHECK(px[0] == 0 && px[1] == 0 && px[2] == 0, "adressable : eteinte allume un canal");
+
     /* Bout a bout sur la Super : jamais un canal a pleine puissance (le « bleu petant »
      * de la rc9), et le vert, a 0 %, toujours eteint. */
     for (int s = 0; s < LED_STATUS_COUNT; s++) {
