@@ -71,6 +71,14 @@ uint32_t led_duty(bool lit, unsigned brightness_pct, bool active_high, uint32_t 
     return active_high ? on : duty_full - on;
 }
 
+void led_pixel(led_color_t color, const unsigned brightness_pct[LED_CH_COUNT], uint8_t out[LED_PIXEL_BYTES])
+{
+    static const led_channel_t ORDER[LED_PIXEL_BYTES] = { LED_CH_GREEN, LED_CH_RED, LED_CH_BLUE };
+    for (int i = 0; i < LED_PIXEL_BYTES; i++) {
+        out[i] = (uint8_t)led_duty(led_color_has(color, ORDER[i]), brightness_pct[ORDER[i]], true, UINT8_MAX);
+    }
+}
+
 const char *led_status_str(led_status_t status)
 {
     switch (status) {
