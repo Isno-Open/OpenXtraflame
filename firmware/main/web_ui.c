@@ -26,6 +26,7 @@
 #include "mqtt_bridge.h"
 #include "cloud_bridge.h"
 #include "micronova.h"
+#include "duct.h"
 #include "bus_scan.h"
 #include "collect_run.h"
 #include "read_only.h"
@@ -127,8 +128,25 @@ static esp_err_t handle_stove_cmd(httpd_req_t *req)
     else if (strcmp(cmd, "reset_alarm") == 0) r = mn_clear_alarm();
     else if (strncmp(cmd, "setpoint/", 9) == 0) r = mn_set_setpoint(atoi(cmd + 9));
     else if (strncmp(cmd, "power/", 6) == 0)    r = mn_set_power(atoi(cmd + 6));
+    else if (strncmp(cmd, "fan/", 4) == 0 || strncmp(cmd, "duct_setpoint/", 14) == 0) {
+        duct_cmd_t dc;
+        if (!duct_cmd_parse(cmd, &dc)) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "malformed command");
+        r = dc.kind == DUCT_CMD_FAN_MODE ? mn_set_fan_mode((duct_fan_t)dc.target, dc.value)
+                                         : mn_set_duct_setpoint(dc.target, dc.value);
+        if (dc.kind == DUCT_CMD_SETPOINT && r == ESP_ERR_INVALID_STATE) {
+            /* Consigne de canalisation sans sonde lue : la télécommande ne l'offre pas non plus. */
+            httpd_resp_set_status(req, "409 Conflict");
+            httpd_resp_set_type(req, "application/json");
+            return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"no duct probe read: the stove offers no duct setpoint\"}");
+        }
+    }
     else return httpd_resp_send_404(req);
     if (r == ESP_ERR_NOT_ALLOWED) return send_read_only(req);
+    if (r == ESP_ERR_NOT_SUPPORTED) {
+        httpd_resp_set_status(req, "409 Conflict");
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"not supported by this stove type\"}");
+    }
     if (r == ESP_ERR_INVALID_STATE) {
         /* Refus lié à l'état du poêle (alarme, bus hors ligne), pas à la valeur. */
         httpd_resp_set_status(req, "409 Conflict");
@@ -1594,6 +1612,8 @@ esp_err_t web_ui_start(app_config_t *cfg)
         { .uri = "/api/stove/reset_alarm",.method = HTTP_POST, .handler = handle_stove_cmd,    },
         { .uri = "/api/stove/setpoint/*", .method = HTTP_POST, .handler = handle_stove_cmd,    },
         { .uri = "/api/stove/power/*",    .method = HTTP_POST, .handler = handle_stove_cmd,    },
+        { .uri = "/api/stove/fan/*",      .method = HTTP_POST, .handler = handle_stove_cmd,    },
+        { .uri = "/api/stove/duct_setpoint/*", .method = HTTP_POST, .handler = handle_stove_cmd, },
         { .uri = "/api/click",            .method = HTTP_GET,  .handler = handle_click,             },
         { .uri = "/api/click",            .method = HTTP_POST, .handler = handle_click,             },
         { .uri = "/api/click/catalog",    .method = HTTP_GET,  .handler = handle_click_catalog,     },

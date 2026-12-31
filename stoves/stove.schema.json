@@ -807,6 +807,30 @@
           "description": "Position du brasero mobile (0 = fermé).",
           "$ref": "#/$defs/ram_byte_address"
         },
+        "t_duct1": {
+          "x-field": "t_duct[0]",
+          "description": "Sonde NTC de l'entrée Z1 (canal de ventilation 1), °C = octet / 2. Entrée pontée (sans sonde) : hors échelle, la page n'en montre rien.",
+          "$ref": "#/$defs/ram_byte_address"
+        },
+        "t_duct2": {
+          "x-field": "t_duct[1]",
+          "description": "Sonde NTC de l'entrée Z2 (canal de ventilation 2), comme t_duct1.",
+          "$ref": "#/$defs/ram_byte_address"
+        },
+        "duct_temp_min": {
+          "x-field": "duct_temp_min",
+          "description": "Consigne d'un canal (SET_CAN1/2_TEMP) : la plus basse que la télécommande propose. Absente : la consigne d'un canal ne se règle pas depuis le module.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 99
+        },
+        "duct_temp_max": {
+          "x-field": "duct_temp_max",
+          "description": "Consigne d'un canal : la plus haute que la télécommande propose.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 99
+        },
         "al_porta_aperta": {
           "x-field": "al_porta_aperta",
           "description": "Code d'alarme d'une porte ouverte (réservoir, foyer ou tiroir à cendres).",

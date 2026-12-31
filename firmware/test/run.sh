@@ -38,6 +38,9 @@ ${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
 ${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
     "$here/test_collect.c" "$here/../main/collect.c" "$here/../main/bus_scan.c" -o "$out/test_collect"
 "$out/test_collect"
+${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
+    "$here/test_duct.c" "$here/../main/duct.c" -o "$out/test_duct"
+"$out/test_duct"
 
 # L'APPEL, pas seulement la règle : la décision ne protège rien si le firmware
 # ne la consulte pas, ou la consulte avec un état faux. Chaque garde du
@@ -235,6 +238,27 @@ printf '%s\n' "$pk" | grep -Fq "continue;" && { echo "ÉCHEC : le paquet saute u
 rneed "$(body "$wu" "static esp_err_t handle_collect(httpd_req_t *req)")" "if (r == ESP_ERR_NVS_NOT_ENOUGH_SPACE) {" "un échec de démarrage est annoncé comme module plein"
 [ "$rfail" -eq 0 ] && echo "appels : lecture seule consultée avant toute écriture, la collecte n'écrit qu'en fin de tâche"
 [ "$rfail" -eq 0 ] || fail=1
+
+# Ventilations et canalisations (duct.c, essayé dans test_duct) : le firmware
+# s'en sert avant d'écrire, et n'écrit que par mn_write_register (lecture seule).
+dfail=0
+dneed() { printf '%s\n' "$1" | tr -d '\r' | grep -Fq -- "$2" || { echo "ÉCHEC : $3"; dfail=1; }; }
+fm=$(body "$mc" "esp_err_t mn_set_fan_mode(duct_fan_t fan, int mode)")
+dneed "$fm" "if (!duct_fan_mode_allowed(fan, mode)) return ESP_ERR_INVALID_ARG;" "un mode de ventilation est écrit sans duct_fan_mode_allowed"
+dneed "$fm" "if (!m->fan_modes) return ESP_ERR_NOT_SUPPORTED;" "un mode de ventilation est écrit sur un type sans modes"
+[ -n "$fm" ] && [ "$(printf '%s\n' "$fm" | grep -nF "duct_fan_mode_allowed(" | cut -d: -f1)" -lt \
+                  "$(printf '%s\n' "$fm" | grep -nF "mn_write_register(" | cut -d: -f1)" ] \
+    || { echo "ÉCHEC : le mode de ventilation part avant d'être vérifié"; dfail=1; }
+ds=$(body "$mc" "esp_err_t mn_set_duct_setpoint(int duct, int celsius)")
+dneed "$ds" "if (!mn_duct_probe_present(duct)) return ESP_ERR_INVALID_STATE;" "une consigne de canalisation est écrite sans sonde lue"
+dneed "$ds" "return mn_write_bounded((mn_ram_addr_t)addr, celsius, m->duct_temp_min, m->duct_temp_max);" "une consigne de canalisation est écrite hors des bornes du type"
+dneed "$(body "$mc" "bool mn_duct_probe_present(int duct)")" "return duct_probe_present(mn_get_ram((mn_ram_addr_t)addr));" "la sonde de la consigne n'est plus jugée par duct_probe_present"
+dneed "$(body "$mc" "bool mn_duct_probe_present(int duct)")" "!mn_ram_known((mn_ram_addr_t)addr)" "une sonde jamais lue passe pour présente"
+# L'état ne montre une température de canalisation que lue et dans l'échelle.
+dneed "$(tr -d '\r' < "$mc")" "if (a_ != SM_NA && a_ < MN_RAM_MAX && mn_ram_known_flag[a_] && duct_probe_present(mn_ram_shadow[a_])) \\" "une entrée pontée ou non lue est montrée comme une température"
+dneed "$(body "$main/web_ui.c" "static esp_err_t handle_stove_cmd(httpd_req_t *req)")" "if (!duct_cmd_parse(cmd, &dc)) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST" "une commande de ventilation mal formée est lue quand même"
+[ "$dfail" -eq 0 ] && echo "appels : ventilations et consignes de canalisation vérifiées avant l'écriture, sonde dans l'échelle"
+[ "$dfail" -eq 0 ] || fail=1
 
 # L'historique d'alarmes du module passe par la règle des alarmes brèves
 # (alarm_log.c), appelée à chaque lecture du code d'alarme.

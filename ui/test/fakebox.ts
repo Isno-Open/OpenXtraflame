@@ -18,7 +18,7 @@ export const OTA_ASSET = 'openxtraflame-isno-super-ota.bin';
    mode, horloge du poele, et les codes d'alarme de ce type. */
 export const stoveModel = (): StoveModel => ({
   type_id: 3, type_name: 'I_CANAL_2', type_selectable: true, type_chosen: true, verified: true, status: STOVE_TABLE_STATUS.verified, pr_table: false, fan_modes: true,
-  amb_min: 6, amb_max: 38, temp_min: 0, temp_max: 0,
+  amb_min: 6, amb_max: 38, temp_min: 0, temp_max: 0, duct_temp_min: 7, duct_temp_max: 37,
   clock: { wday: 6, hour: 16, minute: 48, day: 12, month: 12, year: 2026 },
   /* La plus recente d'abord : le 12 de ce mois, puis le 28 (donc novembre), puis le 30 (donc octobre). */
   alarm_log: [{ code: 16, day: 12, hour: 9, minute: 5 }, { code: 144, day: 28, hour: 20, minute: 10 }, { code: 16, day: 30, hour: 7, minute: 0 }],
@@ -195,6 +195,9 @@ export function fakeBox(): FakeBox {
     { method: 'GET', path: '/ap.json', reply: () => [{ ssid: 'faible', chan: 6, rssi: -80, auth: 3 }, { ssid: 'maison', chan: 1, rssi: -50, auth: 3 }] satisfies AccessPoint[] },
     { method: 'POST', path: /^\/api\/stove\/(on|off|reset_alarm)$/, reply: ok, status: stove },
     { method: 'POST', path: /^\/api\/stove\/(setpoint|power)\/\d+$/, reply: ok, status: stove, wait: () => box.settingHold },
+    /* La table du firmware dit /api/stove/fan/* et /api/stove/duct_setpoint/* : l'etoile seule y est essayee. */
+    { method: 'POST', path: /^\/api\/stove\/fan\/(amb|can[12]|1)(\/[0-2])?$/, reply: ok, status: stove },
+    { method: 'POST', path: /^\/api\/stove\/duct_setpoint\/[12](\/\d+)?$/, reply: ok, status: stove },
     { method: 'GET', path: '/api/click', reply: () => box.click },
     { method: 'POST', path: '/api/click', reply: c => {
       const order = c.body && typeof c.body === 'object' && 'order' in c.body ? textField(c.body, 'order') : null;

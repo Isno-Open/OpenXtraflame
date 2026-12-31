@@ -27,6 +27,7 @@
 #include "stove_command.h"
 #include "bus_scan.h"
 #include "read_only.h"
+#include "duct.h"
 #include "config_nvs.h"
 #include "hardware_config.h"
 #include "alarm_history.h"
@@ -384,6 +385,43 @@ esp_err_t mn_set_setpoint(int celsius)
     const stove_map_t *m = mn_stove_map();
     if (!mn_setpoint_settable()) return ESP_ERR_NOT_SUPPORTED;
     return mn_write_bounded((mn_ram_addr_t)m->set_amb, celsius, m->amb_min, m->amb_max);
+}
+
+/* Les valeurs écrites dans TANG_VEL / CAN1_VEL / CAN2_VEL sont celles de duct.h. */
+_Static_assert((int)SM_FAN_MODE_OFF == (int)DUCT_MODE_OFF, "SM_FAN_MODE_OFF");
+_Static_assert((int)SM_FAN_MODE_COMFORT == (int)DUCT_MODE_COMFORT, "SM_FAN_MODE_COMFORT");
+_Static_assert((int)SM_FAN_MODE_AUTO == (int)DUCT_MODE_AUTO, "SM_FAN_MODE_AUTO");
+
+esp_err_t mn_set_fan_mode(duct_fan_t fan, int mode)
+{
+    const stove_map_t *m = mn_stove_map();
+    if (!m->fan_modes) return ESP_ERR_NOT_SUPPORTED;
+    uint16_t addr = fan == DUCT_FAN_AMB  ? m->tang_vel
+                  : fan == DUCT_FAN_CAN1 ? m->can1_vel
+                  : fan == DUCT_FAN_CAN2 ? m->can2_vel : SM_NA;
+    if (addr == SM_NA) return ESP_ERR_NOT_SUPPORTED;
+    if (!duct_fan_mode_allowed(fan, mode)) return ESP_ERR_INVALID_ARG;
+    return mn_write_register((mn_ram_addr_t)addr, (uint8_t)mode);
+}
+
+/* Vrai si la sonde de la canalisation (1 ou 2) a été lue et répond dans
+ * l'échelle : sans sonde la télécommande n'offre pas non plus la consigne. */
+bool mn_duct_probe_present(int duct)
+{
+    if (duct < 1 || duct > 2) return false;
+    uint16_t addr = mn_stove_map()->t_duct[duct - 1];
+    if (addr == SM_NA || !mn_ram_known((mn_ram_addr_t)addr)) return false;
+    return duct_probe_present(mn_get_ram((mn_ram_addr_t)addr));
+}
+
+esp_err_t mn_set_duct_setpoint(int duct, int celsius)
+{
+    const stove_map_t *m = mn_stove_map();
+    if (duct < 1 || duct > 2) return ESP_ERR_INVALID_ARG;
+    uint16_t addr = duct == 1 ? m->can1_temp : m->can2_temp;
+    if (m->duct_temp_max == 0 || addr == SM_NA) return ESP_ERR_NOT_SUPPORTED;
+    if (!mn_duct_probe_present(duct)) return ESP_ERR_INVALID_STATE;
+    return mn_write_bounded((mn_ram_addr_t)addr, celsius, m->duct_temp_min, m->duct_temp_max);
 }
 
 esp_err_t mn_set_chrono_setpoint(mn_ram_addr_t addr, int celsius)
@@ -746,6 +784,8 @@ static void build_poll_lists(stove_type_t t)
     poll_list_add(m->t_camera);
     poll_list_add(m->t_chamber_k);
     poll_list_add(m->t_board);
+    poll_list_add(m->t_duct[0]);
+    poll_list_add(m->t_duct[1]);
     poll_list_add(m->fumes_fan);
     poll_list_add(m->t_puffer_sup);
     poll_list_add(m->t_puffer_inf);
@@ -2073,6 +2113,8 @@ char *mn_stove_extra_json(void)
     cJSON_AddNumberToObject(o, "amb_max",  m->amb_max);
     cJSON_AddNumberToObject(o, "temp_min", m->temp_min);
     cJSON_AddNumberToObject(o, "temp_max", m->temp_max);
+    cJSON_AddNumberToObject(o, "duct_temp_min", m->duct_temp_min);
+    cJSON_AddNumberToObject(o, "duct_temp_max", m->duct_temp_max);
 
     cJSON *x = cJSON_CreateObject();
     /* mn_mutex est NULL en safe mode (tâche bus non démarrée). */
@@ -2101,6 +2143,14 @@ char *mn_stove_extra_json(void)
         X_RAW ("fan_can2",       m->can2_vel);
         X_RAW ("set_can1",       m->can1_temp);
         X_RAW ("set_can2",       m->can2_temp);
+        /* Sonde de canalisation : rendue seulement lue et dans l'échelle
+         * (entrée pontée ou libre = hors échelle, pas une température). */
+#define X_DUCT(key, addr) do { const uint16_t a_ = (addr); \
+            if (a_ != SM_NA && a_ < MN_RAM_MAX && mn_ram_known_flag[a_] && duct_probe_present(mn_ram_shadow[a_])) \
+                cJSON_AddNumberToObject(x, key, mn_ram_shadow[a_] / 2.0); } while (0)
+        X_DUCT("t_can1",         m->t_duct[0]);
+        X_DUCT("t_can2",         m->t_duct[1]);
+#undef X_DUCT
         X_RAW ("chrono_master",  m->chrono_enable);
         X_RAW ("checkpellet",    m->checkpellet);
         /* tr/min = octet × 10 + offset ; octet 0 = extracteur arrêté (0, pas l'offset). */

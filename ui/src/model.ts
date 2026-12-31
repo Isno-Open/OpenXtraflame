@@ -49,9 +49,12 @@ export const MODEL_EXTRA = {
   fan_amb: { label: 'Ventilation ambiante', unit: UNIT.level, reading: READING.fan },
   fan_can1: { label: 'Ventilation canal 1', unit: UNIT.level, reading: READING.fan },
   fan_can2: { label: 'Ventilation canal 2', unit: UNIT.level, reading: READING.fan },
-  /* SET_CAN1/2_TEMP : la consigne reglee (6-38), PAS une mesure ; aucune sonde de canalisation n'est lisible. */
+  /* SET_CAN1/2_TEMP : la consigne reglee (7-37 sur la telecommande), PAS une mesure. */
   set_can1: { label: 'Consigne ambiante canalisation 1', unit: UNIT.celsius },
   set_can2: { label: 'Consigne ambiante canalisation 2', unit: UNIT.celsius },
+  /* La sonde NTC d'une entree Z1 / Z2 : absente du bloc tant qu'elle n'est pas lue dans l'echelle (entree pontee). */
+  t_can1: { label: 'Température canalisation 1', unit: UNIT.celsius },
+  t_can2: { label: 'Température canalisation 2', unit: UNIT.celsius },
   chrono_master: { label: 'Programmation générale', unit: UNIT.none },
   checkpellet: { label: 'Check pellet', unit: UNIT.none },
   fumes_fan: { label: 'Extracteur de fumées, vitesse', unit: UNIT.rpm },

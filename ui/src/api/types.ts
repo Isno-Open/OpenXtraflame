@@ -22,6 +22,7 @@ export interface StoveModel {
   fan_modes: boolean;                // ventilations en mode (OFF, COMFORT, AUTO), pas en niveau
   amb_min: number; amb_max: number;
   temp_min: number; temp_max: number;
+  duct_temp_min: number; duct_temp_max: number;   // consigne d'une canalisation ; max 0 = pas reglable sur ce type
   clock?: StoveClock;
   alarm_log?: StoveAlarmLogEntry[];  // les 5 dernieres alarmes du poele, la plus recente d'abord ; absent tant que non lu
   extra: Record<string, number>;

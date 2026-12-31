@@ -3,7 +3,7 @@
 // Les appels passent par la couche HTTP d'isno-ui : un refus (code HTTP) rejette avec ce code.
 import { json, post } from '#isno-ui/lib/http';
 import { OTA_RELEASES_URL } from '../ota';
-import type { StoveCommand, StoveSetting } from '../domain';
+import type { Duct, FanMode, FanTarget, StoveCommand, StoveSetting } from '../domain';
 import type {
   AccessPoint, AlarmEvent, BusDump, ClickCatalog, ClickStatus, Chrono, ChronoProgramUpdate, ChronoReply, CollectPackage, CollectStatus, Config, ConfigUpdate, EepromSnapshot,
   MqttDiscovery, MqttTestReply, MqttTestRequest, OkReply, OtaStatus, Release, Status, TechParams, TechWriteReply,
@@ -37,6 +37,9 @@ const api = {
 
   stoveCommand: (command: StoveCommand): Promise<OkReply> => post<OkReply>(`/api/stove/${command}`),
   stoveSetting: (setting: StoveSetting, value: number): Promise<OkReply> => post<OkReply>(`/api/stove/${setting}/${value}`),
+  /* Le mode d'une ventilation (Terry Plus) ; la consigne d'une canalisation, refusee (409) sans sa sonde lue. */
+  fanMode: (fan: FanTarget, mode: FanMode): Promise<OkReply> => post<OkReply>(`/api/stove/fan/${fan}/${mode}`),
+  ductSetpoint: (duct: Duct, celsius: number): Promise<OkReply> => post<OkReply>(`/api/stove/duct_setpoint/${duct}/${celsius}`),
 
   mqttTest: (request: MqttTestRequest): Promise<MqttTestReply> => post<MqttTestReply>('/mqtt/test', request),
   mqttDiscover: (): Promise<MqttDiscovery> => json<MqttDiscovery>('/mqtt/discover'),
