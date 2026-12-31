@@ -216,6 +216,12 @@ grep -Eq "collect_run\.h|collect_(start|task|delete)|nvs_set" "$mc" && { echo "�
 cn="$(tr -d '\r' < "$main/config_nvs.c")"
 rneed "$cn" "ro_err == ESP_ERR_NVS_NOT_FOUND ? READ_ONLY_STORED_MISSING : READ_ONLY_STORED_UNREADABLE;" "une clé de lecture seule illisible passe pour absente"
 rneed "$cn" "cfg->read_only_mode = (uint8_t)read_only_mode_load(ro_stored, ro, cfg->provisioned);" "le réglage de lecture seule n'est pas relu par read_only_mode_load"
+# Ni des réglages qu'on ne peut pas ouvrir : avant de rendre l'erreur de
+# nvs_open, la lecture seule passe par la règle d'une clé illisible (ON).
+ld=$(body "$main/config_nvs.c" "esp_err_t config_nvs_load(app_config_t *cfg)" | tr -d '\r' \
+     | awk '/if \(err != ESP_OK\) \{/ {p=1} p{print} p&&/return err;/{exit}')
+rneed "$ld" "cfg->read_only_mode = (uint8_t)read_only_mode_load(READ_ONLY_STORED_UNREADABLE, 0, cfg->provisioned);" \
+      "des réglages NVS qu'on ne peut pas ouvrir lèvent la lecture seule enregistrée"
 # Son enregistrement raté n'est jamais un succès, ni pour config_nvs_save ni pour la page.
 sv=$(body "$main/config_nvs.c" "esp_err_t config_nvs_save(const app_config_t *cfg)" | tr -d '\r')
 rneed "$sv" "const esp_err_t ro_err = nvs_set_u8(h, KEY_READ_ONLY, cfg->read_only_mode);" "l'écriture de la lecture seule n'est pas vérifiée"

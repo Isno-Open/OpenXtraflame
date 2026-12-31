@@ -107,6 +107,9 @@ esp_err_t config_nvs_load(app_config_t *cfg)
     }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "nvs_open failed: %s", esp_err_to_name(err));
+        /* Réglages illisibles : la lecture seule enregistrée est peut-être ON.
+         * Comme pour une clé illisible, elle reste active. */
+        cfg->read_only_mode = (uint8_t)read_only_mode_load(READ_ONLY_STORED_UNREADABLE, 0, cfg->provisioned);
         return err;
     }
 
