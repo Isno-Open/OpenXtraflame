@@ -489,7 +489,14 @@ static esp_err_t handle_config_post(httpd_req_t *req)
     }
 
     cJSON_Delete(o);
-    config_nvs_save(g_cfg);
+    /* Un enregistrement raté n'est pas annoncé réussi : la page le dit, et
+     * l'utilisateur sait que le réglage ne tiendra pas au redémarrage. */
+    const esp_err_t saved = config_nvs_save(g_cfg);
+    if (saved != ESP_OK) {
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"settings not saved\"}");
+    }
     return httpd_resp_send(req, "{\"ok\":true}", 11);
 }
 

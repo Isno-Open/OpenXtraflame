@@ -216,6 +216,15 @@ grep -Eq "collect_run\.h|collect_(start|task|delete)|nvs_set" "$mc" && { echo "�
 cn="$(tr -d '\r' < "$main/config_nvs.c")"
 rneed "$cn" "ro_err == ESP_ERR_NVS_NOT_FOUND ? READ_ONLY_STORED_MISSING : READ_ONLY_STORED_UNREADABLE;" "une clé de lecture seule illisible passe pour absente"
 rneed "$cn" "cfg->read_only_mode = (uint8_t)read_only_mode_load(ro_stored, ro, cfg->provisioned);" "le réglage de lecture seule n'est pas relu par read_only_mode_load"
+# Son enregistrement raté n'est jamais un succès, ni pour config_nvs_save ni pour la page.
+sv=$(body "$main/config_nvs.c" "esp_err_t config_nvs_save(const app_config_t *cfg)" | tr -d '\r')
+rneed "$sv" "const esp_err_t ro_err = nvs_set_u8(h, KEY_READ_ONLY, cfg->read_only_mode);" "l'écriture de la lecture seule n'est pas vérifiée"
+rneed "$sv" "if (ro_err != ESP_OK) {" "un échec d'écriture de la lecture seule est rendu comme un succès"
+printf '%s\n' "$sv" | grep -Eq "^[[:space:]]*nvs_set_u8 ?\(h, KEY_READ_ONLY" && { echo "ÉCHEC : la lecture seule est écrite sans en garder le résultat"; rfail=1; }
+# Ses macros ont des lignes « } while(0) » : le corps va jusqu'à la « } » seule sur sa ligne.
+cp=$(tr -d '\r' < "$wu" | awk -v h="static esp_err_t handle_config_post(httpd_req_t *req)" 'index($0, h) == 1 {p=1} p{print} p&&/^}$/{exit}')
+rneed "$cp" "const esp_err_t saved = config_nvs_save(g_cfg);" "la page n'apprend pas l'échec d'enregistrement de la configuration"
+rneed "$cp" "if (saved != ESP_OK) {" "un enregistrement raté de la configuration est annoncé réussi"
 # Un échec de lecture NVS n'est jamais un emplacement libre (collect_pick_slot,
 # essayé dans test_collect) : seul ESP_ERR_NVS_NOT_FOUND dit « aucune collecte ».
 rneed "$(body "$cr" "static ns_state_t ns_open(nvs_handle_t *h)")" "if (err == ESP_ERR_NVS_NOT_FOUND) return NS_ABSENT;" "un échec d'ouverture NVS passe pour un magasin vide"

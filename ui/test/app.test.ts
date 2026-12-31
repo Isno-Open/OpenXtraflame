@@ -913,6 +913,16 @@ describe('poele non documente (discussion #64)', () => {
     await click('Enregistrer');
     expect(posted('/config.json').at(-1)?.body).toEqual({ read_only_mode: READ_ONLY_MODE.on });
   });
+  it('un reglage de lecture seule que le module n\'a pas pu enregistrer n\'est pas annonce enregistre', async () => {
+    await go('system/bus');
+    box.configSaveFails = true;
+    await app.find('#read-only-mode').setValue(String(READ_ONLY_MODE.off));
+    await click('Enregistrer');
+    await settle(0);
+    expect(app.text()).not.toContain('✓ Enregistré');
+    expect(app.text()).toContain('✗');
+    box.configSaveFails = false;
+  });
   it('en lecture seule : un bandeau, aucune commande ni reglage, les programmes sans enregistrement', async () => {
     box.stove = { read_only: true, commands: { on: false, off: false, reset_alarm: false } };
     await settle(5000);

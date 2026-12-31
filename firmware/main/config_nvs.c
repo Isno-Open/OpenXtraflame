@@ -335,7 +335,9 @@ esp_err_t config_nvs_save(const app_config_t *cfg)
     nvs_set_u16(h, "m_cln_th", cfg->maint_cleaning_starts_threshold);
     nvs_set_u16(h, "m_cln_r",  cfg->maint_cleaning_starts_at_reset);
     nvs_set_u8 (h, "safe_next", cfg->safe_mode_next_boot ? 1 : 0);
-    nvs_set_u8 (h, KEY_READ_ONLY, cfg->read_only_mode);
+    /* La lecture seule protège le poêle : son écriture ratée n'est jamais un
+     * succès, sinon le réglage annoncé enregistré reviendrait au redémarrage. */
+    const esp_err_t ro_err = nvs_set_u8(h, KEY_READ_ONLY, cfg->read_only_mode);
 #ifdef TARGET_BLACKLABEL
     nvs_set_str(h, "tc2_user", cfg->tc2_username);
     nvs_set_str(h, "tc2_pwd",  cfg->tc2_password);
@@ -352,6 +354,10 @@ esp_err_t config_nvs_save(const app_config_t *cfg)
 
     err = nvs_commit(h);
     nvs_close(h);
+    if (ro_err != ESP_OK) {
+        ESP_LOGE(TAG, "read-only setting not saved: %s", esp_err_to_name(ro_err));
+        return ro_err;
+    }
     return err;
 }
 
