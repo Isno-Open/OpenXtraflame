@@ -29,6 +29,7 @@
 #include "bus_scan.h"
 #include "collect_run.h"
 #include "read_only.h"
+#include "ha_text.h"
 #include "ota.h"
 #include "launcher_update.h"
 #include "log_ring.h"
@@ -286,6 +287,7 @@ static esp_err_t handle_config_get(httpd_req_t *req)
     }
     cJSON_AddStringToObject(o, "stove_name",   g_cfg->stove_name);
     cJSON_AddBoolToObject(o,   "ha_discovery", g_cfg->ha_discovery_enabled);
+    cJSON_AddNumberToObject(o, "ha_lang",      g_cfg->ha_lang);
     cJSON_AddNumberToObject(o, "publish_interval_ms", g_cfg->publish_interval_ms);
     cJSON_AddBoolToObject(o,   "cloud_enabled", g_cfg->cloud_enabled);
     /* Le pont cloud suit le PROFIL (carte d'origine seulement), pas l'id de la carte :
@@ -431,6 +433,12 @@ static esp_err_t handle_config_post(httpd_req_t *req)
             g_cfg->read_only_mode = (uint8_t)v->valueint;
     }
     GET_BOOL("ha_discovery", g_cfg->ha_discovery_enabled);
+    /* Langue des noms Home Assistant : 0 fr, 1 it, 2 en (ha_lang_t), sinon ignoré. */
+    {
+        cJSON *v = cJSON_GetObjectItem(o, "ha_lang");
+        if (cJSON_IsNumber(v) && v->valueint >= 0 && v->valueint < HA_LANG_COUNT)
+            g_cfg->ha_lang = (uint8_t)v->valueint;
+    }
     GET_NUM("publish_interval_ms", g_cfg->publish_interval_ms, uint16_t);
     GET_BOOL("cloud_enabled", g_cfg->cloud_enabled);
 #ifndef TARGET_BLACKLABEL

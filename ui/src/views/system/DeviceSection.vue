@@ -7,7 +7,7 @@ import api from '../../api/index';
 import { useConfig } from '../../config';
 import { RELOAD_AFTER_MS, failureText, restartScreen, toast } from '../../store';
 import { LANGS, i18n, setLang, t } from '../../i18n/index';
-import { BUTTON, LANG, TONE, type Lang } from '../../domain';
+import { BUTTON, LANG_NAME, TONE } from '../../domain';
 import { ask } from '#isno-ui/ask';
 import OpCard from '#isno-ui/components/OpCard.vue';
 import OpField from '#isno-ui/components/OpField.vue';
@@ -17,8 +17,6 @@ import OpSwitch from '#isno-ui/components/OpSwitch.vue';
 import OpBadge from '#isno-ui/components/OpBadge.vue';
 import OpSelect, { type SelectOption } from '#isno-ui/components/OpSelect.vue';
 
-/* Chaque langue se nomme dans sa propre langue : on la reconnait sans lire les autres. */
-const LANG_NAME: Record<Lang, string> = { [LANG.fr]: 'Français', [LANG.it]: 'Italiano', [LANG.en]: 'English' };
 const langOptions: SelectOption[] = LANGS.map(l => ({ value: l, label: LANG_NAME[l] }));
 const lang = ref<string | number>(i18n.lang);
 function chooseLang(value: string | number): void {

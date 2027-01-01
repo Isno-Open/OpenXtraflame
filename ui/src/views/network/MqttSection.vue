@@ -6,8 +6,8 @@ import { computed, reactive, ref } from 'vue';
 import api from '../../api/index';
 import { useConfig } from '../../config';
 import { failureText, saveAndRestart, state, toast } from '../../store';
-import { firmwareText, t } from '../../i18n/index';
-import { BUTTON, TONE, type Tone } from '../../domain';
+import { LANGS, firmwareText, t } from '../../i18n/index';
+import { BUTTON, HA_LANG, LANG_NAME, TONE, type HaLang, type Tone } from '../../domain';
 import { fits, maxChars, type TextField } from '../../limits';
 import type { Message } from '../../i18n/index';
 import OpCard from '#isno-ui/components/OpCard.vue';
@@ -15,17 +15,25 @@ import OpField from '#isno-ui/components/OpField.vue';
 import OpButton from '#isno-ui/components/OpButton.vue';
 import OpSwitch from '#isno-ui/components/OpSwitch.vue';
 import OpStatline from '#isno-ui/components/OpStatline.vue';
+import OpSelect, { type SelectOption } from '#isno-ui/components/OpSelect.vue';
 
 /* Port MQTT standard : celui que le firmware prend quand le formulaire n'en donne pas (handle_mqtt_test). */
 const MQTT_DEFAULT_PORT = 1883;
 /* publish_interval_ms est un uint16_t dans app_config_t. */
 const INTERVAL_MAX_MS = 65535;
-interface MqttForm { host: string; port: number | ''; user: string; pass: string; prefix: string; name: string; discovery: boolean; tls: boolean; interval: number | '' }
-const form = reactive<MqttForm>({ host: '', port: '', user: '', pass: '', prefix: '', name: '', discovery: false, tls: false, interval: '' });
+interface MqttForm { host: string; port: number | ''; user: string; pass: string; prefix: string; name: string; discovery: boolean; tls: boolean; interval: number | ''; haLang: HaLang | '' }
+const form = reactive<MqttForm>({ host: '', port: '', user: '', pass: '', prefix: '', name: '', discovery: false, tls: false, interval: '', haLang: '' });
 const { config, failed, load } = useConfig(c => {
   Object.assign(form, { host: c.mqtt_host, port: c.mqtt_port, user: c.mqtt_user, pass: '', prefix: c.mqtt_prefix, name: c.stove_name,
-    discovery: c.ha_discovery, tls: c.mqtt_tls, interval: c.publish_interval_ms });
+    discovery: c.ha_discovery, tls: c.mqtt_tls, interval: c.publish_interval_ms, haLang: c.ha_lang ?? '' });
 });
+/* Langue des noms dans Home Assistant : chaque langue se nomme dans sa propre langue. Absente d'un firmware d'avant. */
+const haLangOptions: SelectOption[] = LANGS.map(l => ({ value: HA_LANG[l], label: LANG_NAME[l] }));
+const HA_LANGS: readonly HaLang[] = Object.values(HA_LANG);
+function chooseHaLang(value: string | number): void {
+  const next = HA_LANGS.find(l => l === value);
+  if (next !== undefined) form.haLang = next;
+}
 const connected = computed(() => !!state.status?.mqtt.connected);
 
 const discovering = ref(false);
@@ -84,6 +92,7 @@ async function save(): Promise<void> {
   const ok = await saveAndRestart({
     mqtt_host: form.host, mqtt_port: port, mqtt_user: form.user, mqtt_pwd: form.pass, mqtt_prefix: form.prefix, mqtt_tls: form.tls,
     stove_name: form.name, ha_discovery: form.discovery, publish_interval_ms: interval,
+    ...(form.haLang === '' ? {} : { ha_lang: form.haLang }),
   });
   if (!ok) saving.value = false;
 }
@@ -112,6 +121,10 @@ async function save(): Promise<void> {
         </OpField>
         <OpField :label="t('Nom du poêle')" control="stove-name" :hint="t('Le nom du poêle dans Home Assistant.')">
           <input id="stove-name" v-model="form.name" class="op-input" type="text" :maxlength="maxChars('stove_name')" autocomplete="off">
+        </OpField>
+        <OpField v-if="form.haLang !== ''" :label="t('Langue des noms dans Home Assistant')" control="ha-lang"
+                 :hint="t('Les noms des entités, des états et des alarmes. Les entity_id restent en anglais.')">
+          <OpSelect id="ha-lang" :model-value="form.haLang" :options="haLangOptions" @update:model-value="chooseHaLang" />
         </OpField>
         <OpField :label="t('Intervalle publish MQTT (ms)')" control="publish-interval">
           <input id="publish-interval" v-model.number="form.interval" class="op-input" type="number" min="1" :max="INTERVAL_MAX_MS" step="1">

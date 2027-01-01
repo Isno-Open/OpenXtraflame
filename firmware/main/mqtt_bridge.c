@@ -20,6 +20,8 @@
 #include "ota.h"
 #include "cloud_bridge.h"
 #include "config_nvs.h"
+#include "ha_text.h"
+#include "hardware_config.h"   /* TARGET_NAME */
 #include "mqtt_client.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -612,16 +614,55 @@ bool mqtt_bridge_box(oic_box_t *box)
     return strlen(sub_topic_prefix) < sizeof(box->base) && strlen(avail_topic) < sizeof(box->availability);   /* un nom coupé viserait un autre topic */
 }
 
+_Static_assert(HA_STATE_COUNT == MN_STATE_COUNT, "ha_text.h ne nomme pas tous les états du poêle");
+
+/* Le nom d'une entité dans la langue choisie (Réseau › MQTT). */
+#define TXT(id) ha_text(HA_T_##id, local_cfg.ha_lang)
+
+/* Le début de l'entity_id des entités neuves, tiré du nom du poêle (ha_slug). */
+static char entity_slug[40] = "";
+
+/* Chaque entité a deux adresses de découverte :
+ *  - l'ancienne, homeassistant/<composant>/<module>/<clé>/config, avec un
+ *    unique_id sans l'id du module : deux poêles dans le même Home Assistant
+ *    avaient les mêmes, et le second était refusé ;
+ *  - la nouvelle, homeassistant/<composant>/<module>/<unique_id>/config, avec
+ *    unique_id = <module>_<clé>.
+ * Home Assistant n'applique pas un unique_id changé sur la même adresse : les
+ * entités sont donc publiées à la nouvelle, et l'ancienne est vidée à chaque
+ * découverte. Une configuration vide retire l'entité du registre ; sur une
+ * adresse déjà vide, elle ne fait rien. Aucun état gardé dans le module. */
+static void disco_topic(char *out, size_t cap, const char *component, const char *obj_id, bool legacy)
+{
+    if (legacy) snprintf(out, cap, "homeassistant/%s/%s/%s/config", component, device_id, obj_id);
+    else        snprintf(out, cap, "homeassistant/%s/%s/%s_%s/config", component, device_id, device_id, obj_id);
+}
+
+/* Retire une entité de Home Assistant : ses deux adresses sont vidées (message retenu vide). */
+static void disco_remove(const char *component, const char *obj_id)
+{
+    char topic[192];
+    disco_topic(topic, sizeof(topic), component, obj_id, true);
+    esp_mqtt_client_publish(client, topic, "", 0, 1, 1);
+    disco_topic(topic, sizeof(topic), component, obj_id, false);
+    esp_mqtt_client_publish(client, topic, "", 0, 1, 1);
+}
+
 /* Publish a single discovery config topic. `component` = sensor / switch / etc. */
 static void publish_disco(const char *component, const char *obj_id, cJSON *payload)
 {
-    char topic[192];
-    snprintf(topic, sizeof(topic),
-             "homeassistant/%s/%s/%s/config",
-             component, device_id, obj_id);
+    char topic[192], uid[64], eid[112];
+    /* L'ancienne adresse d'abord : son entité quitte le registre. */
+    disco_topic(topic, sizeof(topic), component, obj_id, true);
+    esp_mqtt_client_publish(client, topic, "", 0, 1, 1);
+    disco_topic(topic, sizeof(topic), component, obj_id, false);
+    snprintf(uid, sizeof(uid), "%s_%s", device_id, obj_id);
+    /* L'entity_id d'une entité neuve, en anglais quelle que soit la langue
+     * (Home Assistant 2026.4 ne lit plus object_id). */
+    snprintf(eid, sizeof(eid), "%s.%s_%s", component, entity_slug, obj_id);
     /* Common bits every entity needs */
-    cJSON_AddStringToObject(payload, "unique_id",       obj_id);
-    cJSON_AddStringToObject(payload, "object_id",       obj_id);
+    cJSON_AddStringToObject(payload, "unique_id",          uid);
+    cJSON_AddStringToObject(payload, "default_entity_id",  eid);
     cJSON_AddStringToObject(payload, "availability_topic", avail_topic);
     cJSON_AddStringToObject(payload, "payload_available",     "online");
     cJSON_AddStringToObject(payload, "payload_not_available", "offline");
@@ -632,7 +673,8 @@ static void publish_disco(const char *component, const char *obj_id, cJSON *payl
     cJSON_AddItemToArray(ids, cJSON_CreateString(device_id));
     cJSON_AddItemToObject(dev, "identifiers",  ids);
     cJSON_AddStringToObject(dev, "manufacturer", "isno.fr");
-    cJSON_AddStringToObject(dev, "model",        "OpenXtraflame Black Label");
+    cJSON_AddStringToObject(dev, "model",        "OpenXtraflame");
+    cJSON_AddStringToObject(dev, "hw_version",   TARGET_NAME);   /* la carte : boards/<carte>.json */
     cJSON_AddStringToObject(dev, "configuration_url", "https://www.isno.fr/projets/openxtraflame");
     cJSON_AddStringToObject(dev, "name",         local_cfg.stove_name);
     const esp_app_desc_t *desc = esp_app_get_description();
@@ -675,89 +717,97 @@ esp_err_t mqtt_bridge_publish_discovery(void)
     snprintf(state_topic, sizeof(state_topic), "%s/state",        sub_topic_prefix);
     snprintf(avail_topic, sizeof(avail_topic), "%s/availability", sub_topic_prefix);
 
+    if (!ha_slug(local_cfg.stove_name, entity_slug, sizeof(entity_slug))) {
+        /* Nom sans lettre : l'id du module, en minuscules. */
+        size_t i = 0;
+        for (; device_id[i] && i + 1 < sizeof(entity_slug); i++)
+            entity_slug[i] = (device_id[i] >= 'A' && device_id[i] <= 'Z') ? (char)(device_id[i] - 'A' + 'a') : device_id[i];
+        entity_slug[i] = '\0';
+    }
+
     ESP_LOGI(TAG, "Publishing HA discovery for device_id=%s", device_id);
 
     /* --- Sensors --- */
     publish_disco("sensor", "t_ambient",
-                  sensor("Température ambiante", "t_ambient", "°C", "temperature"));
+                  sensor(TXT(T_AMBIENT),        "t_ambient", "°C", "temperature"));
     publish_disco("sensor", "t_smoke",
-                  sensor("Température fumées",   "t_smoke",   "°C", "temperature"));
+                  sensor(TXT(T_SMOKE),          "t_smoke",   "°C", "temperature"));
     /* Use auto-detected type (=Phase 3) - reflects real hardware, not user config.
      * Si non-hydro : publish EMPTY retained message pour supprimer la sensor t_water
      * précédemment retained côté HA (=nettoyage discovery). */
     if (mn_stove_map()->th20 != SM_NA) {
         publish_disco("sensor", "t_water",
-                      sensor("Température eau",  "t_water",   "°C", "temperature"));
+                      sensor(TXT(T_WATER),     "t_water",   "°C", "temperature"));
     } else {
         /* Delete retained discovery for t_water on non-hydro stoves */
-        char t[192];
-        snprintf(t, sizeof(t), "homeassistant/sensor/%s/t_water/config", device_id);
-        esp_mqtt_client_publish(client, t, "", 0, 1, 1);  /* retained empty = delete */
+        disco_remove("sensor", "t_water");
     }
     publish_disco("sensor", "power_level",
-                  sensor("Puissance",            "power",     NULL, NULL));
+                  sensor(TXT(POWER),             "power",     NULL, NULL));
     publish_disco("sensor", "power_real",
-                  sensor("Puissance réelle",     "power_real", NULL, NULL));
+                  sensor(TXT(POWER_REAL),        "power_real", NULL, NULL));
     publish_disco("sensor", "alarm_code",
-                  sensor("Code alarme",          "alarm",     NULL, NULL));
+                  sensor(TXT(ALARM_CODE),        "alarm",     NULL, NULL));
     /* Compteurs maintenance */
     #define DIAG(obj_id, name_str, key, unit_str) do { \
         cJSON *p = sensor(name_str, key, unit_str, NULL); \
         cJSON_AddStringToObject(p, "entity_category", "diagnostic"); \
         publish_disco("sensor", obj_id, p); \
     } while(0)
-    DIAG("hours_total",  "Heures totales",     "hours_total",  "h");
-    DIAG("starts_total", "Nombre démarrages",  "starts_total", NULL);
-    DIAG("hours_p1",     "Heures P1",          "hours_p1",     "h");
-    DIAG("hours_p2",     "Heures P2",          "hours_p2",     "h");
-    DIAG("hours_p3",     "Heures P3",          "hours_p3",     "h");
-    DIAG("hours_p4",     "Heures P4",          "hours_p4",     "h");
-    DIAG("hours_p5",     "Heures P5",          "hours_p5",     "h");
+    DIAG("hours_total",  TXT(HOURS_TOTAL),  "hours_total",  "h");
+    DIAG("starts_total", TXT(STARTS_TOTAL), "starts_total", NULL);
+    for (int i = 1; i <= 5; i++) {
+        char obj[12], name[40];
+        snprintf(obj, sizeof(obj), "hours_p%d", i);
+        snprintf(name, sizeof(name), "%s P%d", TXT(HOURS_AT), i);
+        DIAG(obj, name, obj, "h");
+    }
     #undef DIAG
 
     /* Sensors pellets (=readonly, section Contrôles). Templates arrondissent
      * les valeurs à afficher : kg à 0 décimales, € et kg restants à 2. */
     {
-        cJSON *p = sensor("Pellets consommés", "pellets_total_kg", "kg", "weight");
+        cJSON *p = sensor(TXT(PELLETS_TOTAL), "pellets_total_kg", "kg", "weight");
         cJSON_ReplaceItemInObject(p, "value_template",
             cJSON_CreateString("{{ value_json.pellets_total_kg | round(0) }}"));
         publish_disco("sensor", "pellets_total_kg", p);
     }
     {
-        cJSON *p = sensor("Coût pellets lifetime", "pellets_cost_lifetime_eur", "€", "monetary");
+        cJSON *p = sensor(TXT(PELLETS_COST), "pellets_cost_lifetime_eur", "€", "monetary");
         cJSON_ReplaceItemInObject(p, "value_template",
             cJSON_CreateString("{{ value_json.pellets_cost_lifetime_eur | round(2) }}"));
         publish_disco("sensor", "pellets_cost_lifetime", p);
     }
     {
-        cJSON *p = sensor("Pellets restants", "pellets_remaining_kg", "kg", "weight");
+        cJSON *p = sensor(TXT(PELLETS_LEFT), "pellets_remaining_kg", "kg", "weight");
         cJSON_ReplaceItemInObject(p, "value_template",
             cJSON_CreateString("{{ value_json.pellets_remaining_kg | round(1) }}"));
         publish_disco("sensor", "pellets_remaining_kg", p);
     }
     {
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Pellets conso journalière");
+        cJSON_AddStringToObject(p, "name", TXT(PELLETS_PER_DAY));
         cJSON_AddStringToObject(p, "state_topic", state_topic);
         cJSON_AddStringToObject(p, "value_template",
             "{{ value_json.pellets_kg_per_day | round(2) }}");
-        cJSON_AddStringToObject(p, "unit_of_measurement", "kg/j");
+        cJSON_AddStringToObject(p, "unit_of_measurement", "kg/d");
         cJSON_AddStringToObject(p, "icon", "mdi:chart-line");
         publish_disco("sensor", "pellets_kg_per_day", p);
     }
     {
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Pellets jours restants");
+        cJSON_AddStringToObject(p, "name", TXT(PELLETS_DAYS_LEFT));
         cJSON_AddStringToObject(p, "state_topic", state_topic);
         cJSON_AddStringToObject(p, "value_template",
             "{{ value_json.pellets_days_left | round(1) }}");
-        cJSON_AddStringToObject(p, "unit_of_measurement", "j");
+        cJSON_AddStringToObject(p, "device_class", "duration");
+        cJSON_AddStringToObject(p, "unit_of_measurement", "d");
         cJSON_AddStringToObject(p, "icon", "mdi:calendar-clock");
         publish_disco("sensor", "pellets_days_left", p);
     }
     {
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Trémie vide prévue");
+        cJSON_AddStringToObject(p, "name", TXT(PELLETS_EMPTY_AT));
         cJSON_AddStringToObject(p, "state_topic", state_topic);
         cJSON_AddStringToObject(p, "device_class", "timestamp");
         cJSON_AddStringToObject(p, "value_template",
@@ -781,8 +831,7 @@ esp_err_t mqtt_bridge_publish_discovery(void)
         esp_mqtt_client_publish(client, t, "", 0, 1, 1);
         /* L'interrupteur général n'existe pas sur un poêle ventilé : le menu du Teodora Evo
          * commence à PRG 1 et la carte d'origine ne lui donne aucune adresse (vu le 2026-11-26). */
-        snprintf(t, sizeof(t), "homeassistant/switch/%s/chrono_master/config", device_id);
-        esp_mqtt_client_publish(client, t, "", 0, 1, 1);
+        disco_remove("switch", "chrono_master");
         for (int i = 1; i <= 4; i++) {
             /* Anciens obj_id "chrono_prog<N>" (=renommé, plusieurs itérations) */
             snprintf(t, sizeof(t), "homeassistant/sensor/%s/chrono_prog%d/config", device_id, i);
@@ -808,11 +857,11 @@ esp_err_t mqtt_bridge_publish_discovery(void)
             { "sensor", "sum_v3" }, { "number", "power" }, { "switch", "enable" },
             { "number", "temp" }, { "time", "start" }, { "time", "stop" },
         };
-        char t[192];
+        char obj[32];
         for (int i = 1; i <= 4; i++) {
             for (size_t k = 0; k < sizeof(comp_obj) / sizeof(comp_obj[0]); k++) {
-                snprintf(t, sizeof(t), "homeassistant/%s/%s/chrono_prog%d_%s/config", comp_obj[k][0], device_id, i, comp_obj[k][1]);
-                esp_mqtt_client_publish(client, t, "", 0, 1, 1);
+                snprintf(obj, sizeof(obj), "chrono_prog%d_%s", i, comp_obj[k][1]);
+                disco_remove(comp_obj[k][0], obj);
             }
         }
     } else {
@@ -821,13 +870,13 @@ esp_err_t mqtt_bridge_publish_discovery(void)
      * text sans command_topic invisible). */
     for (int i = 0; i < 4; i++) {
         cJSON *p = cJSON_CreateObject();
-        char name[32], obj[32], tpl[256];
-        snprintf(name, sizeof(name), "Chrono P%d résumé", i + 1);
+        char name[48], obj[32], tpl[256];
+        snprintf(name, sizeof(name), "Chrono P%d %s", i + 1, TXT(CHRONO_SUMMARY));
         snprintf(obj,  sizeof(obj),  "chrono_prog%d_sum_v3", i + 1);
         snprintf(tpl, sizeof(tpl),
-            "{{ 'actif' if value_json.programs[%d].enabled else 'off' }} "
+            "{{ '%s' if value_json.programs[%d].enabled else 'off' }} "
             "{{ value_json.programs[%d].start }}-{{ value_json.programs[%d].stop }} "
-            "{{ value_json.programs[%d].temp_c }}°C", i, i, i, i);
+            "{{ value_json.programs[%d].temp_c }}°C", TXT(CHRONO_ON_WORD), i, i, i, i);
         cJSON_AddStringToObject(p, "name", name);
         cJSON_AddStringToObject(p, "state_topic", chrono_topic);
         cJSON_AddStringToObject(p, "value_template", tpl);
@@ -839,8 +888,8 @@ esp_err_t mqtt_bridge_publish_discovery(void)
         /* Power number (1-5), only when the type has a power per program */
         if (mn_stove_map()->chrono_power[i] != SM_NA) {
             cJSON *p = cJSON_CreateObject();
-            char name[32], obj[32], tpl[128], cmd_t[160];
-            snprintf(name, sizeof(name), "Chrono P%d puissance", n);
+            char name[48], obj[32], tpl[128], cmd_t[160];
+            snprintf(name, sizeof(name), "Chrono P%d %s", n, TXT(CHRONO_POWER));
             snprintf(obj,  sizeof(obj),  "chrono_prog%d_power", n);
             snprintf(tpl, sizeof(tpl), "{{ value_json.programs[%d].power }}", i);
             cJSON_AddStringToObject(p, "name", name);
@@ -857,15 +906,15 @@ esp_err_t mqtt_bridge_publish_discovery(void)
         } else {
             /* Type sans puissance par programme : retirer l'entité qu'un type
              * précédent a pu laisser (message retenu vide), comme t_water. */
-            char t[192];
-            snprintf(t, sizeof(t), "homeassistant/number/%s/chrono_prog%d_power/config", device_id, n);
-            esp_mqtt_client_publish(client, t, "", 0, 1, 1);  /* retained empty = delete */
+            char obj[32];
+            snprintf(obj, sizeof(obj), "chrono_prog%d_power", n);
+            disco_remove("number", obj);
         }
         /* Enable switch */
         {
             cJSON *p = cJSON_CreateObject();
-            char name[32], obj[32], tpl[128];
-            snprintf(name, sizeof(name), "Chrono P%d actif", n);
+            char name[48], obj[32], tpl[128];
+            snprintf(name, sizeof(name), "Chrono P%d %s", n, TXT(CHRONO_ENABLED));
             snprintf(obj,  sizeof(obj),  "chrono_prog%d_enable", n);
             snprintf(tpl, sizeof(tpl),
                 "{{ 'ON' if value_json.programs[%d].enabled else 'OFF' }}", i);
@@ -882,8 +931,8 @@ esp_err_t mqtt_bridge_publish_discovery(void)
         /* Temp number 1..30°C */
         {
             cJSON *p = cJSON_CreateObject();
-            char name[32], obj[32], tpl[128];
-            snprintf(name, sizeof(name), "Chrono P%d consigne", n);
+            char name[48], obj[32], tpl[128];
+            snprintf(name, sizeof(name), "Chrono P%d %s", n, TXT(CHRONO_SETPOINT));
             snprintf(obj,  sizeof(obj),  "chrono_prog%d_temp", n);
             snprintf(tpl, sizeof(tpl), "{{ value_json.programs[%d].temp_c }}", i);
             cJSON_AddStringToObject(p, "name", name);
@@ -904,10 +953,10 @@ esp_err_t mqtt_bridge_publish_discovery(void)
         /* Start + Stop datetime (=HA time picker) */
         for (int se = 0; se < 2; se++) {
             const char *field = se ? "stop" : "start";
-            const char *field_fr = se ? "fin" : "début";
+            const char *field_name = se ? TXT(CHRONO_STOP) : TXT(CHRONO_START);
             cJSON *p = cJSON_CreateObject();
-            char name[32], obj[32], tpl[128];
-            snprintf(name, sizeof(name), "Chrono P%d %s", n, field_fr);
+            char name[48], obj[32], tpl[128];
+            snprintf(name, sizeof(name), "Chrono P%d %s", n, field_name);
             snprintf(obj,  sizeof(obj),  "chrono_prog%d_%s", n, field);
             /* Ajoute ":00" pour format HH:MM:SS attendu par datetime mode time.
              * "OFF" (144) n'est pas une heure : rendu None, l'entité passe
@@ -930,15 +979,15 @@ esp_err_t mqtt_bridge_publish_discovery(void)
     /* Stove state as text sensor with a mapping in value_template */
     {
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "État poêle");
+        cJSON_AddStringToObject(p, "name", TXT(STATE));
         cJSON_AddStringToObject(p, "state_topic", state_topic);
-        /* Gabarit construit depuis mn_state_label : une seule table des libellés. */
-        char tpl[512];
+        /* Gabarit construit depuis ha_state_text, dans la langue choisie. */
+        char tpl[640];
         int n = snprintf(tpl, sizeof(tpl), "{%% set s = value_json.state %%}{{ {");
         for (int i = 0; i < MN_STATE_COUNT && n < (int)sizeof(tpl); i++)
-            n += snprintf(tpl + n, sizeof(tpl) - n, "%s%d:'%s'", i ? "," : "", i, mn_state_label(i));
+            n += snprintf(tpl + n, sizeof(tpl) - n, "%s%d:'%s'", i ? "," : "", i, ha_state_text(i, local_cfg.ha_lang));
         if (n < (int)sizeof(tpl))
-            snprintf(tpl + n, sizeof(tpl) - n, "}.get(s, '%s') }}", mn_state_label(-1));
+            snprintf(tpl + n, sizeof(tpl) - n, "}.get(s, '%s') }}", ha_state_text(-1, local_cfg.ha_lang));
         cJSON_AddStringToObject(p, "value_template", tpl);
         publish_disco("sensor", "state", p);
     }
@@ -946,7 +995,7 @@ esp_err_t mqtt_bridge_publish_discovery(void)
     /* --- Binary sensor Safe mode next boot --- */
     {
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Safe mode prochain boot");
+        cJSON_AddStringToObject(p, "name", TXT(SAFE_MODE_NEXT));
         cJSON_AddStringToObject(p, "state_topic", state_topic);
         cJSON_AddStringToObject(p, "value_template",
             "{{ 'ON' if value_json.safe_mode_next else 'OFF' }}");
@@ -960,7 +1009,7 @@ esp_err_t mqtt_bridge_publish_discovery(void)
     /* --- Sensor Uptime (=durée depuis boot en secondes) --- */
     {
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Uptime");
+        cJSON_AddStringToObject(p, "name", TXT(UPTIME));
         cJSON_AddStringToObject(p, "state_topic", state_topic);
         cJSON_AddStringToObject(p, "value_template", "{{ value_json.uptime_s }}");
         cJSON_AddStringToObject(p, "device_class", "duration");
@@ -974,7 +1023,7 @@ esp_err_t mqtt_bridge_publish_discovery(void)
     /* --- Sensor Last boot (=timestamp dernier démarrage) --- */
     {
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Dernier démarrage");
+        cJSON_AddStringToObject(p, "name", TXT(LAST_BOOT));
         cJSON_AddStringToObject(p, "state_topic", state_topic);
         cJSON_AddStringToObject(p, "value_template",
             "{{ (now() - timedelta(seconds=value_json.uptime_s | int(0))).isoformat() }}");
@@ -987,7 +1036,7 @@ esp_err_t mqtt_bridge_publish_discovery(void)
     /* --- Binary sensor Online --- */
     {
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Online");
+        cJSON_AddStringToObject(p, "name", TXT(ONLINE));
         cJSON_AddStringToObject(p, "state_topic", state_topic);
         cJSON_AddStringToObject(p, "value_template",
             "{{ 'ON' if value_json.online else 'OFF' }}");
@@ -999,19 +1048,19 @@ esp_err_t mqtt_bridge_publish_discovery(void)
 
     /* --- 8 binary_sensors alarmes décomposées bit par bit --- */
     {
-        static const struct { const char *slug, *fr, *dev_class; } ALARMS[] = {
-            {"alarm_sonda_fumi",    "Sonde fumées défectueuse",     "problem"},
-            {"alarm_hot_fumi",      "Température fumées trop élevée","heat"},
-            {"alarm_fumi_corto",    "Sonde fumées court-circuit",   "problem"},
-            {"alarm_aspiratore",    "Aspirateur défectueux",        "problem"},
-            {"alarm_no_accensione", "Échec allumage",               "problem"},
-            {"alarm_no_fiamma",     "Perte de flamme",              "problem"},
-            {"alarm_depression",    "Dépression insuffisante",      "problem"},
-            {"alarm_coclea_cmd",    "Alarme commande vis sans fin", "problem"},
+        static const struct { const char *slug; ha_text_t name; const char *dev_class; } ALARMS[] = {
+            {"alarm_sonda_fumi",    HA_T_ALARM_SMOKE_PROBE, "problem"},
+            {"alarm_hot_fumi",      HA_T_ALARM_SMOKE_HOT,   "heat"},
+            {"alarm_fumi_corto",    HA_T_ALARM_SMOKE_SHORT, "problem"},
+            {"alarm_aspiratore",    HA_T_ALARM_EXTRACTOR,   "problem"},
+            {"alarm_no_accensione", HA_T_ALARM_NO_IGNITION, "problem"},
+            {"alarm_no_fiamma",     HA_T_ALARM_NO_FLAME,    "problem"},
+            {"alarm_depression",    HA_T_ALARM_DEPRESSION,  "problem"},
+            {"alarm_coclea_cmd",    HA_T_ALARM_AUGER,       "problem"},
         };
         for (size_t i = 0; i < sizeof(ALARMS)/sizeof(ALARMS[0]); i++) {
             cJSON *p = cJSON_CreateObject();
-            cJSON_AddStringToObject(p, "name", ALARMS[i].fr);
+            cJSON_AddStringToObject(p, "name", ha_text(ALARMS[i].name, local_cfg.ha_lang));
             cJSON_AddStringToObject(p, "state_topic", state_topic);
             char tmpl[128];
             snprintf(tmpl, sizeof(tmpl), "{{ 'ON' if value_json.%s else 'OFF' }}", ALARMS[i].slug);
@@ -1026,7 +1075,7 @@ esp_err_t mqtt_bridge_publish_discovery(void)
     /* --- Sensors maintenance : heures/allumages avant service/nettoyage --- */
     {
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Heures avant service");
+        cJSON_AddStringToObject(p, "name", TXT(HOURS_BEFORE_SVC));
         cJSON_AddStringToObject(p, "state_topic", state_topic);
         cJSON_AddStringToObject(p, "value_template", "{{ value_json.hours_before_service }}");
         cJSON_AddStringToObject(p, "unit_of_measurement", "h");
@@ -1035,7 +1084,7 @@ esp_err_t mqtt_bridge_publish_discovery(void)
     }
     {
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Heures depuis service");
+        cJSON_AddStringToObject(p, "name", TXT(HOURS_SINCE_SVC));
         cJSON_AddStringToObject(p, "state_topic", state_topic);
         cJSON_AddStringToObject(p, "value_template", "{{ value_json.hours_since_service }}");
         cJSON_AddStringToObject(p, "unit_of_measurement", "h");
@@ -1045,7 +1094,7 @@ esp_err_t mqtt_bridge_publish_discovery(void)
     }
     {
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Allumages avant nettoyage");
+        cJSON_AddStringToObject(p, "name", TXT(STARTS_BEFORE_CLN));
         cJSON_AddStringToObject(p, "state_topic", state_topic);
         cJSON_AddStringToObject(p, "value_template", "{{ value_json.starts_before_cleaning }}");
         cJSON_AddStringToObject(p, "icon", "mdi:fire-alert");
@@ -1053,7 +1102,7 @@ esp_err_t mqtt_bridge_publish_discovery(void)
     }
     {
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Allumages depuis nettoyage");
+        cJSON_AddStringToObject(p, "name", TXT(STARTS_SINCE_CLN));
         cJSON_AddStringToObject(p, "state_topic", state_topic);
         cJSON_AddStringToObject(p, "value_template", "{{ value_json.starts_since_cleaning }}");
         cJSON_AddStringToObject(p, "state_class", "total_increasing");
@@ -1066,7 +1115,7 @@ esp_err_t mqtt_bridge_publish_discovery(void)
         char h_topic[160];
         snprintf(h_topic, sizeof(h_topic), "%s/history_alarms", sub_topic_prefix);
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Historique alarmes");
+        cJSON_AddStringToObject(p, "name", TXT(ALARM_HISTORY));
         cJSON_AddStringToObject(p, "state_topic", h_topic);
         cJSON_AddStringToObject(p, "value_template", "{{ value_json.count }}");
         cJSON_AddStringToObject(p, "json_attributes_topic", h_topic);
@@ -1082,7 +1131,7 @@ esp_err_t mqtt_bridge_publish_discovery(void)
         char t_topic[160];
         snprintf(t_topic, sizeof(t_topic), "%s/params_tech", sub_topic_prefix);
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Params tech divergents");
+        cJSON_AddStringToObject(p, "name", TXT(PARAMS_TECH));
         cJSON_AddStringToObject(p, "state_topic", t_topic);
         cJSON_AddStringToObject(p, "value_template", "{{ value_json.divergent_count }}");
         cJSON_AddStringToObject(p, "json_attributes_topic", t_topic);
@@ -1096,7 +1145,7 @@ esp_err_t mqtt_bridge_publish_discovery(void)
         char d_topic[160];
         snprintf(d_topic, sizeof(d_topic), "%s/combustion_diag", sub_topic_prefix);
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Diagnostic combustion");
+        cJSON_AddStringToObject(p, "name", TXT(COMBUSTION_DIAG));
         cJSON_AddStringToObject(p, "state_topic", d_topic);
         cJSON_AddStringToObject(p, "value_template", "{{ value_json.severity }}");
         cJSON_AddStringToObject(p, "json_attributes_topic", d_topic);
@@ -1108,15 +1157,13 @@ esp_err_t mqtt_bridge_publish_discovery(void)
     /* L'ancien capteur « Trémie vide » lisait une adresse des poêles hydro : on efface sa
      * découverte retenue pour qu'il disparaisse de Home Assistant. */
     {
-        char t[192];
-        snprintf(t, sizeof(t), "homeassistant/binary_sensor/%s/tremie_vide/config", device_id);
-        esp_mqtt_client_publish(client, t, "", 0, 1, 1);
+        disco_remove("binary_sensor", "tremie_vide");
     }
 
     /* --- Sensor modulation --- */
     {
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Modulation");
+        cJSON_AddStringToObject(p, "name", TXT(MODULATION));
         cJSON_AddStringToObject(p, "state_topic", state_topic);
         cJSON_AddStringToObject(p, "value_template", "{{ value_json.modulation }}");
         cJSON_AddStringToObject(p, "unit_of_measurement", "%");
@@ -1127,7 +1174,7 @@ esp_err_t mqtt_bridge_publish_discovery(void)
     /* --- 2 buttons HA : reset service + reset cleaning --- */
     {
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Reset compteur service");
+        cJSON_AddStringToObject(p, "name", TXT(RESET_SERVICE));
         char cmd[160];
         snprintf(cmd, sizeof(cmd), "%s/cmd/reset_service", sub_topic_prefix);
         cJSON_AddStringToObject(p, "command_topic", cmd);
@@ -1138,7 +1185,7 @@ esp_err_t mqtt_bridge_publish_discovery(void)
     }
     {
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Reset compteur nettoyage");
+        cJSON_AddStringToObject(p, "name", TXT(RESET_CLEANING));
         char cmd[160];
         snprintf(cmd, sizeof(cmd), "%s/cmd/reset_cleaning", sub_topic_prefix);
         cJSON_AddStringToObject(p, "command_topic", cmd);
@@ -1150,7 +1197,7 @@ esp_err_t mqtt_bridge_publish_discovery(void)
     /* --- Rollback firmware (=recovery vers ota_1 précédent) --- */
     {
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Rollback firmware");
+        cJSON_AddStringToObject(p, "name", TXT(ROLLBACK));
         char cmd[160];
         snprintf(cmd, sizeof(cmd), "%s/cmd/rollback_firmware", sub_topic_prefix);
         cJSON_AddStringToObject(p, "command_topic", cmd);
@@ -1166,7 +1213,7 @@ esp_err_t mqtt_bridge_publish_discovery(void)
      * Le user configure d'abord dans le web UI, PUIS le switch apparaît HA. */
     if (local_cfg.tc2_username[0] && local_cfg.tc2_password[0]) {
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Cloud Extraflame");
+        cJSON_AddStringToObject(p, "name", TXT(CLOUD));
         cJSON_AddStringToObject(p, "state_topic", state_topic);
         cJSON_AddStringToObject(p, "value_template",
             "{{ 'ON' if value_json.cloud_enabled else 'OFF' }}");
@@ -1183,15 +1230,13 @@ esp_err_t mqtt_bridge_publish_discovery(void)
         publish_disco("switch", "cloud", p);
     } else {
         /* Nettoie retained si l'user vient de vider les creds via UI. */
-        char t[192];
-        snprintf(t, sizeof(t), "homeassistant/switch/%s/cloud/config", device_id);
-        esp_mqtt_client_publish(client, t, "", 0, 0, 1);
+        disco_remove("switch", "cloud");
     }
 
     /* Binary sensor Cloud connecté (=état live info, toujours publié) */
     {
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Cloud Extraflame connecté");
+        cJSON_AddStringToObject(p, "name", TXT(CLOUD_CONNECTED));
         cJSON_AddStringToObject(p, "state_topic", state_topic);
         cJSON_AddStringToObject(p, "value_template",
             "{{ 'ON' if value_json.cloud_connected else 'OFF' }}");
@@ -1204,16 +1249,15 @@ esp_err_t mqtt_bridge_publish_discovery(void)
 
     /* Nettoie le vieux binary_sensor cloud_enabled (=retained legacy) */
     {
-        char t[192];
-        snprintf(t, sizeof(t), "homeassistant/binary_sensor/%s/cloud_enabled/config", device_id);
-        esp_mqtt_client_publish(client, t, "", 0, 0, 1);
+        disco_remove("binary_sensor", "cloud_enabled");
     }
 #endif
 
     /* --- Switch on/off --- */
     {
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Poêle");
+        /* Sans nom : l'entité principale porte le nom du poêle (le dispositif). */
+        cJSON_AddNullToObject(p, "name");
         cJSON_AddStringToObject(p, "state_topic", state_topic);
         cJSON_AddStringToObject(p, "value_template",
             "{{ 'ON' if value_json.state in [1,2,3,4,5,7] else 'OFF' }}");
@@ -1236,7 +1280,7 @@ esp_err_t mqtt_bridge_publish_discovery(void)
     /* --- Button Reset alarme --- */
     {
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Reset alarme");
+        cJSON_AddStringToObject(p, "name", TXT(RESET_ALARM));
         char cmd[160];
         snprintf(cmd, sizeof(cmd), "%s/cmd/reset_alarm", sub_topic_prefix);
         cJSON_AddStringToObject(p, "command_topic", cmd);
@@ -1248,12 +1292,10 @@ esp_err_t mqtt_bridge_publish_discovery(void)
      * Seulement si le type a une consigne réglable (mn_setpoint_settable) :
      * sinon mn_set_setpoint refuse, et l'entité retenue est retirée de HA. */
     if (!mn_setpoint_settable()) {
-        char t[192];
-        snprintf(t, sizeof(t), "homeassistant/number/%s/setpoint/config", device_id);
-        esp_mqtt_client_publish(client, t, "", 0, 1, 1);  /* retained empty = delete */
+        disco_remove("number", "setpoint");
     } else {
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Consigne température");
+        cJSON_AddStringToObject(p, "name", TXT(SETPOINT));
         cJSON_AddStringToObject(p, "state_topic", state_topic);
         cJSON_AddStringToObject(p, "value_template", "{{ value_json.setpoint }}");
         char cmd[160];
@@ -1271,7 +1313,7 @@ esp_err_t mqtt_bridge_publish_discovery(void)
     /* --- Select puissance 1..5 --- */
     {
         cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "name", "Niveau puissance");
+        cJSON_AddStringToObject(p, "name", TXT(POWER_CMD));
         cJSON_AddStringToObject(p, "state_topic", state_topic);
         cJSON_AddStringToObject(p, "value_template", "{{ value_json.power|string }}");
         char cmd[160];

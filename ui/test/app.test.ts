@@ -775,8 +775,27 @@ describe('reseau', () => {
     expect(posted('/mqtt/test').at(-1)?.body).toEqual({ host: '192.168.1.20', port: 1884, user: 'ha', pwd: '', tls: false });
     expect(app.text()).toContain('Broker : refuse (CONNACK=5)');
     await click('Sauver & redémarrer');
-    expect(posted('/config.json').at(-1)?.body).toMatchObject({ mqtt_host: '192.168.1.20', mqtt_port: 1884, publish_interval_ms: 5000, stove_name: 'Salon' });
+    expect(posted('/config.json').at(-1)?.body).toMatchObject({ mqtt_host: '192.168.1.20', mqtt_port: 1884, publish_interval_ms: 5000, stove_name: 'Salon', ha_lang: 0 });
     state.restarting = null;
+  });
+  it('MQTT : la langue des noms dans Home Assistant part avec la configuration', async () => {
+    await go('network/wifi');
+    await go('network/mqtt');
+    expect((app.find('#ha-lang').element as HTMLSelectElement).value).toBe('0');
+    await app.find('#ha-lang').setValue('1');
+    await click('Sauver & redémarrer');
+    expect(posted('/config.json').at(-1)?.body).toMatchObject({ ha_lang: 1 });
+    state.restarting = null;
+  });
+  it('MQTT : un firmware sans langue Home Assistant ne la voit pas envoyer', async () => {
+    box.config.ha_lang = undefined;   /* la reponse JSON n'a pas le champ */
+    await go('network/wifi');
+    await go('network/mqtt');
+    expect(app.find('#ha-lang').exists()).toBe(false);
+    await click('Sauver & redémarrer');
+    expect(posted('/config.json').at(-1)?.body).not.toHaveProperty('ha_lang');
+    state.restarting = null;
+    delete box.config.ha_lang;
   });
   it('MQTT : un nom trop long en octets ne part pas', async () => {
     await go('network/wifi');

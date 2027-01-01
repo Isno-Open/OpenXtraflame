@@ -6,7 +6,7 @@ Le firmware OpenXtraflame publie l'état du poêle sur MQTT et s'abonne aux comm
 
 Le préfixe est configurable via l'UI web. Par défaut : `extraflame`.
 
-Chaque poêle a aussi un nom (=stove_name), par défaut : `poele`.
+Chaque poêle a aussi un nom (=stove_name), par défaut : `stove` sur un module neuf. Un module déjà en service qui n'avait pas enregistré de nom garde `poele` : ses topics ne changent pas.
 
 Le préfixe complet est donc : `<mqtt_topic_prefix>/<stove_name>/`.
 
@@ -69,15 +69,19 @@ Payload : integer 1-5, ex `3`. Write consigne POWER_SET `0x7F`.
 
 ## HA MQTT Discovery
 
-Si `ha_discovery_enabled=true` (=défaut), le firmware publie automatiquement sur les topics HA :
+Si `ha_discovery_enabled=true` (=défaut), le firmware publie une configuration par entité (message retenu) :
 
-- `homeassistant/climate/<mac>/config` - entité climate
-- `homeassistant/sensor/<mac>_temp_ambient/config` - sensor température
-- `homeassistant/sensor/<mac>_temp_smoke/config` - sensor fumées
-- `homeassistant/sensor/<mac>_alarm/config` - sensor alarme
-- `homeassistant/switch/<mac>_power/config` - switch on/off
+- adresse : `homeassistant/<composant>/<module>/<module>_<clé>/config`, avec `<module>` = `openxtraflame_XXXXXX` (fin de l'adresse MAC) ;
+- `unique_id` : `<module>_<clé>`, par exemple `openxtraflame_A1B2C3_t_ambient`. Deux poêles dans le même Home Assistant ne se gênent plus ;
+- `default_entity_id` : `<composant>.<nom du poêle>_<clé>`, par exemple `sensor.stove_t_ambient`. Home Assistant 2026.4 ne lit plus `object_id` : sans ce champ, l'entity_id serait tiré des noms, dans leur langue. Il ne sert qu'à la création d'une entité ;
+- les noms des entités, des états et des alarmes sont dans la langue choisie dans Réseau › MQTT (`ha_lang` : 0 français, 1 italien, 2 anglais). Un module déjà en service reste en français, un module neuf part en anglais. L'entity_id reste en anglais ;
+- l'entité marche/arrêt n'a pas de nom : elle porte celui du poêle.
 
-HA détecte automatiquement le poêle et l'ajoute comme device.
+HA détecte automatiquement le poêle et l'ajoute comme device (le même `identifiers` qu'avant : l'appareil, sa pièce et son nom sont gardés).
+
+### Passage à la nouvelle découverte
+
+Les versions précédentes publiaient à `homeassistant/<composant>/<module>/<clé>/config`, avec un `unique_id` sans l'id du module. Home Assistant n'applique pas un `unique_id` changé sur la même adresse. À chaque découverte, le firmware vide donc l'ancienne adresse (message retenu vide : Home Assistant retire l'entité de son registre), puis publie à la nouvelle. Les entités sont recréées une fois, avec leur nouvel entity_id : **les automatisations et tableaux de bord qui visaient les anciens entity_id sont à mettre à jour**. Une entité ancienne qui resterait « indisponible » (Home Assistant éteint pendant le passage) se supprime à la main.
 
 ## Configuration Mosquitto local
 
