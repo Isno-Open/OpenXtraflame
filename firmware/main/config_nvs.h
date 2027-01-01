@@ -85,6 +85,11 @@ typedef struct {
      * activer + reboot → OTA safe possible sans crash. */
     bool     safe_mode_next_boot;
 
+    /* Lecture seule (read_only_mode_t, read_only.h) : aucune écriture vers le
+     * poêle. AUTO sur un module neuf (actif tant qu'aucun type n'est choisi) ;
+     * un module déjà en service avant ce réglage reçoit OFF au chargement. */
+    uint8_t  read_only_mode;
+
 #ifdef TARGET_BLACKLABEL
     /* TotalControl 2 REST API credentials (=email + password du compte
      * user sur appapi.extraflame.it). Requis pour récupérer stove_id

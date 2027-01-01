@@ -1,6 +1,6 @@
 // Les reponses du firmware (firmware/main/web_ui.c et les modules qu'il appelle), champ pour champ. Les ecrans ne
 // lisent que ces types ; les fausses reponses des essais (test/fakebox.ts) sont verifiees contre eux.
-import type { ClickKind, ClickState, FrameDir, GuardianAction, OtaState, StoveCommand, StoveTableStatus } from '../domain';
+import type { ClickKind, ClickState, CollectError, CollectSpace, FrameDir, GuardianAction, OtaState, ReadOnlyMode, StoveCommand, StoveTableStatus } from '../domain';
 
 /* GET /status.json */
 export interface WifiStatus { connected: boolean; ssid: string; ip: string; hostname: string }
@@ -44,6 +44,7 @@ export interface StoveStatus {
   chrono_supported: boolean;         // le type declare ses programmes horaires (mn_chrono_supported) ; sinon rien ne s'y ecrit
   chrono_ducts?: number;             // chronos de canal de ventilation du type (0 a 2) ; absent = aucun
   commands: Record<StoveCommand, boolean>;   // les commandes qui serviraient maintenant (stove_plan)
+  read_only?: boolean;               // lecture seule en vigueur (mn_read_only) : aucune ecriture ne part ; absent sur un firmware d'avant
   hours_total: number;
   starts_total: number;
   hours_p1: number; hours_p2: number; hours_p3: number; hours_p4: number; hours_p5: number;
@@ -98,6 +99,7 @@ export interface Config {
   mqtt_prefix: string;
   mqtt_tls: boolean;
   stove_type: number;                // 0 : aucun choix
+  read_only_mode?: ReadOnlyMode;     // absent sur un firmware d'avant
   stove_types: StoveTypeChoice[];
   stove_type_default: string;        // le nom du type retenu sans choix
   stove_name: string;
@@ -135,6 +137,7 @@ export interface ConfigUpdate {
   mqtt_tls?: boolean;
   stove_name?: string;
   stove_type?: number;               // pris en compte sans redemarrage
+  read_only_mode?: ReadOnlyMode;     // pris en compte tout de suite
   ha_discovery?: boolean;
   publish_interval_ms?: number;
   cloud_enabled?: boolean;
@@ -182,6 +185,43 @@ export interface EepromSnapshot { count: number; ts: number; eeprom: number[] }
 
 /* GET /api/history/alarms */
 export interface AlarmEvent { code: number; ts_start: number; ts_end: number; duration_s?: number }
+
+/* GET /api/collect, POST /api/collect, GET /api/collect/package (collect.c, collect_run.c). Une collecte : les trois
+   balayages en lecture seule d'un meme moment. values[adresse] : la valeur lue, null si l'adresse n'a pas repondu, n'a
+   pas ete lue, ou a repondu avec une somme fausse (rangee dans doubtful). */
+export interface CollectSpaceData {
+  space: CollectSpace;
+  read_loc: number;
+  complete: boolean;
+  aborted: boolean;                  // arrete : poele muet
+  duration_ms: number;
+  ok: number; no_reply: number; bad_checksum: number; not_read: number;
+  values?: (number | null)[];        // seulement dans le paquet
+  doubtful?: { addr: number; value: number }[];
+}
+export interface CollectSummary {
+  id: number;
+  label: string;
+  started_unix: number;              // 0 : heure inconnue
+  uptime_s: number;
+  firmware: string;
+  stove_type: string;
+  read_only: boolean;
+  spaces: CollectSpaceData[];
+}
+export interface CollectStatus {
+  running: boolean;
+  max: number;
+  spaces: number;
+  addresses: number;
+  error: CollectError;
+  label?: string;                    // pendant une collecte
+  space_index?: number;
+  space?: CollectSpace;
+  done?: number;                     // adresses lues de l'espace en cours
+  collections: CollectSummary[];
+}
+export interface CollectPackage { format: string; format_version: number; board: string; firmware: string; collections: CollectSummary[] }
 
 /* GET /ota/status */
 export interface OtaStatus { state: OtaState; total: number; written: number; message: string; version: string }

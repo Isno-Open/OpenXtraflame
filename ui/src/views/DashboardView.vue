@@ -48,13 +48,15 @@ function sync(): void {
 watch(stove, sync, { immediate: true });
 onBeforeUnmount(() => Object.values(timers).forEach(clearTimeout));
 
+/* Lecture seule : aucun reglage ne part (le module les refuserait par un 403). */
+const readOnly = computed(() => stove.value?.read_only === true);
 const setpointValid = computed(() => {
   const s = stove.value, v = setpoint.value;
-  return !!s && Number.isInteger(v) && v >= s.setpoint_min && v <= s.setpoint_max;
+  return !!s && !readOnly.value && Number.isInteger(v) && v >= s.setpoint_min && v <= s.setpoint_max;
 });
 const setSetpoint = (v: number): void => {
   const s = stove.value;
-  if (!s) return;
+  if (!s || readOnly.value) return;
   setpoint.value = Math.min(s.setpoint_max, Math.max(s.setpoint_min, v));
   touch('setpoint');
 };
@@ -66,11 +68,11 @@ const powerLevels = computed(() => {
 /* Une puissance hors des bornes que le module annonce ne part pas (il la refuserait par un 400). */
 const powerValid = computed(() => {
   const s = stove.value, v = power.value;
-  return !!s && v >= s.power_min && v <= s.power_max;
+  return !!s && !readOnly.value && v >= s.power_min && v <= s.power_max;
 });
 const setPower = (v: number): void => {
   const s = stove.value;
-  if (!s) return;
+  if (!s || readOnly.value) return;
   power.value = Math.min(s.power_max, Math.max(s.power_min, v));
   touch('power');
 };
@@ -251,8 +253,8 @@ const secondRow = computed(() => (['smoke', 'pellets', 'hours', 'starts'] as con
             </ArcGauge>
             <!-- Dans l'ouverture du bas du cadran : loin de l'anneau qu'on tire. -->
             <div class="dial-steps">
-              <OpButton small :aria-label="t('Baisser la consigne')" :disabled="!stove || setpoint <= stove.setpoint_min" @click="setSetpoint(setpoint - 1)">−</OpButton>
-              <OpButton small :aria-label="t('Monter la consigne')" :disabled="!stove || setpoint >= stove.setpoint_max" @click="setSetpoint(setpoint + 1)">+</OpButton>
+              <OpButton small :aria-label="t('Baisser la consigne')" :disabled="!stove || readOnly || setpoint <= stove.setpoint_min" @click="setSetpoint(setpoint - 1)">−</OpButton>
+              <OpButton small :aria-label="t('Monter la consigne')" :disabled="!stove || readOnly || setpoint >= stove.setpoint_max" @click="setSetpoint(setpoint + 1)">+</OpButton>
             </div>
           </div>
         </div>
@@ -267,7 +269,7 @@ const secondRow = computed(() => (['smoke', 'pellets', 'hours', 'starts'] as con
         <div class="body">
           <div class="big">{{ power || '-' }}<small> / {{ stove?.power_max ?? '-' }}</small></div>
           <div class="seg-row">
-            <OpButton small class="step" :aria-label="t('Baisser la puissance')" :disabled="!stove || power <= stove.power_min" @click="setPower(power - 1)">−</OpButton>
+            <OpButton small class="step" :aria-label="t('Baisser la puissance')" :disabled="!stove || readOnly || power <= stove.power_min" @click="setPower(power - 1)">−</OpButton>
             <div class="levels">
               <div class="segments" role="group" :aria-label="t('Puissance demandée')">
                 <button v-for="level in powerLevels" :key="level" type="button" class="seg" :class="{ on: level <= power }"
@@ -280,7 +282,7 @@ const secondRow = computed(() => (['smoke', 'pellets', 'hours', 'starts'] as con
                 <span v-for="level in powerLevels" :key="level" :class="{ on: !!stove && level <= stove.power_real }" />
               </div>
             </div>
-            <OpButton small class="step" :aria-label="t('Monter la puissance')" :disabled="!stove || power >= stove.power_max" @click="setPower(power + 1)">+</OpButton>
+            <OpButton small class="step" :aria-label="t('Monter la puissance')" :disabled="!stove || readOnly || power >= stove.power_max" @click="setPower(power + 1)">+</OpButton>
           </div>
         </div>
         <footer>

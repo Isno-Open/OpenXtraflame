@@ -8,7 +8,7 @@ import api from '../../api/index';
 import { useConfig } from '../../config';
 import { failureText, refresh, state } from '../../store';
 import { t } from '../../i18n/index';
-import { BUTTON, STOVE_MODEL_STORAGE_KEY } from '../../domain';
+import { BUTTON, SECTION, STOVE_MODEL_STORAGE_KEY, TAB } from '../../domain';
 import { NO_TYPE, currentChoice, modelChoices } from '../../model';
 import OpCard from '#isno-ui/components/OpCard.vue';
 import OpField from '#isno-ui/components/OpField.vue';
@@ -74,6 +74,7 @@ const current = computed(() => {
         <span class="hint" role="status">{{ result }}</span>
       </div>
       <p class="hint">{{ current }}</p>
+      <p class="hint">{{ t('Ton poêle n\'est pas dans la liste ?') }} <a :href="`#${TAB.system}/${SECTION.bus}`">{{ t('Collecte de données, en lecture seule') }}</a></p>
     </div>
   </OpCard>
 </template>

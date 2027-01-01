@@ -86,9 +86,10 @@ seules la Teodora Evo et la Terry Plus ont été vérifiées sur un vrai poêle.
 
 Le type est détecté tout seul sur le module Black Label. Ailleurs, il se choisit dans **Poêle > Configuration**.
 
-Une autre marque à carte Micronova ? Le protocole est le même, mais les adresses changent. Trois lectures sans aucune
-écriture aident à cartographier un poêle inconnu : `/api/ram/scan`, `/api/eeprom/scan` et `/api/eeprom1/scan`
-([mode d'emploi](docs/MAINTENANCE.md)). Dites ce que vous lisez dans une
+Une autre marque à carte Micronova ? Le protocole est le même, mais les adresses changent. Dans **Système > Bus
+Micronova**, mettez le module en **lecture seule** (il n'écrit alors rien dans le poêle), puis lancez une **collecte de
+données** poêle éteint et une poêle en marche : les trois mémoires sont lues en entier, gardées dans le module, et le
+paquet se télécharge ([mode d'emploi](docs/MAINTENANCE.md)). Envoyez-le, avec une photo de l'afficheur, dans une
 [issue](https://github.com/Isno-Open/OpenXtraflame/issues).
 
 ## Fonctionnalités

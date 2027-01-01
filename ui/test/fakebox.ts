@@ -1,10 +1,10 @@
 // Un faux module OpenXtraflame pour les essais : les routes du firmware (web_ui.c), avec des reponses typees par
 // src/api/types.ts (satisfies : une reponse qui ne suit plus le contrat ne compile pas). Chaque appel est note ;
 // une route inconnue repond 404 ET est notee a part, pour que l'essai qui l'a provoquee echoue.
-import { CLICK_CHOICE, CLICK_STATE, FRAME_DIR, GUARDIAN_ACTION, OTA_STATE, STOVE_TABLE_STATUS, type OtaState } from '../src/domain';
+import { CLICK_CHOICE, CLICK_STATE, COLLECT_ERROR, COLLECT_SPACE, FRAME_DIR, GUARDIAN_ACTION, HTTP_INSUFFICIENT_STORAGE, OTA_STATE, READ_ONLY_MODE, STOVE_TABLE_STATUS, type OtaState } from '../src/domain';
 import { OTA_RELEASES_URL } from '../src/ota';
 import type {
-  AccessPoint, AlarmEvent, BusDump, ClickCatalog, ClickStatus, Chrono, ChronoReply, Config, EepromSnapshot, MqttDiscovery, MqttTestReply, OkReply, OtaStatus,
+  AccessPoint, AlarmEvent, BusDump, ClickCatalog, ClickStatus, Chrono, ChronoReply, CollectPackage, CollectStatus, CollectSummary, Config, EepromSnapshot, MqttDiscovery, MqttTestReply, OkReply, OtaStatus,
   Release, Status, StoveModel, TechParams, TechWriteReply,
 } from '../src/api/types';
 
@@ -45,7 +45,7 @@ export const status = (): Status => ({
 export const config = (): Config => ({
   provisioned: true, click_available: true, wifi_ssid: 'maison', wifi_password_set: true, mqtt_password_set: true, mqtt_user_set: true,
   mqtt_host: '192.168.1.10', mqtt_port: 1883, mqtt_user: 'ha', mqtt_prefix: 'openxtraflame', mqtt_tls: false,
-  stove_type: 3, stove_name: 'Salon', ha_discovery: true, publish_interval_ms: 5000,
+  stove_type: 3, read_only_mode: READ_ONLY_MODE.off, stove_name: 'Salon', ha_discovery: true, publish_interval_ms: 5000,
   stove_types: [
     { id: 1, name: 'I_CALD', status: STOVE_TABLE_STATUS.moduleTable, models: [] },
     { id: 3, name: 'I_CANAL_2', status: STOVE_TABLE_STATUS.verified, models: ['Terry Plus'] },
@@ -89,6 +89,16 @@ const techParams = (prTable: boolean, prWrite: boolean): TechParams => ({
   base_addr: 0x40, count: 30, pr_table: prTable, pr_write: prWrite,
 } satisfies TechParams);
 
+/* Une collecte de donnees : les trois espaces, valeurs = adresse, sauf ce que changes impose (RAM) ; 0x11 sans reponse. */
+export const collection = (id: number, label: string, changes: Record<number, number> = {}): CollectSummary => ({
+  id, label, started_unix: 1798640021 + id * 600, uptime_s: 875, firmware: 'v0.1.0', stove_type: 'I_VENT', read_only: true,
+  spaces: Object.values(COLLECT_SPACE).map((space, s) => ({
+    space, read_loc: [0, 32, 33][s] ?? 0, complete: true, aborted: false, duration_ms: 91000, ok: 255, no_reply: 1, bad_checksum: 0, not_read: 0,
+    values: Array.from({ length: 256 }, (_, a) => (a === 0x11 ? null : s === 0 && a in changes ? changes[a] ?? null : a)),
+    doubtful: [],
+  })),
+} satisfies CollectSummary);
+
 /* Un champ numerique d'un corps JSON, lu sans assertion de type. */
 function field(body: unknown, key: string): number {
   const v: unknown = body && typeof body === 'object' ? Reflect.get(body, key) : undefined;
@@ -115,6 +125,7 @@ export interface FakeBox {
   routes: Route[];
   otaStates: OtaState[];         // les etats successifs que /ota/status rendra pendant un Pull
   stoveRefuses: boolean;         // les commandes du poele rendent 409
+  configSaveFails: boolean;      // POST /config.json rend 500 (NVS non ecrite)
   config: Partial<Config>;       // les champs que l'essai impose a /config.json
   offline: boolean;              // la carte ne repond plus (elle est sur le launcher)
   launcherInstalls: string;      // la version que le launcher laisse sur la carte (celle d'avant : il n'a pas pu)
@@ -133,14 +144,21 @@ export interface FakeBox {
   chronoHold: Promise<void> | null;  // POST /api/chrono : la reponse attend cette promesse
   chronoReadHold: Promise<void> | null;  // GET /api/chrono : la reponse attend cette promesse
   chronoLost: boolean;           // POST /api/chrono : la requete part, la reponse se perd (connexion tombee)
+  collections: CollectSummary[]; // les collectes gardees par le module
+  collectPolls: number;          // une collecte tourne : encore autant de lectures de /api/collect avant sa fin
+  collectLabel: string;          // l'etiquette de la collecte en cours
+  collectChanges: Record<number, number>;   // les valeurs RAM que la prochaine collecte lira autrement
+  collectBusy: boolean;          // POST /api/collect rend 409
+  collectHold: Promise<void> | null;  // GET /api/collect : la reponse attend cette promesse
   hit: (method: string, path: string) => Call[];
   fetch: typeof fetch;
 }
 
 export function fakeBox(): FakeBox {
   const box: FakeBox = {
-    mikrobus: true, click: click(), calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false, pullRefused: false, launcherInstalls: 'v0.2.0', config: {}, offline: false, stovePower: null,
+    mikrobus: true, click: click(), calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false, configSaveFails: false, pullRefused: false, launcherInstalls: 'v0.2.0', config: {}, offline: false, stovePower: null,
     stove: {}, prTable: true, prWrite: false, alarms: null, techFails: false, chronoFailed: 0, chronoNoPower: false, ductLoaded: true, ductReading: false, chronoHold: null, chronoReadHold: null, chronoLost: false, settingHold: null,
+    collections: [collection(0, 'Viviana 0')], collectPolls: 0, collectLabel: '', collectChanges: {}, collectBusy: false, collectHold: null,
     routes: [],
     hit: (method, path) => box.calls.filter(c => c.method === method && c.path === path),
     fetch: async (input, init) => {
@@ -171,7 +189,7 @@ export function fakeBox(): FakeBox {
       return { ...s, stove: { ...s.stove, ...box.stove } };
     } },
     { method: 'GET', path: '/config.json', reply: () => ({ ...config(), ...box.config, click_available: box.mikrobus }) },
-    { method: 'POST', path: '/config.json', reply: ok },
+    { method: 'POST', path: '/config.json', reply: ok, status: () => (box.configSaveFails ? 500 : 200) },
     { method: 'POST', path: '/reboot', reply: ok },
     { method: 'POST', path: '/factory', reply: ok },
     { method: 'POST', path: '/api/safe_mode', reply: ok },
@@ -195,6 +213,27 @@ export function fakeBox(): FakeBox {
     { method: 'GET', path: '/api/params/tech', reply: () => techParams(box.prTable, box.prWrite), status: () => (box.techFails ? 500 : 200) },
     { method: 'POST', path: '/api/params/tech/write', reply: c => ({ ok: true, addr: field(c.body, 'addr'), value: field(c.body, 'value') }) satisfies TechWriteReply },
     { method: 'GET', path: '/api/eeprom/snapshot', reply: () => ({ count: 256, ts: 1, eeprom: new Array<number>(256).fill(0) }) satisfies EepromSnapshot },
+    { method: 'GET', path: '/api/collect', reply: (): CollectStatus => {
+      if (box.collectPolls > 0 && --box.collectPolls === 0) {
+        const id = [0, 1, 2, 3].find(i => !box.collections.some(c => c.id === i)) ?? 0;
+        box.collections.push(collection(id, box.collectLabel, box.collectChanges));
+      }
+      const running = box.collectPolls > 0;
+      const summary = box.collections.map(c => ({ ...c, spaces: c.spaces.map(({ values: _v, doubtful: _d, ...s }) => s) }));
+      return { running, max: 4, spaces: 3, addresses: 256, error: COLLECT_ERROR.none, collections: summary,
+        ...(running ? { label: box.collectLabel, space_index: 1, space: COLLECT_SPACE.eeprom, done: 128 } : {}) };
+    }, wait: () => box.collectHold },
+    { method: 'POST', path: '/api/collect', reply: c => {
+      const label = textField(c.body, 'label');
+      field(c.body, 'client_unix');
+      if (box.collectBusy || box.collections.length >= 4) return { ok: false };   // refuse : rien ne demarre
+      box.collectLabel = label;
+      box.collectPolls = 2;
+      return { ok: true };
+    },
+      status: () => (box.collectBusy ? 409 : box.collections.length >= 4 ? HTTP_INSUFFICIENT_STORAGE : 200) },
+    { method: 'POST', path: '/api/collect/delete', reply: c => { const id = field(c.body, 'id'); box.collections = box.collections.filter(x => x.id !== id); return { ok: true }; } },
+    { method: 'GET', path: '/api/collect/package', reply: () => ({ format: 'openxtraflame-collect', format_version: 1, board: 'isno-super', firmware: 'v0.1.0', collections: box.collections }) satisfies CollectPackage },
     { method: 'GET', path: '/api/history/alarms', reply: () => box.alarms ?? [{ code: 16, ts_start: 1700000000, ts_end: 1700000600 }] satisfies AlarmEvent[] },
     { method: 'POST', path: '/api/maint/reset_service', reply: ok },
     { method: 'POST', path: '/api/maint/reset_cleaning', reply: ok },

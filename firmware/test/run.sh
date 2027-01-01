@@ -32,6 +32,12 @@ ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$here/../main" \
 ${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
     "$here/test_alarm_log.c" "$here/../main/alarm_log.c" -o "$out/test_alarm_log"
 "$out/test_alarm_log"
+${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
+    "$here/test_read_only.c" "$here/../main/read_only.c" -o "$out/test_read_only"
+"$out/test_read_only"
+${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
+    "$here/test_collect.c" "$here/../main/collect.c" "$here/../main/bus_scan.c" -o "$out/test_collect"
+"$out/test_collect"
 
 # L'APPEL, pas seulement la règle : la décision ne protège rien si le firmware
 # ne la consulte pas, ou la consulte avec un état faux. Chaque garde du
@@ -165,6 +171,85 @@ if grep -Eq "micronova\.h|uart|mn_do_transaction|mn_bus_exchange|mn_write|mn_enq
 fi
 [ "$sfail" -eq 0 ] && echo "appels : le balayage ne lit le poêle que par mn_scan_read, trame de lecture seule"
 [ "$sfail" -eq 0 ] || fail=1
+
+# Lecture seule (discussion #64) : la règle (read_only.c) ne protège rien si
+# l'écriture ne la consulte pas. Le dernier rempart est mn_do_transaction, par
+# où passe toute écriture ; mn_uart_send ne laisse partir que les trames de
+# lecture connues (routes de débogage comprises) ; les entrées refusent plus tôt.
+rfail=0
+rneed() { printf '%s\n' "$1" | grep -Fq -- "$2" || { echo "ÉCHEC : $3"; rfail=1; }; }
+tx=$(body "$mc" "static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_write)")
+rneed "$tx" "if (is_write && mn_read_only()) {" "mn_do_transaction envoie une écriture en lecture seule"
+# Le refus vient avant toute émission.
+[ -n "$tx" ] && [ "$(printf '%s\n' "$tx" | grep -nF "if (is_write && mn_read_only()) {" | cut -d: -f1)" -lt \
+                  "$(printf '%s\n' "$tx" | grep -nF "mn_bus_exchange(" | cut -d: -f1)" ] \
+    || { echo "ÉCHEC : mn_do_transaction émet avant le refus de lecture seule"; rfail=1; }
+send=$(body "$mc" "static bool mn_uart_send(const uint8_t *buf, size_t len, TickType_t wait)")
+rneed "$send" "if (mn_read_only() && !read_only_frame_allowed(buf, len)) {" "mn_uart_send émet une trame autre qu'une lecture en lecture seule"
+rneed "$(body "$mc" "static bool mn_bus_exchange(const uint8_t *tx, size_t tx_len, uint16_t reg_addr, uint8_t rx[2])")" \
+      "if (!mn_uart_send(tx, tx_len, pdMS_TO_TICKS(50))) return false;" "une trame refusée attend quand même sa réponse"
+rneed "$(body "$mc" "esp_err_t mn_write_register(mn_ram_addr_t addr, uint8_t value)")" \
+      "if (mn_read_only()) return ESP_ERR_NOT_ALLOWED;" "mn_write_register met une écriture en file en lecture seule"
+rneed "$(body "$mc" "static esp_err_t mn_run_request(stove_request_t request)")" \
+      "if (mn_read_only()) {" "une commande passe en lecture seule"
+rneed "$(body "$mc" "bool mn_command_would_write(stove_request_t request)")" \
+      "if (mn_read_only()) return false;" "la page offre des commandes en lecture seule"
+# Le seul uart_write_bytes hors de mn_uart_send (rafale de débogage) refuse d'abord.
+rneed "$(body "$mc" "char *mn_tx_self_check(void)" | sed -n 3p)" "if (mn_read_only()) return strdup(" "la rafale de débogage part en lecture seule"
+# La page web dit pourquoi, au lieu d'un échec muet.
+wu="$main/web_ui.c"
+rneed "$(body "$wu" "static esp_err_t handle_stove_cmd(httpd_req_t *req)")" \
+      "if (r == ESP_ERR_NOT_ALLOWED) return send_read_only(req);" "une commande refusée en lecture seule n'est pas expliquée"
+rneed "$(body "$wu" "static esp_err_t handle_chrono(httpd_req_t *req)")" \
+      "if (mn_read_only()) return send_read_only(req);" "le chrono s'enregistre en lecture seule"
+# La collecte ne touche le bus que par les balayages en lecture seule, et la
+# NVS seulement à la fin d'une collecte ou sur effacement demandé.
+cr="$main/collect_run.c"
+if grep -Eq "uart|mn_do_transaction|mn_bus_exchange|mn_write|mn_enqueue|mn_set_ram|mn_raw_tx|mn_addr_scan" "$cr"; then
+    echo "ÉCHEC : la collecte touche le bus autrement que par mn_bus_scan_run"; rfail=1
+fi
+[ "$(grep -c "nvs_set_blob" "$cr")" -eq 1 ] && body "$cr" "static void collect_task(void *arg)" | grep -Fq "nvs_set_blob(" \
+    || { echo "ÉCHEC : la collecte écrit en NVS ailleurs qu'à la fin de sa tâche"; rfail=1; }
+grep -Eq "collect_run\.h|collect_(start|task|delete)|nvs_set" "$mc" && { echo "ÉCHEC : la boucle maître connaît la collecte (NVS dans la boucle d'interrogation ?)"; rfail=1; }
+# Un réglage de lecture seule illisible ne la lève pas : seule une clé absente
+# suit la règle de mise à jour (read_only_mode_load, essayé dans test_read_only).
+cn="$(tr -d '\r' < "$main/config_nvs.c")"
+rneed "$cn" "ro_err == ESP_ERR_NVS_NOT_FOUND ? READ_ONLY_STORED_MISSING : READ_ONLY_STORED_UNREADABLE;" "une clé de lecture seule illisible passe pour absente"
+rneed "$cn" "cfg->read_only_mode = (uint8_t)read_only_mode_load(ro_stored, ro, cfg->provisioned);" "le réglage de lecture seule n'est pas relu par read_only_mode_load"
+# Ni des réglages qu'on ne peut pas ouvrir : avant de rendre l'erreur de
+# nvs_open, la lecture seule passe par la règle d'une clé illisible (ON).
+ld=$(body "$main/config_nvs.c" "esp_err_t config_nvs_load(app_config_t *cfg)" | tr -d '\r' \
+     | awk '/if \(err != ESP_OK\) \{/ {p=1} p{print} p&&/return err;/{exit}')
+rneed "$ld" "cfg->read_only_mode = (uint8_t)read_only_mode_load(READ_ONLY_STORED_UNREADABLE, 0, cfg->provisioned);" \
+      "des réglages NVS qu'on ne peut pas ouvrir lèvent la lecture seule enregistrée"
+# Son enregistrement raté n'est jamais un succès, ni pour config_nvs_save ni pour la page.
+sv=$(body "$main/config_nvs.c" "esp_err_t config_nvs_save(const app_config_t *cfg)" | tr -d '\r')
+rneed "$sv" "const esp_err_t ro_err = nvs_set_u8(h, KEY_READ_ONLY, cfg->read_only_mode);" "l'écriture de la lecture seule n'est pas vérifiée"
+rneed "$sv" "if (ro_err != ESP_OK) {" "un échec d'écriture de la lecture seule est rendu comme un succès"
+printf '%s\n' "$sv" | grep -Eq "^[[:space:]]*nvs_set_u8 ?\(h, KEY_READ_ONLY" && { echo "ÉCHEC : la lecture seule est écrite sans en garder le résultat"; rfail=1; }
+# Ses macros ont des lignes « } while(0) » : le corps va jusqu'à la « } » seule sur sa ligne.
+cp=$(tr -d '\r' < "$wu" | awk -v h="static esp_err_t handle_config_post(httpd_req_t *req)" 'index($0, h) == 1 {p=1} p{print} p&&/^}$/{exit}')
+rneed "$cp" "const esp_err_t saved = config_nvs_save(g_cfg);" "la page n'apprend pas l'échec d'enregistrement de la configuration"
+rneed "$cp" "if (saved != ESP_OK) {" "un enregistrement raté de la configuration est annoncé réussi"
+# Un échec de lecture NVS n'est jamais un emplacement libre (collect_pick_slot,
+# essayé dans test_collect) : seul ESP_ERR_NVS_NOT_FOUND dit « aucune collecte ».
+rneed "$(body "$cr" "static ns_state_t ns_open(nvs_handle_t *h)")" "if (err == ESP_ERR_NVS_NOT_FOUND) return NS_ABSENT;" "un échec d'ouverture NVS passe pour un magasin vide"
+fs=$(body "$cr" "static int free_slot(void)")
+rneed "$fs" "return collect_pick_slot(states);" "l'emplacement libre n'est pas choisi par collect_pick_slot"
+printf '%s\n' "$fs" | grep -Eq "return 0;" && { echo "ÉCHEC : free_slot rend l'emplacement 0 sans l'avoir lu"; rfail=1; }
+rneed "$(body "$cr" "static collect_slot_t slot_load(nvs_handle_t h, int slot, collect_record_t *out)")" \
+      ": err == ESP_ERR_NVS_NOT_FOUND ? COLLECT_READ_ABSENT" "un échec de lecture d'emplacement passe pour un emplacement vide"
+# Le paquet échoue plutôt que de taire une collecte : toutes relues avant le premier octet.
+pk=$(body "$wu" "static esp_err_t handle_collect_package(httpd_req_t *req)")
+rneed "$pk" "for (int i = 0; i < COLLECT_MAX && err == ESP_OK; i++) err = collect_slot_json(i, &parts[i]);" "le paquet ne relit pas chaque collecte avant d'envoyer"
+[ -n "$pk" ] && [ "$(printf '%s\n' "$pk" | grep -nF "collect_slot_json(" | head -n 1 | cut -d: -f1)" -lt \
+                  "$(printf '%s\n' "$pk" | grep -nF "httpd_resp_send_chunk(" | head -n 1 | cut -d: -f1)" ] \
+    || { echo "ÉCHEC : le paquet commence à partir avant d'avoir relu les collectes"; rfail=1; }
+printf '%s\n' "$pk" | grep -Fq "continue;" && { echo "ÉCHEC : le paquet saute une collecte qu'il n'a pas pu relire"; rfail=1; }
+# « Plein » (507) seulement quand les COLLECT_MAX sont pris, pas sur un manque de mémoire.
+rneed "$(body "$wu" "static esp_err_t handle_collect(httpd_req_t *req)")" "if (r == ESP_ERR_NVS_NOT_ENOUGH_SPACE) {" "un échec de démarrage est annoncé comme module plein"
+[ "$rfail" -eq 0 ] && echo "appels : lecture seule consultée avant toute écriture, la collecte n'écrit qu'en fin de tâche"
+[ "$rfail" -eq 0 ] || fail=1
 
 # L'historique d'alarmes du module passe par la règle des alarmes brèves
 # (alarm_log.c), appelée à chaque lecture du code d'alarme.

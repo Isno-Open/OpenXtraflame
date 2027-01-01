@@ -26,6 +26,7 @@
 #include "micronova.h"
 #include "stove_command.h"
 #include "bus_scan.h"
+#include "read_only.h"
 #include "config_nvs.h"
 #include "hardware_config.h"
 #include "alarm_history.h"
@@ -64,8 +65,14 @@ static void mn_rx_block(bool block)
 /* Émet sur le bus : broche de blocage HAUTE, write, attente de la fin
  * d'émission, broche BASSE. Avec une broche de blocage, on ne la relâche
  * qu'une fois l'émission vraiment finie (sinon l'écho passerait). */
-static void mn_uart_send(const uint8_t *buf, size_t len, TickType_t wait)
+static bool mn_uart_send(const uint8_t *buf, size_t len, TickType_t wait)
 {
+    /* Lecture seule : seules les trames de lecture connues partent, quelle que
+     * soit la route qui les demande (commandes, débogage). */
+    if (mn_read_only() && !read_only_frame_allowed(buf, len)) {
+        ESP_LOGW(TAG, "read only: frame of %u bytes (0x%02X) not sent", (unsigned)len, len ? buf[0] : 0);
+        return false;
+    }
     mn_rx_block(true);
     uart_write_bytes(STOVE_UART_NUM, (const char *)buf, len);
     if (uart_wait_tx_done(STOVE_UART_NUM, wait) == ESP_ERR_TIMEOUT
@@ -73,6 +80,7 @@ static void mn_uart_send(const uint8_t *buf, size_t len, TickType_t wait)
         uart_wait_tx_done(STOVE_UART_NUM, pdMS_TO_TICKS(2000));
     }
     mn_rx_block(false);
+    return true;
 }
 
 extern EventGroupHandle_t app_event_group;
@@ -95,6 +103,20 @@ static volatile bool mn_alarm_seen = false;
 /* Reference to app config for pellet kg calc (=set once at boot) */
 static const app_config_t *mn_cfg_ref = NULL;
 void mn_set_config_ref(const void *cfg) { mn_cfg_ref = (const app_config_t *)cfg; }
+
+/* Lecture seule en vigueur (read_only.h). Sans réglage connu : active. Sur
+ * Black Label le type vient de secret1, il n'y a pas de choix à attendre. */
+bool mn_read_only(void)
+{
+    if (mn_cfg_ref == NULL) return true;
+#ifdef TARGET_BLACKLABEL
+    const bool selectable = false;
+#else
+    const bool selectable = true;
+#endif
+    return read_only_effective(mn_cfg_ref->read_only_mode, selectable,
+                               stove_map_type_valid((int)mn_cfg_ref->stove_type));
+}
 
 /* Détection modèle stove - Phase 3.
  * Lit stove_model + matricola depuis partition secret1 (=préservée fabrication
@@ -207,6 +229,8 @@ static uint8_t mn_write_pending[MN_RAM_MAX];
 esp_err_t mn_write_register(mn_ram_addr_t addr, uint8_t value)
 {
     if (addr >= MN_RAM_MAX) return ESP_ERR_INVALID_ARG;
+    /* Lecture seule : refusée avant la file, la mémoire des registres garde la valeur lue. */
+    if (mn_read_only()) return ESP_ERR_NOT_ALLOWED;
     if (!mn_enqueue_write((uint16_t)addr, value)) {
         ESP_LOGW(TAG, "write queue full, dropped [0x%02x] = 0x%02x", addr, value);
         return ESP_ERR_NO_MEM;   /* jamais un succès pour une écriture perdue */
@@ -248,6 +272,10 @@ static esp_err_t mn_run_request_locked(stove_request_t request);
 
 static esp_err_t mn_run_request(stove_request_t request)
 {
+    if (mn_read_only()) {
+        ESP_LOGW(TAG, "read only: command refused");
+        return ESP_ERR_NOT_ALLOWED;
+    }
     if (mn_cmd_mutex == NULL || xSemaphoreTake(mn_cmd_mutex, pdMS_TO_TICKS(1000)) != pdTRUE) {
         ESP_LOGW(TAG, "command lock unavailable, refused");
         return ESP_ERR_INVALID_STATE;
@@ -279,6 +307,7 @@ static mn_cmd_view_t mn_cmd_view(void)
 
 bool mn_command_would_write(stove_request_t request)
 {
+    if (mn_read_only()) return false;   /* la page n'offre aucune commande */
     if (mn_cmd_mutex == NULL || xSemaphoreTake(mn_cmd_mutex, pdMS_TO_TICKS(50)) != pdTRUE) return false;
     const mn_cmd_view_t v = mn_cmd_view();
     const bool writes = stove_plan(request, &mn_stove_map()->switching, v.known, v.state, v.pending).kind == STOVE_PLAN_WRITE;
@@ -887,7 +916,7 @@ static bool mn_bus_exchange(const uint8_t *tx, size_t tx_len, uint16_t reg_addr,
     const uint8_t loc  = tx[0];
     const uint8_t addr = tx[1];
     uart_flush(STOVE_UART_NUM);
-    mn_uart_send(tx, tx_len, pdMS_TO_TICKS(50));
+    if (!mn_uart_send(tx, tx_len, pdMS_TO_TICKS(50))) return false;
 
     /* Lecture d'abord des 2 octets. Si les 2 premiers ressemblent à un écho
      * [loc, addr], on lit 2 octets de plus pour obtenir la vraie réponse. */
@@ -927,6 +956,13 @@ static bool mn_bus_exchange(const uint8_t *tx, size_t tx_len, uint16_t reg_addr,
 static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_write)
 {
     bool is_write = (cmd & 0x80) != 0;
+    /* Toute écriture vers le poêle passe ici : en lecture seule, elle ne part
+     * pas (discussion #64). Les routes la refusent déjà plus tôt, avec un
+     * message ; ceci est le dernier rempart. */
+    if (is_write && mn_read_only()) {
+        ESP_LOGW(TAG, "read only: write reg=0x%03X not sent", reg_addr);
+        return false;
+    }
     uint8_t bank  = (reg_addr >> 8) & 0x1F;
     uint8_t addr  = reg_addr & 0xFF;
     /* Micronova opcodes (loc = (source << 5) | banque, bus_scan.h) :
@@ -1080,7 +1116,10 @@ static bus_scan_cell_t mn_scan_read(bus_scan_space_t space, uint8_t addr)
     return bus_scan_decode(loc, addr, rx, got);
 }
 
-char *mn_bus_scan(bus_scan_space_t space)
+/* Balayage d'un espace par la tâche maître, attendu jusqu'au bout. NULL si un
+ * balayage tourne déjà. Le résultat reste dans mn_scan jusqu'au suivant :
+ * l'appelant tient bus_scan_claim. */
+const bus_scan_t *mn_bus_scan_run(bus_scan_space_t space)
 {
     if (mn_scan_done == NULL || mn_scan_active) return NULL;
     bus_scan_reset(&mn_scan, space);
@@ -1097,7 +1136,19 @@ char *mn_bus_scan(bus_scan_space_t space)
     ESP_LOGI(TAG, "scan %s: %u addresses in %lld ms%s", bus_scan_space_name(space),
              (unsigned)mn_scan.next, (long long)mn_scan.duration_ms,
              mn_scan.aborted ? " (aborted: stove silent)" : "");
-    return bus_scan_json(&mn_scan);
+    return &mn_scan;
+}
+
+/* Adresses déjà lues par le balayage en cours (avancement de la collecte). */
+int mn_bus_scan_progress(void)
+{
+    return mn_scan_active ? (int)mn_scan.next : 0;
+}
+
+char *mn_bus_scan(bus_scan_space_t space)
+{
+    const bus_scan_t *s = mn_bus_scan_run(space);
+    return s ? bus_scan_json(s) : NULL;
 }
 
 static void mn_slave_task(void *arg)
@@ -1412,6 +1463,7 @@ char *mn_raw_tx(const char *tx_hex, int timeout_ms)
 
 char *mn_raw_tx_ex(const char *tx_hex, int timeout_ms, bool wrap_slip)
 {
+    if (mn_read_only()) return strdup("{\"ok\":false,\"error\":\"read only: the module sends no frame but reads\"}");
     if (!tx_hex) return NULL;
     if (timeout_ms < 50) timeout_ms = 50;
     if (timeout_ms > 5000) timeout_ms = 5000;
@@ -1476,6 +1528,7 @@ char *mn_raw_tx_ex(const char *tx_hex, int timeout_ms, bool wrap_slip)
 
 char *mn_tx_self_check(void)
 {
+    if (mn_read_only()) return strdup("{\"ok\":false,\"error\":\"read only: the module sends no frame but reads\"}");
     mn_sniffer_pause = true;
     vTaskDelay(pdMS_TO_TICKS(150));
 
@@ -1641,6 +1694,8 @@ char *mn_reconfig_uart_ex(int baud, int rx_inv, int tx_inv, int stop_bits)
 
 char *mn_addr_scan(uint8_t opcode, uint8_t start, uint8_t end, int per_addr_ms)
 {
+    if (mn_read_only() && !read_only_frame_allowed((const uint8_t[2]){ opcode, start }, 2))
+        return strdup("{\"ok\":false,\"error\":\"read only: only read opcodes 0x00, 0x20 and 0x21\"}");
     if (per_addr_ms < 30)  per_addr_ms = 30;
     if (per_addr_ms > 500) per_addr_ms = 500;
     if (end < start) { uint8_t t = start; start = end; end = t; }

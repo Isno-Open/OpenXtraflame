@@ -5,13 +5,16 @@ import { json, post } from '#isno-ui/lib/http';
 import { OTA_RELEASES_URL } from '../ota';
 import type { StoveCommand, StoveSetting } from '../domain';
 import type {
-  AccessPoint, AlarmEvent, BusDump, ClickCatalog, ClickStatus, Chrono, ChronoProgramUpdate, ChronoReply, Config, ConfigUpdate, EepromSnapshot,
+  AccessPoint, AlarmEvent, BusDump, ClickCatalog, ClickStatus, Chrono, ChronoProgramUpdate, ChronoReply, CollectPackage, CollectStatus, Config, ConfigUpdate, EepromSnapshot,
   MqttDiscovery, MqttTestReply, MqttTestRequest, OkReply, OtaStatus, Release, Status, TechParams, TechWriteReply,
 } from './types';
 
 /* Le rejet d'un appel quand la connexion tombe sans reponse (le module redemarre, le Wi-Fi saute) : pas un code
    HTTP. */
 export const CONNECTION_LOST = 0;
+
+/* Le paquet des collectes, a telecharger tel quel (lien de la page) : le module le sert en piece jointe. */
+export const COLLECT_PACKAGE_URL = '/api/collect/package';
 
 /* Avancement d'un envoi : la part envoyee, entre 0 et 1. */
 export type UploadProgress = (fraction: number) => void;
@@ -76,6 +79,12 @@ const api = {
   orderClick: (order: string, value: string): Promise<ClickStatus> => post<ClickStatus>('/api/click', { order, value }),
   /* Le module lit la liste chez GitHub : quelques secondes. */
   clickCatalog: (): Promise<ClickCatalog> => json<ClickCatalog>('/api/click/catalog'),
+
+  /* Collecte de donnees d'un poele non documente : refus 409 (occupe), 507 (plein), 400 (etiquette). */
+  collect: (): Promise<CollectStatus> => json<CollectStatus>('/api/collect'),
+  startCollect: (label: string, clientUnix: number): Promise<OkReply> => post<OkReply>('/api/collect', { label, client_unix: clientUnix }),
+  deleteCollect: (id: number): Promise<OkReply> => post<OkReply>('/api/collect/delete', { id }),
+  collectPackage: (): Promise<CollectPackage> => json<CollectPackage>(COLLECT_PACKAGE_URL),
 
   busFrames: (): Promise<BusDump> => json<BusDump>('/debug/uart'),
   firmwareLog: (): Promise<string> => fetch('/debug/logs').then(r => (r.ok ? r.text() : Promise.reject(r.status))),

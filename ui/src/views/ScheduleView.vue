@@ -252,6 +252,7 @@ onUnmounted(leave);
 <template>
   <OpCard :title="duct ? t('Chrono du canal {0}', duct) : t('Chrono programmateur hebdo')"
           :sub="duct ? t('Quand la ventilation du canal {0} fonctionne. Programmes lus dans le poêle : pour l\'instant ils se règlent à la télécommande.', duct) : t('Les programmes enregistrés sont écrits dans le poêle.')">
+    <p v-if="state.status?.stove.read_only" class="hint">{{ t('Lecture seule : les programmes sont affichés, rien ne s\'écrit dans le poêle.') }}</p>
     <!-- chrono_supported vaut pour le chrono du poele ; celui d'un canal est declare a part (chrono_ducts). -->
     <p v-if="!duct && state.status?.stove.chrono_supported === false" class="hint">{{ t('Les programmes horaires ne sont pas déclarés pour ce type de poêle : rien ne s\'y écrit.') }}</p>
     <p v-else-if="!programs" class="hint">{{ t('Chargement...') }}</p>
@@ -332,7 +333,8 @@ onUnmounted(leave);
       </section>
     </div>
 
-    <footer v-if="duct || state.status?.stove.chrono_supported !== false" class="savebar">
+    <!-- Un canal n'a que des lectures dans sa barre (relire, age) : elle reste en lecture seule du module. -->
+    <footer v-if="duct || (state.status?.stove.chrono_supported !== false && !state.status?.stove.read_only)" class="savebar">
       <span class="state" :class="{ pending: changes > 0 }" role="status">
         {{ readOnly ? (reading ? t('Lecture du poêle...') : [t('Lecture seule'), ageText].filter(Boolean).join(' · ')) : result || (changes > 0 ? t('{0} modifications non enregistrées', changes) : t('Aucune modification')) }}
       </span>

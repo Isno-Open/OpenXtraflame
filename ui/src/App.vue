@@ -52,6 +52,10 @@ onMounted(async () => {
   <div class="page">
     <AppHeader :theme="theme" @toggle-theme="chooseTheme(theme === THEME.dark ? THEME.light : THEME.dark)" />
     <OpNotice v-if="state.offline">{{ t('Module injoignable : nouvelle tentative toutes les 5 s.') }}<template v-if="lastOkTime"> {{ t('Affiché : l\'état de {0}.', lastOkTime) }}</template></OpNotice>
+    <!-- Lecture seule (discussion #64) : rien ne part vers le poele, et les valeurs lues avec la table par defaut
+         peuvent etre fausses sur un poele non documente. -->
+    <OpNotice v-if="state.status?.stove.read_only">{{ t('Lecture seule : le module n\'écrit rien dans le poêle. Les valeurs affichées peuvent être fausses si le poêle n\'est pas documenté.') }}
+      <a :href="`#${TAB.system}/${SECTION.bus}`">{{ t('Collecte de données') }}</a></OpNotice>
     <OpTabs :tabs="tabs" :active="route.tab" :bottom-limit="5" @choose="id => navigate(id)" />
     <main class="content">
       <OpSubtabs v-if="subtabs.length > 1" :items="subtabs" :active="section" @choose="id => navigate(`${route.tab}/${id}`)" />

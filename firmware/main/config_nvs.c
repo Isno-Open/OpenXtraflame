@@ -5,6 +5,7 @@
 #include <string.h>
 #include "config_nvs.h"
 #include "card_code.h"
+#include "read_only.h"
 #include "nvs_flash.h"
 #include "nvs.h"
 #include "esp_log.h"
@@ -27,6 +28,7 @@
 #define KEY_STOVE_NAME        "sname"
 #define KEY_HA_DISCOVERY      "ha_disc"
 #define KEY_PUBLISH_INTERVAL  "pub_ms"
+#define KEY_READ_ONLY         "ro_mode"
 
 static const char *TAG = "CFG";
 
@@ -49,6 +51,7 @@ void config_nvs_defaults(app_config_t *cfg)
     cfg->maint_cleaning_starts_threshold  = 100;
     cfg->maint_cleaning_starts_at_reset   = 0;
     cfg->safe_mode_next_boot  = false;
+    cfg->read_only_mode       = READ_ONLY_AUTO;
 #ifdef TARGET_BLACKLABEL
     cfg->tc2_username[0] = '\0';
     cfg->tc2_password[0] = '\0';
@@ -104,6 +107,9 @@ esp_err_t config_nvs_load(app_config_t *cfg)
     }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "nvs_open failed: %s", esp_err_to_name(err));
+        /* Réglages illisibles : la lecture seule enregistrée est peut-être ON.
+         * Comme pour une clé illisible, elle reste active. */
+        cfg->read_only_mode = (uint8_t)read_only_mode_load(READ_ONLY_STORED_UNREADABLE, 0, cfg->provisioned);
         return err;
     }
 
@@ -163,6 +169,16 @@ esp_err_t config_nvs_load(app_config_t *cfg)
     nvs_get_u16(h, "m_cln_th",  &cfg->maint_cleaning_starts_threshold);
     nvs_get_u16(h, "m_cln_r",   &cfg->maint_cleaning_starts_at_reset);
     if (nvs_get_u8(h, "safe_next", &u8) == ESP_OK) cfg->safe_mode_next_boot = (u8 != 0);
+    /* Sans la clé : un module déjà provisionné vient d'une version sans lecture
+     * seule et garde ses commandes ; un module neuf suit le type (AUTO). Une clé
+     * illisible ou hors des valeurs connues laisse la lecture seule active. */
+    {
+        uint8_t ro = 0;
+        const esp_err_t ro_err = nvs_get_u8(h, KEY_READ_ONLY, &ro);
+        const read_only_stored_t ro_stored = ro_err == ESP_OK ? READ_ONLY_STORED_OK
+            : ro_err == ESP_ERR_NVS_NOT_FOUND ? READ_ONLY_STORED_MISSING : READ_ONLY_STORED_UNREADABLE;
+        cfg->read_only_mode = (uint8_t)read_only_mode_load(ro_stored, ro, cfg->provisioned);
+    }
 #ifdef TARGET_BLACKLABEL
     {
         size_t sz;
@@ -322,6 +338,9 @@ esp_err_t config_nvs_save(const app_config_t *cfg)
     nvs_set_u16(h, "m_cln_th", cfg->maint_cleaning_starts_threshold);
     nvs_set_u16(h, "m_cln_r",  cfg->maint_cleaning_starts_at_reset);
     nvs_set_u8 (h, "safe_next", cfg->safe_mode_next_boot ? 1 : 0);
+    /* La lecture seule protège le poêle : son écriture ratée n'est jamais un
+     * succès, sinon le réglage annoncé enregistré reviendrait au redémarrage. */
+    const esp_err_t ro_err = nvs_set_u8(h, KEY_READ_ONLY, cfg->read_only_mode);
 #ifdef TARGET_BLACKLABEL
     nvs_set_str(h, "tc2_user", cfg->tc2_username);
     nvs_set_str(h, "tc2_pwd",  cfg->tc2_password);
@@ -338,6 +357,10 @@ esp_err_t config_nvs_save(const app_config_t *cfg)
 
     err = nvs_commit(h);
     nvs_close(h);
+    if (ro_err != ESP_OK) {
+        ESP_LOGE(TAG, "read-only setting not saved: %s", esp_err_to_name(ro_err));
+        return ro_err;
+    }
     return err;
 }
 

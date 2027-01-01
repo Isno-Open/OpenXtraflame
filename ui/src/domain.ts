@@ -37,6 +37,20 @@ export type StoveCommand = ValueOf<typeof STOVE_COMMAND>;
 export const STOVE_SETTING = { setpoint: 'setpoint', power: 'power' } as const;
 export type StoveSetting = ValueOf<typeof STOVE_SETTING>;
 
+/* Lecture seule du module (champ read_only_mode de /config.json) : read_only_mode_t de firmware/main/read_only.h.
+   auto : active tant qu'aucun type de poele n'est choisi. */
+export const READ_ONLY_MODE = { auto: 0, on: 1, off: 2 } as const;
+export type ReadOnlyMode = ValueOf<typeof READ_ONLY_MODE>;
+/* Espaces d'une collecte de donnees, dans l'ordre du firmware (bus_scan_space_t, space_names de bus_scan.c). */
+export const COLLECT_SPACE = { ram: 'ram', eeprom: 'eeprom', eepromBank1: 'eeprom_bank1' } as const;
+export type CollectSpace = ValueOf<typeof COLLECT_SPACE>;
+/* Dernier echec d'une collecte (champ error de /api/collect, collect_run.c). */
+export const COLLECT_ERROR = { none: '', busy: 'busy', stoveSilent: 'stove_silent', saveFailed: 'save_failed' } as const;
+export type CollectError = ValueOf<typeof COLLECT_ERROR>;
+/* Refus d'un depart de collecte : 409 (une collecte ou un balayage tourne), 507 (les collectes gardees sont au
+   maximum, aucune n'est remplacee). */
+export const HTTP_INSUFFICIENT_STORAGE = 507;
+
 /* Etats de /ota/status (champ state) : ota_state_t de firmware/main/ota.h. */
 export const OTA_STATE = { idle: 0, receiving: 1, verifying: 2, applying: 3, rebooting: 4, failed: 99 } as const;
 export type OtaState = ValueOf<typeof OTA_STATE>;
