@@ -125,6 +125,7 @@ export interface FakeBox {
   routes: Route[];
   otaStates: OtaState[];         // les etats successifs que /ota/status rendra pendant un Pull
   stoveRefuses: boolean;         // les commandes du poele rendent 409
+  configSaveFails: boolean;      // POST /config.json rend 500 (NVS non ecrite)
   config: Partial<Config>;       // les champs que l'essai impose a /config.json
   offline: boolean;              // la carte ne repond plus (elle est sur le launcher)
   launcherInstalls: string;      // la version que le launcher laisse sur la carte (celle d'avant : il n'a pas pu)
@@ -155,7 +156,7 @@ export interface FakeBox {
 
 export function fakeBox(): FakeBox {
   const box: FakeBox = {
-    mikrobus: true, click: click(), calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false, pullRefused: false, launcherInstalls: 'v0.2.0', config: {}, offline: false, stovePower: null,
+    mikrobus: true, click: click(), calls: [], unknown: [], otaStates: [OTA_STATE.receiving, OTA_STATE.verifying, OTA_STATE.rebooting], stoveRefuses: false, configSaveFails: false, pullRefused: false, launcherInstalls: 'v0.2.0', config: {}, offline: false, stovePower: null,
     stove: {}, prTable: true, prWrite: false, alarms: null, techFails: false, chronoFailed: 0, chronoNoPower: false, ductLoaded: true, ductReading: false, chronoHold: null, chronoReadHold: null, chronoLost: false, settingHold: null,
     collections: [collection(0, 'Viviana 0')], collectPolls: 0, collectLabel: '', collectChanges: {}, collectBusy: false, collectHold: null,
     routes: [],
@@ -188,7 +189,7 @@ export function fakeBox(): FakeBox {
       return { ...s, stove: { ...s.stove, ...box.stove } };
     } },
     { method: 'GET', path: '/config.json', reply: () => ({ ...config(), ...box.config, click_available: box.mikrobus }) },
-    { method: 'POST', path: '/config.json', reply: ok },
+    { method: 'POST', path: '/config.json', reply: ok, status: () => (box.configSaveFails ? 500 : 200) },
     { method: 'POST', path: '/reboot', reply: ok },
     { method: 'POST', path: '/factory', reply: ok },
     { method: 'POST', path: '/api/safe_mode', reply: ok },

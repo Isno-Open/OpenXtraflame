@@ -176,7 +176,7 @@ turns off ten minutes after the stove; an alarm keeps it on.
 [OpenIsnoClick](https://github.com/Isno-Open/OpenIsnoClick/tree/main/screens/openxtraflame); here, `firmware/main/entities.c` only
 gives the value of each item of [entities.yaml](entities.yaml).
 
-The Super's LED follows the same code as the ISNO launcher and OpenProfalux: steady magenta, no Wi-Fi configured; blinking blue,
+The LED of the Super and the one on the ISNO Link kit's ATOM Lite follow the same code as the ISNO launcher and OpenProfalux: steady magenta, no Wi-Fi configured; blinking blue,
 connecting; steady blue, connected. Red alone is the board without software.
 
 ## Architecture

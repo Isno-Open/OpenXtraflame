@@ -98,6 +98,10 @@ led_color_t led_color_at(led_look_t look, uint32_t now_ms);
  */
 uint32_t led_duty(bool lit, unsigned brightness_pct, bool active_high, uint32_t duty_full);
 
+/* Les octets d'une LED adressable (SK6812, WS2812) : vert, rouge, bleu, dans l'ordre ou la puce les lit. */
+#define LED_PIXEL_BYTES 3
+void led_pixel(led_color_t color, const unsigned brightness_pct[LED_CH_COUNT], uint8_t out[LED_PIXEL_BYTES]);
+
 /* Pour les journaux. Ne jamais s'en servir pour decider. */
 const char *led_status_str(led_status_t status);
 

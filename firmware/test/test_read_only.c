@@ -21,6 +21,8 @@ int main(void)
     CHECK(read_only_mode_load(READ_ONLY_STORED_OK, READ_ONLY_MODE_COUNT, true) == READ_ONLY_ON, "réglage hors valeurs lève la lecture seule");
     CHECK(read_only_mode_load(READ_ONLY_STORED_OK, 0xFF, true) == READ_ONLY_ON, "réglage 0xFF lève la lecture seule");
     CHECK(read_only_mode_load(READ_ONLY_STORED_UNREADABLE, READ_ONLY_OFF, true) == READ_ONLY_ON, "clé illisible lève la lecture seule");
+    /* Réglages qu'on ne peut pas ouvrir : provisioned garde sa valeur par défaut (faux). */
+    CHECK(read_only_mode_load(READ_ONLY_STORED_UNREADABLE, 0, false) == READ_ONLY_ON, "réglages illisibles sur un module neuf : lecture seule levée");
 
     /* AUTO : actif tant qu'aucun type n'est choisi, seulement là où le type se choisit. */
     CHECK(read_only_effective(READ_ONLY_AUTO, true, false), "auto sans type choisi laisse écrire");

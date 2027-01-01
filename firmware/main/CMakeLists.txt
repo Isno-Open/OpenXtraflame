@@ -130,6 +130,7 @@ idf_component_register(
         esp_driver_uart
         esp_driver_gpio
         esp_driver_ledc
+        esp_driver_rmt
         esp_timer
         espressif__cjson
         openisnoclick        # carte Click du mikroBUS (sous-module click/)

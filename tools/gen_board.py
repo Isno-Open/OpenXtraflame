@@ -82,15 +82,45 @@ def load(path):
 
 
 # Les sortes de LED RGB que ce firmware sait piloter (`ui.led_rgb_kind`), et la macro
-# qui la nomme. Une autre sorte (adressable, WS2812) est refusee, pas ignoree.
-LED_RGB_KINDS = {"discrete": "STATUS_LED_KIND_RGB_DISCRETE"}
+# qui la nomme. `discrete` : une broche par canal (`ui.led_rgb`). `addressable` : une SK6812 ou une
+# WS2812, une seule broche de donnees (`ui.led_rgb_data`), sans polarite. Une autre sorte est refusee.
+LED_RGB_ADDRESSABLE = "addressable"
+LED_RGB_KINDS = {"discrete": "STATUS_LED_KIND_RGB_DISCRETE", LED_RGB_ADDRESSABLE: "STATUS_LED_KIND_RGB_ADDRESSABLE"}
 LED_CHANNELS = ("red", "green", "blue")
+
+
+def _led_brightness(d):
+    bright = d["ui"].get("led_brightness_pct")
+    if not isinstance(bright, dict) or sorted(bright) != sorted(LED_CHANNELS) or not all(
+            isinstance(bright[c], int) and not isinstance(bright[c], bool) and 0 <= bright[c] <= 100
+            for c in LED_CHANNELS):
+        raise SystemExit("%s : ui.led_brightness_pct doit donner un entier de 0 a 100 par canal, pas %r"
+                         % (d["id"], bright))
+    return bright
+
+
+def led_rgb_data(d):
+    """La broche de donnees d'une LED adressable, verifiee, ou -1 si la carte n'en a pas."""
+    ui = d.get("ui", {})
+    if ui.get("led_rgb_kind") != LED_RGB_ADDRESSABLE:
+        if "led_rgb_data" in ui:
+            raise SystemExit("%s : ui.led_rgb_data ne vaut que pour une LED %s" % (d["id"], LED_RGB_ADDRESSABLE))
+        return -1
+    pin = ui.get("led_rgb_data")
+    if not isinstance(pin, int) or isinstance(pin, bool) or pin < 0:
+        raise SystemExit("%s : ui.led_rgb_data doit donner la broche de donnees, pas %r" % (d["id"], pin))
+    for k in ("led_rgb", "led_active_high", "led"):
+        if k in ui:
+            raise SystemExit("%s : ui.%s n'a pas de sens pour une LED %s" % (d["id"], k, LED_RGB_ADDRESSABLE))
+    return pin
 
 
 def led_rgb(d):
     """La LED RGB declaree (`ui.led_rgb`), verifiee : (sorte, {canal: broche},
     {canal: luminosite %}, active_high), ou None si la carte n'en a pas."""
     ui = d.get("ui", {})
+    if led_rgb_data(d) >= 0:
+        return LED_RGB_KINDS[LED_RGB_ADDRESSABLE], {c: -1 for c in LED_CHANNELS}, _led_brightness(d), True
     rgb = ui.get("led_rgb")
     if rgb is None:
         for k in ("led_rgb_kind", "led_brightness_pct"):
@@ -103,15 +133,10 @@ def led_rgb(d):
     if len(set(rgb.values())) != len(LED_CHANNELS):
         raise SystemExit("%s : ui.led_rgb donne deux couleurs a la meme broche (%r)" % (d["id"], rgb))
     kind = ui.get("led_rgb_kind")
-    if kind not in LED_RGB_KINDS:
+    if kind not in LED_RGB_KINDS or kind == LED_RGB_ADDRESSABLE:
         raise SystemExit("%s : ui.led_rgb_kind %r inconnu (attendu : %s)"
                          % (d["id"], kind, ", ".join(sorted(LED_RGB_KINDS))))
-    bright = ui.get("led_brightness_pct")
-    if not isinstance(bright, dict) or sorted(bright) != sorted(LED_CHANNELS) or not all(
-            isinstance(bright[c], int) and not isinstance(bright[c], bool) and 0 <= bright[c] <= 100
-            for c in LED_CHANNELS):
-        raise SystemExit("%s : ui.led_brightness_pct doit donner un entier de 0 a 100 par canal, pas %r"
-                         % (d["id"], bright))
+    bright = _led_brightness(d)
     if not isinstance(ui.get("led_active_high"), bool):
         raise SystemExit("%s : ui.led_active_high manque ou n'est pas un booleen" % d["id"])
     if "led" in ui and ui["led"] not in rgb.values():
@@ -197,6 +222,8 @@ def header(d):
         " * canal, en pourcentage. */",
         "#define STATUS_LED_KIND_NONE          0",
         "#define STATUS_LED_KIND_RGB_DISCRETE  1",
+        "#define STATUS_LED_KIND_RGB_ADDRESSABLE 2",
+        "#define STATUS_LED_PIN_DATA           %s" % _gpio(led_rgb_data(d)),
         "#define STATUS_LED_RGB_KIND           %s" % (rgb[0] if rgb else "STATUS_LED_KIND_NONE"),
     ]
     for c in LED_CHANNELS:
