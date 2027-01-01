@@ -49,7 +49,7 @@ Fields :
 
 ### `<prefix>/cmd/on`
 
-Payload : ignoré. Envoie ON : write `0x21` = `0x01`.
+Payload `0` : éteint (c'est ce que publie l'interrupteur marche/arrêt de Home Assistant pour OFF). Tout autre payload, vide compris : allume.
 
 ### `<prefix>/cmd/off`
 
