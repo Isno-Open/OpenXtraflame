@@ -41,6 +41,9 @@ ${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
 ${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
     "$here/test_duct.c" "$here/../main/duct.c" -o "$out/test_duct"
 "$out/test_duct"
+${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
+    "$here/test_ha_text.c" "$here/../main/ha_text.c" -o "$out/test_ha_text"
+"$out/test_ha_text"
 
 # L'APPEL, pas seulement la règle : la décision ne protège rien si le firmware
 # ne la consulte pas, ou la consulte avec un état faux. Chaque garde du
@@ -330,4 +333,51 @@ if grep -nE "COMMAND +\"?python3?\b" "$main/CMakeLists.txt"; then
 else
     echo "appels : les outils de configuration passent par le Python d'ESP-IDF"
 fi
+
+# L'interrupteur marche/arrêt de Home Assistant publie "1" et "0" sur /cmd/on :
+# la commande suit stove_request_from_cmd_on (essayée dans test_stove_command),
+# sinon l'arrêt depuis Home Assistant rallume le poêle.
+hc=$(body "$main/mqtt_bridge.c" "static void handle_command(const char *topic, size_t tlen," | tr -d '\r')
+if printf '%s\n' "$hc" | grep -Fq "if (stove_request_from_cmd_on(data, dlen) == STOVE_REQUEST_OFF) mn_turn_off();" \
+   && ! printf '%s\n' "$hc" | grep -Eq 'strstr\(topic, "/cmd/on"\)\) *\{ *mn_turn_on\(\)'; then
+    echo "appels : /cmd/on éteint sur \"0\" (interrupteur de Home Assistant)"
+else
+    echo "ÉCHEC : /cmd/on allume quel que soit le contenu : l'arrêt depuis Home Assistant rallume le poêle"; fail=1
+fi
+
+# Découverte Home Assistant (ha_text.h) : Home Assistant 2026.4 ne lit plus
+# object_id, l'entity_id d'une entité neuve vient de default_entity_id ; le
+# unique_id porte l'id du module (deux poêles, un seul Home Assistant) ; les
+# noms viennent de ha_text, dans la langue choisie, jamais écrits en dur.
+hfail=0
+hneed() { printf '%s\n' "$1" | grep -Fq -- "$2" || { echo "ÉCHEC : $3"; hfail=1; }; }
+mb="$main/mqtt_bridge.c"
+mbt="$(tr -d '\r' < "$mb")"
+pd=$(body "$mb" "static void publish_disco(const char *component, const char *obj_id, cJSON *payload)" | tr -d '\r')
+hneed "$pd" 'snprintf(uid, sizeof(uid), "%s_%s", device_id, obj_id);' "le unique_id n'a pas l'id du module"
+hneed "$pd" 'cJSON_AddStringToObject(payload, "unique_id",          uid);' "le unique_id publié n'est pas celui du module"
+hneed "$pd" 'cJSON_AddStringToObject(payload, "default_entity_id",  eid);' "la découverte ne donne pas default_entity_id"
+hneed "$pd" 'snprintf(eid, sizeof(eid), "%s.%s_%s", component, entity_slug, obj_id);' "default_entity_id n'est pas <composant>.<poêle>_<clé>"
+# L'ancienne adresse est vidée avant la publication à la nouvelle.
+old_at=$(printf '%s\n' "$pd" | grep -nF "disco_topic(topic, sizeof(topic), component, obj_id, true);" | head -1 | cut -d: -f1)
+clr_at=$(printf '%s\n' "$pd" | grep -nF 'esp_mqtt_client_publish(client, topic, "", 0, 1, 1);' | head -1 | cut -d: -f1)
+new_at=$(printf '%s\n' "$pd" | grep -nF "disco_topic(topic, sizeof(topic), component, obj_id, false);" | head -1 | cut -d: -f1)
+pub_at=$(printf '%s\n' "$pd" | grep -nF "esp_mqtt_client_publish(client, topic, json," | head -1 | cut -d: -f1)
+[ -n "$old_at" ] && [ -n "$clr_at" ] && [ -n "$new_at" ] && [ -n "$pub_at" ] \
+    && [ "$old_at" -lt "$clr_at" ] && [ "$clr_at" -lt "$new_at" ] && [ "$new_at" -lt "$pub_at" ] \
+    || { echo "ÉCHEC : l'ancienne adresse de découverte n'est pas vidée avant la nouvelle"; hfail=1; }
+hneed "$(body "$mb" "static void disco_topic(char *out, size_t cap, const char *component, const char *obj_id, bool legacy)" | tr -d '\r')" \
+      'else        snprintf(out, cap, "homeassistant/%s/%s/%s_%s/config", component, device_id, device_id, obj_id);' "la nouvelle adresse de découverte ne porte pas le unique_id"
+printf '%s\n' "$mbt" | grep -Fq '"object_id"' && { echo "ÉCHEC : la découverte publie encore object_id"; hfail=1; }
+# Aucun nom en dur : chaque "name" vient de ha_text (TXT), d'un tampon composé avec lui, ou est nul.
+if printf '%s\n' "$mbt" | grep -nE '"name", *"|sensor\("'; then echo "ÉCHEC : un nom d'entité est écrit en dur, pas pris dans ha_text"; hfail=1; fi
+printf '%s\n' "$mbt" | grep -Fq "mn_state_label(" && { echo "ÉCHEC : l'état publié à Home Assistant reste en français (mn_state_label)"; hfail=1; }
+hneed "$mbt" "ha_state_text(i, local_cfg.ha_lang)" "les états publiés ne suivent pas la langue choisie"
+# Chargement : sans clé, un module en service garde le français et "poele".
+cnt="$(tr -d '\r' < "$main/config_nvs.c")"
+hneed "$cnt" "strlcpy(cfg->stove_name, ha_stove_name_missing(cfg->provisioned), sizeof(cfg->stove_name));" "un module en service sans nom enregistré change de topics"
+hneed "$cnt" "? hl : (uint8_t)ha_lang_missing(cfg->provisioned);" "la langue Home Assistant d'un module sans clé ne suit pas ha_lang_missing"
+hneed "$cnt" "nvs_set_u8(h, KEY_HA_LANG, cfg->ha_lang);" "la langue Home Assistant n'est pas enregistrée"
+[ "$hfail" -eq 0 ] && echo "appels : découverte HA avec default_entity_id, unique_id du module, noms de ha_text"
+[ "$hfail" -eq 0 ] || fail=1
 exit "$fail"

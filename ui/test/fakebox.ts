@@ -45,7 +45,7 @@ export const status = (): Status => ({
 export const config = (): Config => ({
   provisioned: true, click_available: true, wifi_ssid: 'maison', wifi_password_set: true, mqtt_password_set: true, mqtt_user_set: true,
   mqtt_host: '192.168.1.10', mqtt_port: 1883, mqtt_user: 'ha', mqtt_prefix: 'openxtraflame', mqtt_tls: false,
-  stove_type: 3, read_only_mode: READ_ONLY_MODE.off, stove_name: 'Salon', ha_discovery: true, publish_interval_ms: 5000,
+  stove_type: 3, read_only_mode: READ_ONLY_MODE.off, stove_name: 'Salon', ha_discovery: true, ha_lang: 0, publish_interval_ms: 5000,
   stove_types: [
     { id: 1, name: 'I_CALD', status: STOVE_TABLE_STATUS.moduleTable, models: [] },
     { id: 3, name: 'I_CANAL_2', status: STOVE_TABLE_STATUS.verified, models: ['Terry Plus'] },

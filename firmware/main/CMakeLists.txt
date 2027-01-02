@@ -90,6 +90,7 @@ idf_component_register(
         "bus_scan.c"
         "read_only.c"
         "duct.c"
+        "ha_text.c"
         "collect.c"
         "collect_run.c"
         "web_ui.c"

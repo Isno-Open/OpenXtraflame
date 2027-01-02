@@ -24,6 +24,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* Le registre d'état que le firmware lit (RAM_STOVE_STATUS_ADDR, numérotation
@@ -98,3 +99,10 @@ typedef struct {
  * refusé pendant une extinction. */
 stove_plan_t stove_plan(stove_request_t request, const stove_switching_t *sw, bool online, uint8_t state,
                         stove_pending_t pending);
+
+/* La demande d'un message reçu sur <prefix>/cmd/on (mqtt_bridge.c).
+ * L'interrupteur marche/arrêt de la découverte Home Assistant publie ses deux
+ * états sur ce même topic : "1" allume, "0" éteint. Seul un contenu
+ * exactement "0" éteint ; tout autre (vide compris, comme le documente
+ * docs/MQTT_PROTOCOL.md) allume. `data` n'est pas terminé par un zéro. */
+stove_request_t stove_request_from_cmd_on(const char *data, size_t len);

@@ -157,6 +157,6 @@ Chaque point contrôlé passe dans `verified_on` ; le statut devient `verified` 
 
 Déclaré dans [`stoves/eva-calor-n100.json`](../stoves/eva-calor-n100.json), statut `reported`. Les adresses sont celles, par défaut, du [composant micronova d'ESPHome](https://esphome.io/components/micronova/), que [@Otnarac](https://github.com/Isno-Open/OpenXtraflame/discussions/60) utilise sur une Eva Calòr Carol avec une ISNO Link. **Rien n'a été essayé avec OpenXtraflame.**
 
-C'est le type `MCZ_MICRONOVA`, à une adresse près : les fumées sont en RAM `0x5A`, comme chez Extraflame, et non en `0x3E`. La consigne (EEPROM `0x7D`) serait en degrés entiers, et non en demi-degrés ; elle n'est pas déclarée tant qu'elle n'a pas été comparée à l'écran du poêle. Seule la puissance (`0x7F`) a été écrite et relue sur ce poêle, avec ESPHome.
+C'est le type `MCZ_MICRONOVA`, à une adresse près : les fumées sont en RAM `0x5A`, comme chez Extraflame, et non en `0x3E`. La consigne (EEPROM `0x7D`) est en demi-degrés, de 6 à 40 °C, comparée à l'écran du poêle ; `81` y veut dire « manuel » et `11` « thermostat externe ». Elle n'est pas déclarée, pour la même raison que celle du groupe MCZ : le firmware écrit la consigne en degrés. Seule la puissance (`0x7F`) a été écrite et relue sur ce poêle, avec ESPHome.
 
 La validation suit les mêmes étapes que pour le groupe MCZ, ci-dessus : d'abord la lecture seule, comparée à l'écran.

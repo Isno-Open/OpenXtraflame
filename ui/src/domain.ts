@@ -98,6 +98,11 @@ export type Lang = ValueOf<typeof LANG>;
 export const LOCALE: Record<Lang, string> = { fr: 'fr-FR', it: 'it-IT', en: 'en-GB' };
 /* Langue d'une page ouverte depuis un navigateur dans une autre langue que les trois. */
 export const FALLBACK_LANG: Lang = LANG.en;
+/* Chaque langue se nomme dans sa propre langue : on la reconnait sans lire les autres. */
+export const LANG_NAME: Record<Lang, string> = { [LANG.fr]: 'Français', [LANG.it]: 'Italiano', [LANG.en]: 'English' };
+/* Langue des noms envoyes a Home Assistant (champ ha_lang de /config.json) : ha_lang_t de firmware/main/ha_text.h. */
+export const HA_LANG = { [LANG.fr]: 0, [LANG.it]: 1, [LANG.en]: 2 } as const satisfies Record<Lang, number>;
+export type HaLang = ValueOf<typeof HA_LANG>;
 
 /* Cles du navigateur (localStorage) : voir storage-keys.ts, lu aussi par vite.config.ts. */
 export { DASHBOARD_HIDDEN_STORAGE_KEY, LANG_STORAGE_KEY, STOVE_MODEL_STORAGE_KEY, THEME_STORAGE_KEY } from './storage-keys';

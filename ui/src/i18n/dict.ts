@@ -246,6 +246,8 @@ export const DICT = {
   'Laisse le mot de passe vide pour tester avec le mdp déjà stocké (=utile pour vérifier que le broker répond sans avoir à retaper).': ['Lascia la password vuota per provare con quella già salvata (utile per verificare che il broker risponda senza riscriverla).', 'Leave the password empty to test with the stored one (handy to check that the broker answers without retyping it).'],
   'Langue': ['Lingua', 'Language'],
   'Langue de l\'interface': ['Lingua dell\'interfaccia', 'Interface language'],
+  'Langue des noms dans Home Assistant': ['Lingua dei nomi in Home Assistant', 'Language of the names in Home Assistant'],
+  'Les noms des entités, des états et des alarmes. Les entity_id restent en anglais.': ['I nomi delle entità, degli stati e degli allarmi. Gli entity_id restano in inglese.', 'The names of the entities, states and alarms. The entity_id stay in English.'],
   'le {0} à {1}': ['il {0} alle {1}', 'on the {0} at {1}'],
   'Le compteur repart de zéro.': ['Il contatore riparte da zero.', 'The counter starts again from zero.'],
   'Le module redémarre (environ 10 s), puis la page se recharge.': ['Il modulo si riavvia (circa 10 s), poi la pagina si ricarica.', 'The module restarts (about 10 s), then the page reloads.'],
