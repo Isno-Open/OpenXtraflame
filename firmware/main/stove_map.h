@@ -130,5 +130,16 @@ bool stove_map_type_valid(int t);
  * page ; NULL si le code n'est pas connu pour ce type. 0 = pas d'alarme. */
 const char *stove_map_alarm_key(stove_type_t t, uint8_t code);
 
+/* Les huit alarmes que le module publie une à une (binary_sensor Home
+ * Assistant, entités d'un écran). Le registre 0x33 porte UN code, pas des
+ * bits : chaque alarme est vraie quand le code est le sien pour ce type,
+ * d'après stove_map_alarm_key. Un code qui n'est aucune des huit (porte
+ * ouverte, sonde eau...) les laisse toutes fausses. */
+typedef struct {
+    bool sonda_fumi, hot_fumi, fumi_corto, aspiratore;
+    bool no_accensione, no_fiamma, depression, coclea_cmd;
+} stove_alarm_flags_t;
+stove_alarm_flags_t stove_map_alarm_flags(stove_type_t t, uint8_t code);
+
 /* Le statut tel que l'API le rend : "verified", "module_table", "reported". */
 const char *stove_map_status_name(stove_status_t s);

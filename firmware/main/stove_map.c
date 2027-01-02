@@ -8,6 +8,7 @@
  * le dossier de construction) ; rien ici ne la recopie.
  */
 #include <stddef.h>
+#include <string.h>
 #include "stove_map.h"
 
 /* Adresse EEPROM Extraflame (0x00-0x1FF) -> adresse interne. */
@@ -71,6 +72,24 @@ const char *stove_map_alarm_key(stove_type_t t, uint8_t code)
         if (own[i].code != 0 && own[i].code == code) return own[i].label;
     }
     return NULL;
+}
+
+stove_alarm_flags_t stove_map_alarm_flags(stove_type_t t, uint8_t code)
+{
+    const char *k = stove_map_alarm_key(t, code);
+#define IS(key) (k != NULL && strcmp(k, key) == 0)
+    const stove_alarm_flags_t f = {
+        .sonda_fumi    = IS("sonda_fumi"),
+        .hot_fumi      = IS("hot_fumi"),
+        .fumi_corto    = IS("sonda_fumi_corto"),
+        .aspiratore    = IS("aspiratore_guasto"),
+        .no_accensione = IS("mancata_accensione"),
+        .no_fiamma     = IS("mancata_fiamma"),
+        .depression    = IS("all_depr"),
+        .coclea_cmd    = IS("comando_coclea"),
+    };
+#undef IS
+    return f;
 }
 
 const char *stove_map_status_name(stove_status_t s)

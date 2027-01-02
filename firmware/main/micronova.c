@@ -476,18 +476,20 @@ static void update_snapshot_from_shadow(void)
             alarm_history_on_code_change(mn_snapshot.alarm_code, valid_epoch);
         }
     }
-    /* Décomposition bits d'alarme (=ordre firmware original, cf docs/CLOUD) */
+    /* Les huit alarmes publiées une à une : le code 0x33 est une valeur
+     * unique, lue avec la table du type en service (stove_map_alarm_flags),
+     * pas un champ de bits. */
     {
-        uint8_t a = mn_snapshot.alarm_code;
+        const stove_alarm_flags_t f = stove_map_alarm_flags(mn_detected_stove_type(), mn_snapshot.alarm_code);
         mn_snapshot.modulation          = SH(m->mod);
-        mn_snapshot.alarm_sonda_fumi    = !!(a & 0x01);
-        mn_snapshot.alarm_hot_fumi      = !!(a & 0x02);
-        mn_snapshot.alarm_fumi_corto    = !!(a & 0x04);
-        mn_snapshot.alarm_aspiratore    = !!(a & 0x08);
-        mn_snapshot.alarm_no_accensione = !!(a & 0x10);
-        mn_snapshot.alarm_no_fiamma     = !!(a & 0x20);
-        mn_snapshot.alarm_depression    = !!(a & 0x40);
-        mn_snapshot.alarm_coclea_cmd    = !!(a & 0x80);
+        mn_snapshot.alarm_sonda_fumi    = f.sonda_fumi;
+        mn_snapshot.alarm_hot_fumi      = f.hot_fumi;
+        mn_snapshot.alarm_fumi_corto    = f.fumi_corto;
+        mn_snapshot.alarm_aspiratore    = f.aspiratore;
+        mn_snapshot.alarm_no_accensione = f.no_accensione;
+        mn_snapshot.alarm_no_fiamma     = f.no_fiamma;
+        mn_snapshot.alarm_depression    = f.depression;
+        mn_snapshot.alarm_coclea_cmd    = f.coclea_cmd;
     }
     mn_snapshot.t_ambient       = (float)SH(m->tamb) / 2.0f;
     mn_snapshot.t_water         = (float)SH(m->th20) / 2.0f;

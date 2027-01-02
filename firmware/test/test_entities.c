@@ -40,7 +40,7 @@ int main(void)
     CHECK(number("stove.state") == MN_STATE_WORK && number("stove.alarm.active") == 0 && number("stove.hours_total") == 1234 && number("stove.starts_total") == 56, "état et compteurs");
     CHECK(OIC_FIRMWARE_ENTITY_COUNT > 0 && strcmp(OIC_FIRMWARE, "openxtraflame") == 0, "le nom que cherche le pilote d'un écran");
 
-    /* Chaque bit d'alarme à sa place. */
+    /* Chaque alarme à sa place. */
     bool *const bits[] = { &s.stove.alarm_sonda_fumi, &s.stove.alarm_hot_fumi, &s.stove.alarm_fumi_corto, &s.stove.alarm_aspiratore,
                            &s.stove.alarm_no_accensione, &s.stove.alarm_no_fiamma, &s.stove.alarm_depression, &s.stove.alarm_coclea_cmd };
     static const char *const NAMES[] = { "smoke_probe", "smoke_hot", "smoke_probe_short", "fan", "ignition", "flame", "depression", "auger" };

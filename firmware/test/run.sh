@@ -17,6 +17,9 @@ sh "$here/onboarding.sh"
 # L'allumage déclaré par type : de stoves/<id>.json à l'écriture, l'appel par
 # micronova.c, et ses témoins de mutation (voir stove_switching.sh).
 sh "$here/stove_switching.sh"
+# Les huit alarmes publiées une à une : le code lu avec la table du type, pas
+# en bits (voir alarm_sensors.sh).
+sh "$here/alarm_sensors.sh"
 ${CC:-cc} -std=c11 -Wall -Wextra -Werror -I"$here/../main" \
     "$here/test_stove_command.c" "$here/../main/stove_command.c" -o "$out/test_stove_command"
 "$out/test_stove_command"

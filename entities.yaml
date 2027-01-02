@@ -7,7 +7,8 @@
 # Volontairement absents : les secrets (mots de passe, clés, codes d'accès, graine de la simulation de
 # présence) et les réglages, qui se changent dans l'interface.
 #
-# `stove.state` suit l'ordre de MN_STATE_*, et stove.alarm.* celui des bits d'alarme (firmware/main/micronova.h).
+# `stove.state` suit l'ordre de MN_STATE_*. Chaque stove.alarm.<nom> est vraie quand le code d'alarme est le sien pour le type
+# en service (stove_map_alarm_flags) : le registre porte un code unique, pas des bits.
 # Une donnée que le poêle branché n'a pas (l'eau sur un poêle à air) reste sans valeur.
 firmware: openxtraflame
 provides:
