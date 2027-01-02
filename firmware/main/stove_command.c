@@ -91,3 +91,8 @@ stove_plan_t stove_plan(stove_request_t request, const stove_switching_t *sw, bo
     }
     return plan_of(STOVE_PLAN_REFUSED, "demande inconnue");
 }
+
+stove_request_t stove_request_from_cmd_on(const char *data, size_t len)
+{
+    return (data != NULL && len == 1 && data[0] == '0') ? STOVE_REQUEST_OFF : STOVE_REQUEST_ON;
+}
