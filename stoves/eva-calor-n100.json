@@ -17,9 +17,9 @@
     "set_power": "Puissance en EEPROM 0x7F, écrite telle quelle, lue par loc 0x20. Seule écriture validée par @Otnarac, dans les deux sens : depuis Home Assistant et depuis le poêle.",
     "tamb": "Température ambiante en RAM 0x01, en demi-degrés (octet / 2), comme chez Extraflame.",
     "t_fumes": "Température des fumées en RAM 0x5A, l'adresse commune du firmware, et non 0x3E comme pour MCZ_MICRONOVA : rien à déclarer.",
-    "set_amb": "ESPHome lit et écrit la consigne en EEPROM 0x7D, en degrés entiers. Elle n'est pas déclarée : ni sa valeur ni ses bornes n'ont été comparées à l'écran de ce poêle, et le firmware n'écrit pas une consigne sans bornes.",
+    "set_amb": "Consigne en EEPROM 0x7D, en demi-degrés (octet / 2), de 6 à 40 °C : @Otnarac l'a comparée à l'écran du poêle le 2027-01-01, lue en degrés entiers elle valait le double. Deux valeurs hors plage sont des modes : 81 (40,5) pour « man » (manuel), 11 (5,5) pour « t-e » (thermostat externe). Elle n'est pas déclarée : le firmware l'écrit en degrés entiers, une consigne de 21 °C partirait à 10,5 °C, et il ne connaît pas ces deux modes.",
     "chrono": "La source ne donne pas les programmes horaires : aucun n'est déclaré, et le firmware n'en écrit aucun pour ce type (mn_chrono_supported).",
-    "wiring": "Prise DB9 à l'arrière du poêle, par un adaptateur vers bornier. Le rôle des broches 7 et 8 reste à confirmer.",
-    "unverified": "Rien de ce fichier n'a été essayé avec OpenXtraflame. Les codes d'alarme (RAM 0x33) et la puissance réelle (RAM 0x34) sont lus comme chez Extraflame, sans savoir s'ils veulent dire la même chose."
+    "wiring": "Prise DB9 à l'arrière du poêle, par un adaptateur vers bornier. Broche 3 : alimentation (fil rouge). Broche 7 : masse (bleu). Broche 8 : données (noir). Mesuré par @Otnarac : tension négative, pointe rouge sur la 7 et noire sur la 8. Sur l'ISNO Link, 3, 7 et 8 vont aux broches 3, 2 et 1 de J3, interrupteurs 1 et 5 et MASQUE sur ON.",
+    "unverified": "Rien de ce fichier n'a été essayé avec OpenXtraflame. Les codes d'alarme (RAM 0x33) et la puissance réelle (RAM 0x34) sont lus comme chez Extraflame, sans savoir s'ils veulent dire la même chose : avec ESPHome, 0x34 a donné 0, 2 et 8 sur ce poêle, sens inconnu. Température ambiante, fumées et vitesse du ventilateur des fumées correspondaient à l'écran, toujours avec ESPHome."
   }
 }
