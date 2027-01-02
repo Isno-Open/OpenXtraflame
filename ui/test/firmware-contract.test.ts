@@ -83,8 +83,8 @@ describe('type de poele', () => {
     expect(Object.keys(MODEL_EXTRA).filter(k => !firmwareExtra.has(k))).toEqual([]);
   });
   it('chaque cle d\'alarme de stove_map.c a son libelle, et chaque libelle sa cle', () => {
-    const body = stoveMapC.slice(stoveMapC.indexOf('const char *stove_map_alarm_key'));
-    const keys = new Set([...body.matchAll(/(?:return|,)\s*"([a-z0-9_]+)"/g)].map(m => m[1] ?? ''));
+    const body = stoveMapC.slice(stoveMapC.indexOf('ALARM_KEYS[STOVE_ALARM_COUNT]'), stoveMapC.indexOf('const char *stove_alarm_key'));
+    const keys = new Set([...body.matchAll(/\] *= *"([a-z0-9_]+)"/g)].map(m => m[1] ?? ''));
     expect(keys.size).toBeGreaterThan(20);
     expect([...keys].filter(k => !Object.hasOwn(ALARM_KEY_LABEL, k))).toEqual([]);
     expect(Object.keys(ALARM_KEY_LABEL).filter(k => !keys.has(k))).toEqual([]);

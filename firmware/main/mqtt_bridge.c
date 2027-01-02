@@ -310,7 +310,7 @@ esp_err_t mqtt_bridge_publish_state(void)
     cJSON_AddNumberToObject(o, "pellets_days_left",         s.pellets_days_left);
     cJSON_AddNumberToObject(o, "pellets_kg_per_day",        s.pellets_kg_per_day);
     cJSON_AddNumberToObject(o, "pellets_empty_ts",          s.pellets_empty_ts);
-    /* Alarmes décomposées bit par bit (=8 bits nommés du registre RAM_ALLARM) */
+    /* Huit alarmes, une par code, lues avec la table du type (stove_map_alarm_flags) */
     cJSON_AddBoolToObject(o, "alarm_sonda_fumi",    s.alarm_sonda_fumi);
     cJSON_AddBoolToObject(o, "alarm_hot_fumi",      s.alarm_hot_fumi);
     cJSON_AddBoolToObject(o, "alarm_fumi_corto",    s.alarm_fumi_corto);

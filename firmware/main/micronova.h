@@ -174,16 +174,17 @@ typedef struct {
     float            pellets_days_left;     /* estimation avg 7d */
     uint32_t         pellets_empty_ts;      /* unix ts fin trémie estimée */
     float            pellets_kg_per_day;    /* conso moyenne 7j */
-    /* Alarmes décomposées bit par bit (=depuis RAM_ALLARM byte).
-     * Ordre issu du firmware original (=strings ALLARM_*_BIT ordonnées). */
-    bool             alarm_sonda_fumi;      /* bit 0 - sonde fumées défectueuse */
-    bool             alarm_hot_fumi;        /* bit 1 - T° fumées trop élevée */
-    bool             alarm_fumi_corto;      /* bit 2 - sonde fumées court-circuit */
-    bool             alarm_aspiratore;      /* bit 3 - aspirateur défectueux */
-    bool             alarm_no_accensione;   /* bit 4 - échec allumage */
-    bool             alarm_no_fiamma;       /* bit 5 - perte de flamme */
-    bool             alarm_depression;      /* bit 6 - dépression insuffisante */
-    bool             alarm_coclea_cmd;      /* bit 7 - alarme commande vis sans fin */
+    /* Huit alarmes, chacune vraie quand alarm_code est la sienne pour le
+     * type en service (stove_map_alarm_flags) : le registre 0x33 porte un
+     * code unique, pas des bits. */
+    bool             alarm_sonda_fumi;      /* 0x01 - sonde fumées défectueuse */
+    bool             alarm_hot_fumi;        /* 0x02 - T° fumées trop élevée */
+    bool             alarm_fumi_corto;      /* 0x03 - sonde fumées court-circuit */
+    bool             alarm_aspiratore;      /* 0x04 - extracteur en panne */
+    bool             alarm_no_accensione;   /* 0x08 - échec allumage */
+    bool             alarm_no_fiamma;       /* 0x10 - perte de flamme */
+    bool             alarm_depression;      /* 0x20 - dépression insuffisante */
+    bool             alarm_coclea_cmd;      /* code du type - commande vis sans fin */
     /* Maintenance : compteurs pour prochaine intervention */
     uint16_t         hours_since_service;   /* h_total - snapshot_at_reset */
     uint16_t         starts_since_cleaning; /* starts - snapshot_at_reset */
