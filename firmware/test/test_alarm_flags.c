@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <string.h>
 #include "stove_map.h"
 
 static int failures = 0;
@@ -52,6 +53,21 @@ int main(void)
     CHECK(just(STOVE_TYPE_I_IDRO, 0x81, NONE), "sonde eau (0x81) : aucune des huit");
     CHECK(just(STOVE_TYPE_I_VENT, 0x40, NONE), "0x40 n'est aucune alarme connue");
     CHECK(just(STOVE_TYPE_I_VENT, 0x80, NONE), "0x80 n'est aucune alarme connue");
+
+    /* Chaque alarme a sa clé, une seule fois ; pas d'alarme, pas de clé. */
+    CHECK(stove_alarm_key(STOVE_ALARM_NONE) == NULL && stove_alarm_key(STOVE_ALARM_COUNT) == NULL, "clé hors des alarmes");
+    for (int a = 1; a < STOVE_ALARM_COUNT; a++) {
+        const char *k = stove_alarm_key((stove_alarm_t)a);
+        CHECK(k != NULL && k[0] != 0, "alarme %d sans clé", a);
+        for (int b = 1; k && b < a; b++) {
+            const char *o = stove_alarm_key((stove_alarm_t)b);
+            CHECK(!o || strcmp(k, o) != 0, "clé %s pour les alarmes %d et %d", k, b, a);
+        }
+    }
+    /* La clé d'un code, que la page traduit, est celle de son alarme. */
+    CHECK(stove_map_alarm(STOVE_TYPE_I_CANAL_2, 0x90) == STOVE_ALARM_PORTA_APERTA, "porte ouverte du Terry Plus");
+    CHECK(strcmp(stove_map_alarm_key(STOVE_TYPE_I_CANAL_2, 0x90), "porta_aperta") == 0, "clé de la porte ouverte");
+    CHECK(stove_map_alarm_key(STOVE_TYPE_I_VENT, 0x90) == NULL, "0x90 n'est rien sur I_VENT");
 
     if (!failures) puts("Alarmes publiées une à une : OK");
     return failures ? 1 : 0;

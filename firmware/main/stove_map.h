@@ -126,14 +126,54 @@ const stove_map_t *stove_map_get(stove_type_t t);
 /* Type déclaré (STOVE_TYPE_FIRST..STOVE_TYPE_LAST) ? */
 bool stove_map_type_valid(int t);
 
-/* Clé du code d'alarme pour ce type ("blocco_coclea"...), traduite par la
- * page ; NULL si le code n'est pas connu pour ce type. 0 = pas d'alarme. */
+/* Les alarmes connues, communes ou propres à un type. Le registre 0x33 porte
+ * un code unique ; stove_map_alarm dit lequel pour ce type. */
+typedef enum {
+    STOVE_ALARM_NONE = 0,              /* pas d'alarme, ou code inconnu du type */
+    STOVE_ALARM_SONDA_FUMI,
+    STOVE_ALARM_HOT_FUMI,
+    STOVE_ALARM_SONDA_FUMI_CORTO,
+    STOVE_ALARM_ASPIRATORE_GUASTO,
+    STOVE_ALARM_MANCATA_ACCENSIONE,
+    STOVE_ALARM_MANCATA_FIAMMA,
+    STOVE_ALARM_ALL_DEPR,
+    STOVE_ALARM_ACCENSIONE_BLACKOUT,
+    STOVE_ALARM_SONDA_H20,
+    STOVE_ALARM_COMANDO_COCLEA,
+    STOVE_ALARM_PRESSIONE_H20_MIN,
+    STOVE_ALARM_SONDA_BOILER,
+    STOVE_ALARM_SONDA_PUFFER,
+    STOVE_ALARM_PWM_INTERFACCIA,
+    STOVE_ALARM_PWM_CALDO,
+    STOVE_ALARM_PWM_STOP,
+    STOVE_ALARM_PWM_STOP2,
+    STOVE_ALARM_PWM_BLOCCO,
+    STOVE_ALARM_PWM_FLUSSO,
+    STOVE_ALARM_PRESSIONE_H20_MAX,
+    STOVE_ALARM_SOVRATEMPERATURA_H2O,
+    STOVE_ALARM_GUASTO_BOTOLA,
+    STOVE_ALARM_BLOCCO_COCLEA,
+    STOVE_ALARM_SONDA_CAMERA,
+    STOVE_ALARM_CORRENTE_MAX,
+    STOVE_ALARM_PORTA_APERTA,
+    STOVE_ALARM_COUNT
+} stove_alarm_t;
+
+/* L'alarme que ce code veut dire pour ce type ; STOVE_ALARM_NONE pour 0 ou
+ * un code que le type ne déclare pas. */
+stove_alarm_t stove_map_alarm(stove_type_t t, uint8_t code);
+
+/* Clé d'une alarme ("blocco_coclea"...), traduite par la page ; NULL pour
+ * STOVE_ALARM_NONE. */
+const char *stove_alarm_key(stove_alarm_t a);
+
+/* Clé du code d'alarme pour ce type : stove_alarm_key(stove_map_alarm(t, code)). */
 const char *stove_map_alarm_key(stove_type_t t, uint8_t code);
 
 /* Les huit alarmes que le module publie une à une (binary_sensor Home
  * Assistant, entités d'un écran). Le registre 0x33 porte UN code, pas des
  * bits : chaque alarme est vraie quand le code est le sien pour ce type,
- * d'après stove_map_alarm_key. Un code qui n'est aucune des huit (porte
+ * d'après stove_map_alarm. Un code qui n'est aucune des huit (porte
  * ouverte, sonde eau...) les laisse toutes fausses. */
 typedef struct {
     bool sonda_fumi, hot_fumi, fumi_corto, aspiratore;

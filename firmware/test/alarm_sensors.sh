@@ -42,9 +42,11 @@ witness() {  # <ce que l'essai doit voir> <fichier> <expression sed>
     case "$code" in 0) echo "SURVIT : $1"; exit 1 ;; 99) echo "NE COMPILE PAS : $1"; exit 1 ;; esac
     count=$((count + 1))
 }
-witness "deux alarmes interverties" "$main/stove_map.c" 's/IS("mancata_accensione")/IS("aspiratore_guasto")/'
-witness "la vis sans fin d'un seul type" "$main/stove_map.c" 's/IS("comando_coclea")/(code == 0x82)/'
-witness "une alarme jamais vraie" "$main/stove_map.c" 's/IS("all_depr")/false/'
+witness "deux alarmes interverties" "$main/stove_map.c" 's/a == STOVE_ALARM_MANCATA_ACCENSIONE/a == STOVE_ALARM_ASPIRATORE_GUASTO/'
+witness "la vis sans fin d'un seul type" "$main/stove_map.c" 's/a == STOVE_ALARM_COMANDO_COCLEA/code == 0x82/'
+witness "une alarme jamais vraie" "$main/stove_map.c" 's/a == STOVE_ALARM_ALL_DEPR/false/'
+witness "une alarme sans clé" "$main/stove_map.c" '/\[STOVE_ALARM_PORTA_APERTA\] *= "porta_aperta",/d'
+witness "une alarme propre mal nommée" "$main/stove_map.c" 's/{ m->al_porta_aperta,   STOVE_ALARM_PORTA_APERTA }/{ m->al_porta_aperta,   STOVE_ALARM_GUASTO_BOTOLA }/'
 witness "le type ignoré" "$main/micronova.c" 's/stove_map_alarm_flags(mn_detected_stove_type(),/stove_map_alarm_flags(STOVE_TYPE_I_VENT,/'
 witness "les bits de retour" "$main/micronova.c" 's/= f\.no_fiamma;/= !!(a \& 0x20);/'
 [ "$fail" -eq 0 ] && echo "Alarmes publiées : $count témoins vus"
