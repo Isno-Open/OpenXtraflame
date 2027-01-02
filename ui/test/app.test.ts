@@ -195,6 +195,7 @@ describe('tableau de bord, selon le poele', () => {
     const plus = () => fans()!.find('button[aria-label="Monter la consigne de Canal 2"]');
     const send = () => fans()!.find('button[aria-label="Envoyer la consigne de Canal 2"]');
     expect(send().classes()).not.toContain('primary');
+    expect(send().attributes('disabled')).toBeDefined();                          // rien de neuf : rien a reecrire
     await plus().trigger('click');                                                 // 37, la borne du type
     expect(plus().attributes('disabled')).toBeDefined();
     expect(send().classes()).toContain('primary');
@@ -204,6 +205,13 @@ describe('tableau de bord, selon le poele', () => {
     await fans()!.find('button[aria-label="Baisser la consigne de Canal 2"]').trigger('click');
     box.stove = {};
     await settle(70 * 1000);                                                       // le choix non envoye reprend la valeur du poele
+  });
+  it('une consigne de canal pas encore lue ne se regle pas a partir de 0', async () => {
+    await withExtra({ fan_can2: 2, t_can2: 19.5 });                               // sonde lue, consigne pas encore
+    expect(fans()?.find('.duct').exists()).toBe(false);
+    expect(fans()?.text()).not.toContain('consigne 0');
+    box.stove = {};
+    await settle(5000);
   });
   it('une sonde lue sur un type sans consigne de canal reglable ne donne pas de reglage', async () => {
     box.stove = { model: { ...stoveModel(), duct_temp_max: 0, extra: { fan_can2: 2, set_can2: 30, t_can2: 19.5 } } };

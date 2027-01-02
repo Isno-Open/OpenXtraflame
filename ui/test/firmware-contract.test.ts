@@ -80,7 +80,7 @@ describe('valeurs numerotees', () => {
    sens. Une cle ajoutee au firmware sans libelle se verrait sous son nom brut ; une cle retiree laisserait un libelle
    mort. */
 describe('type de poele', () => {
-  const extraKeys = [...micronovaC.matchAll(/\bX_(?:RAW|HALF|RPM|DUCT)\s*\(\s*"([a-z0-9_]+)"/g)].map(m => m[1] ?? '');
+  const extraKeys = [...micronovaC.matchAll(/\bX_(?:RAW|HALF|RPM|DUCT|VALUED)\s*\(\s*"([a-z0-9_]+)"/g)].map(m => m[1] ?? '');
   const x4 = micronovaC.match(/cJSON_AddNumberToObject\(x, "([a-z0-9_]+)"/g) ?? [];
   const firmwareExtra = new Set([...extraKeys, ...x4.map(m => m.replace(/.*"([a-z0-9_]+)"/, '$1'))]);
   it('chaque registre du bloc extra a son libelle, et chaque libelle sa cle', () => {

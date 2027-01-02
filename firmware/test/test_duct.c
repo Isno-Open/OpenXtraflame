@@ -17,6 +17,12 @@ int main(void)
     CHECK(!duct_probe_present(DUCT_PROBE_RAW_MAX + 1), "lecture hors échelle prise pour une sonde");
     CHECK(!duct_probe_present(0), "lecture 0 prise pour une sonde");
 
+    /* Un réglage ne part que s'il change sur le poêle (EEPROM). */
+    CHECK(!duct_write_needed(true, 25, 25), "consigne déjà lue à 25 réécrite");
+    CHECK(duct_write_needed(true, 25, 24), "consigne changée non écrite");
+    CHECK(duct_write_needed(false, 25, 25), "valeur jamais relue sautée (l'écriture doit repartir)");
+    CHECK(duct_write_needed(false, 0, 0), "mémoire du démarrage prise pour une lecture");
+
     /* Modes : ceux de la télécommande. */
     CHECK(duct_fan_mode_allowed(DUCT_FAN_AMB, DUCT_MODE_COMFORT), "ambiante COMFORT refusée");
     CHECK(duct_fan_mode_allowed(DUCT_FAN_AMB, DUCT_MODE_AUTO), "ambiante AUTO refusée");

@@ -197,9 +197,12 @@ const fans = computed(() => {
     const v = m.extra[f.fan];
     if (v === undefined) return [];
     const probe = f.duct === undefined ? undefined : m.extra[`t_can${f.duct}`];
+    /* La consigne se regle a partir de celle lue sur le poele : tant qu'elle ne l'est pas (absente du bloc), pas de
+       reglage, jamais un depart de 0 (revue Codex de la PR #68). */
+    const settable = f.duct !== undefined && probe !== undefined && m.duct_temp_max > 0 && ductStove(f.duct) !== undefined;
     return [{
       key: f.fan, label: t(f.label), target: f.target, value: v, text: fanText(v, m), modes: m.fan_modes ? f.modes : [],
-      duct: probe !== undefined && m.duct_temp_max > 0 ? f.duct : undefined, probe,
+      duct: settable ? f.duct : undefined, probe,
     }];
   });
 });
@@ -220,10 +223,11 @@ const setDuct = (d: Duct, v: number): void => {
   ductSet.value[d] = Math.min(m.duct_temp_max, Math.max(m.duct_temp_min, v));
   touch(DUCT_EDIT[d]);
 };
-const ductPending = (d: Duct): boolean => ductSet.value[d] !== ductStove(d);
+const ductPending = (d: Duct): boolean => ductStove(d) !== undefined && ductSet.value[d] !== ductStove(d);
+/* Seule une consigne qui change part : la meme valeur reecrirait l'EEPROM pour rien. */
 const sendDuct = (d: Duct): void => {
   const v = ductSet.value[d];
-  if (ductValid(d)) sendEdit(DUCT_EDIT[d], () => api.ductSetpoint(d, v));
+  if (ductValid(d) && ductPending(d)) sendEdit(DUCT_EDIT[d], () => api.ductSetpoint(d, v));
 };
 /* Les pellets sont calcules des heures par niveau : un type qui ne les donne pas (toutes a 0 alors que le poele a
    tourne) n'a pas de consommation connue, la case la tait. */
@@ -384,7 +388,7 @@ const secondRow = computed(() => (['smoke', 'pellets', 'hours', 'starts'] as con
             <span class="sub" :class="{ warn: ductPending(f.duct) }">{{ t('consigne {0} °C', ductSet[f.duct]) }}</span>
             <OpButton small :aria-label="t('Monter la consigne de {0}', f.label)" :disabled="readOnly || ductSet[f.duct] >= stove!.model!.duct_temp_max"
                       @click="setDuct(f.duct, ductSet[f.duct] + 1)">+</OpButton>
-            <OpButton small :variant="ductPending(f.duct) ? BUTTON.primary : BUTTON.ghost" :disabled="!ductValid(f.duct)"
+            <OpButton small :variant="ductPending(f.duct) ? BUTTON.primary : BUTTON.ghost" :disabled="!ductValid(f.duct) || !ductPending(f.duct)"
                       :aria-label="t('Envoyer la consigne de {0}', f.label)" @click="sendDuct(f.duct)">✓</OpButton>
           </div>
         </div>

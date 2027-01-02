@@ -65,3 +65,8 @@ bool duct_cmd_parse(const char *cmd, duct_cmd_t *out)
     }
     return false;
 }
+
+bool duct_write_needed(bool known, uint8_t current, uint8_t wanted)
+{
+    return !known || current != wanted;
+}

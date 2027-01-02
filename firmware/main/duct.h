@@ -52,3 +52,9 @@ typedef struct {
     int value;
 } duct_cmd_t;
 bool duct_cmd_parse(const char *cmd, duct_cmd_t *out);
+
+/* Un réglage EEPROM (mode de ventilation, consigne de canalisation) ne part
+ * que s'il change : sauté quand le poêle a déjà été LU à cette valeur
+ * (`known`, mn_ram_known). Une valeur voulue mais pas encore relue repart
+ * (relecture de la PR #22). */
+bool duct_write_needed(bool known, uint8_t current, uint8_t wanted);
