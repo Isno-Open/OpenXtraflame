@@ -170,8 +170,22 @@ static void state_register(void)
     CHECK(stove_plan(STOVE_REQUEST_OFF, &bad, true, 4, STOVE_PENDING_NONE).kind == STOVE_PLAN_REFUSED, "façon inconnue : refusé");
 }
 
+/* L'interrupteur marche/arrêt de Home Assistant publie "1" et "0" sur
+ * <prefix>/cmd/on : "0" doit éteindre, jamais allumer. */
+static void cmd_on_payload(void)
+{
+    CHECK(stove_request_from_cmd_on("0", 1) == STOVE_REQUEST_OFF, "l'arrêt de Home Assistant (\"0\" sur cmd/on) allume le poêle");
+    CHECK(stove_request_from_cmd_on("1", 1) == STOVE_REQUEST_ON, "\"1\" sur cmd/on n'allume pas");
+    CHECK(stove_request_from_cmd_on("", 0) == STOVE_REQUEST_ON, "cmd/on vide (documenté) n'allume plus");
+    CHECK(stove_request_from_cmd_on(NULL, 0) == STOVE_REQUEST_ON, "cmd/on sans contenu n'allume plus");
+    CHECK(stove_request_from_cmd_on("ON", 2) == STOVE_REQUEST_ON, "cmd/on \"ON\" n'allume plus");
+    CHECK(stove_request_from_cmd_on("00", 2) == STOVE_REQUEST_ON, "\"00\" éteint : seul \"0\" éteint");
+    CHECK(stove_request_from_cmd_on("0x", 1) == STOVE_REQUEST_OFF, "la longueur reçue n'est pas respectée");
+}
+
 int main(void)
 {
+    cmd_on_payload();
     state_register();
     pending_commands();
     never_ignites_blind_or_in_alarm();

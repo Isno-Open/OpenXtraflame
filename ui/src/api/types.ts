@@ -1,6 +1,6 @@
 // Les reponses du firmware (firmware/main/web_ui.c et les modules qu'il appelle), champ pour champ. Les ecrans ne
 // lisent que ces types ; les fausses reponses des essais (test/fakebox.ts) sont verifiees contre eux.
-import type { ClickKind, ClickState, CollectError, CollectSpace, FrameDir, GuardianAction, OtaState, ReadOnlyMode, StoveCommand, StoveTableStatus } from '../domain';
+import type { ClickKind, ClickState, CollectError, CollectSpace, FrameDir, GuardianAction, HaLang, OtaState, ReadOnlyMode, StoveCommand, StoveTableStatus } from '../domain';
 
 /* GET /status.json */
 export interface WifiStatus { connected: boolean; ssid: string; ip: string; hostname: string }
@@ -104,6 +104,7 @@ export interface Config {
   stove_type_default: string;        // le nom du type retenu sans choix
   stove_name: string;
   ha_discovery: boolean;
+  ha_lang?: HaLang;                  // absent sur un firmware d'avant
   publish_interval_ms: number;
   cloud_enabled: boolean;
   click_available?: boolean;         // la carte a un mikroBUS ; absent sur un firmware d'avant
@@ -139,6 +140,7 @@ export interface ConfigUpdate {
   stove_type?: number;               // pris en compte sans redemarrage
   read_only_mode?: ReadOnlyMode;     // pris en compte tout de suite
   ha_discovery?: boolean;
+  ha_lang?: HaLang;
   publish_interval_ms?: number;
   cloud_enabled?: boolean;
   tc2_username?: string;

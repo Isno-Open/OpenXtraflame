@@ -6,6 +6,7 @@
 #include "config_nvs.h"
 #include "card_code.h"
 #include "read_only.h"
+#include "ha_text.h"
 #include "nvs_flash.h"
 #include "nvs.h"
 #include "esp_log.h"
@@ -29,6 +30,7 @@
 #define KEY_HA_DISCOVERY      "ha_disc"
 #define KEY_PUBLISH_INTERVAL  "pub_ms"
 #define KEY_READ_ONLY         "ro_mode"
+#define KEY_HA_LANG           "ha_lang"
 
 static const char *TAG = "CFG";
 
@@ -38,7 +40,7 @@ void config_nvs_defaults(app_config_t *cfg)
     cfg->provisioned          = false;
     cfg->mqtt_port            = 1883;
     strncpy(cfg->mqtt_topic_prefix, "extraflame", sizeof(cfg->mqtt_topic_prefix) - 1);
-    strncpy(cfg->stove_name, "poele", sizeof(cfg->stove_name) - 1);
+    strncpy(cfg->stove_name, ha_stove_name_missing(false), sizeof(cfg->stove_name) - 1);
     cfg->mqtt_use_tls         = false;
     cfg->stove_type           = STOVE_TYPE_UNKNOWN;
     cfg->ha_discovery_enabled = true;
@@ -52,6 +54,7 @@ void config_nvs_defaults(app_config_t *cfg)
     cfg->maint_cleaning_starts_at_reset   = 0;
     cfg->safe_mode_next_boot  = false;
     cfg->read_only_mode       = READ_ONLY_AUTO;
+    cfg->ha_lang              = (uint8_t)ha_lang_missing(false);
 #ifdef TARGET_BLACKLABEL
     cfg->tc2_username[0] = '\0';
     cfg->tc2_password[0] = '\0';
@@ -133,7 +136,18 @@ esp_err_t config_nvs_load(app_config_t *cfg)
     if (nvs_get_i32(h, KEY_STOVE_TYPE, &i32) == ESP_OK) {
         cfg->stove_type = (stove_type_t)i32;
     }
-    get_str_or_default(h, KEY_STOVE_NAME, cfg->stove_name, sizeof(cfg->stove_name));
+    /* Sans la clé, un module déjà en service garde "poele" : ses topics ne changent pas. */
+    size_t sname_len = 0;
+    if (nvs_get_str(h, KEY_STOVE_NAME, NULL, &sname_len) == ESP_ERR_NVS_NOT_FOUND)
+        strlcpy(cfg->stove_name, ha_stove_name_missing(cfg->provisioned), sizeof(cfg->stove_name));
+    else
+        get_str_or_default(h, KEY_STOVE_NAME, cfg->stove_name, sizeof(cfg->stove_name));
+    /* Langue des noms Home Assistant : sans la clé, un module déjà en service garde le français. */
+    {
+        uint8_t hl = 0;
+        cfg->ha_lang = (nvs_get_u8(h, KEY_HA_LANG, &hl) == ESP_OK && hl < HA_LANG_COUNT)
+            ? hl : (uint8_t)ha_lang_missing(cfg->provisioned);
+    }
 
     if (nvs_get_u8(h, KEY_HA_DISCOVERY, &u8) == ESP_OK) {
         cfg->ha_discovery_enabled = (u8 != 0);
@@ -307,6 +321,7 @@ esp_err_t config_nvs_save(const app_config_t *cfg)
     nvs_set_i32(h, KEY_STOVE_TYPE, (int32_t)cfg->stove_type);
     nvs_set_str(h, KEY_STOVE_NAME, cfg->stove_name);
     nvs_set_u8(h, KEY_HA_DISCOVERY, cfg->ha_discovery_enabled ? 1 : 0);
+    nvs_set_u8(h, KEY_HA_LANG, cfg->ha_lang);
     nvs_set_u16(h, KEY_PUBLISH_INTERVAL, cfg->publish_interval_ms);
     nvs_set_u32(h, "mn_baud",  cfg->mn_baud_rate);
     nvs_set_u8 (h, "mn_stopb", cfg->mn_stop_bits);
