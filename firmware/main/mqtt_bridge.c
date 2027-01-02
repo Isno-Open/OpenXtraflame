@@ -16,6 +16,7 @@
 #include "mqtt_bridge.h"
 #include "click.h"
 #include "micronova.h"
+#include "stove_command.h"
 #include "alarm_history.h"
 #include "ota.h"
 #include "cloud_bridge.h"
@@ -53,7 +54,14 @@ static void handle_command(const char *topic, size_t tlen,
     /* Master design : the ESP32 polls the stove and pushes writes on the bus.
      * mn_write_register() updates the local shadow AND queues a Micronova
      * write frame that the master task will send at the next slot. */
-    if (strstr(topic, "/cmd/on"))          { mn_turn_on(); return; }
+    /* L'interrupteur marche/arrêt de Home Assistant publie "1" ET "0" sur
+     * /cmd/on : "0" éteint (stove_request_from_cmd_on). Sans ce tri, l'arrêt
+     * depuis Home Assistant rallumait un poêle en extinction. */
+    if (strstr(topic, "/cmd/on")) {
+        if (stove_request_from_cmd_on(data, dlen) == STOVE_REQUEST_OFF) mn_turn_off();
+        else mn_turn_on();
+        return;
+    }
     if (strstr(topic, "/cmd/off"))         { mn_turn_off(); return; }
     if (strstr(topic, "/cmd/reset_alarm")) { mn_clear_alarm(); return; }
     /* Reset maintenance counters : snapshot h_total / starts_total à l'instant T */

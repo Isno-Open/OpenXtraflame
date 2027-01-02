@@ -310,6 +310,17 @@ else
     echo "appels : les outils de configuration passent par le Python d'ESP-IDF"
 fi
 
+# L'interrupteur marche/arrêt de Home Assistant publie "1" et "0" sur /cmd/on :
+# la commande suit stove_request_from_cmd_on (essayée dans test_stove_command),
+# sinon l'arrêt depuis Home Assistant rallume le poêle.
+hc=$(body "$main/mqtt_bridge.c" "static void handle_command(const char *topic, size_t tlen," | tr -d '\r')
+if printf '%s\n' "$hc" | grep -Fq "if (stove_request_from_cmd_on(data, dlen) == STOVE_REQUEST_OFF) mn_turn_off();" \
+   && ! printf '%s\n' "$hc" | grep -Eq 'strstr\(topic, "/cmd/on"\)\) *\{ *mn_turn_on\(\)'; then
+    echo "appels : /cmd/on éteint sur \"0\" (interrupteur de Home Assistant)"
+else
+    echo "ÉCHEC : /cmd/on allume quel que soit le contenu : l'arrêt depuis Home Assistant rallume le poêle"; fail=1
+fi
+
 # Découverte Home Assistant (ha_text.h) : Home Assistant 2026.4 ne lit plus
 # object_id, l'entity_id d'une entité neuve vient de default_entity_id ; le
 # unique_id porte l'id du module (deux poêles, un seul Home Assistant) ; les
