@@ -90,6 +90,9 @@ typedef struct {
      * un module déjà en service avant ce réglage reçoit OFF au chargement. */
     uint8_t  read_only_mode;
 
+    /* Langue des noms envoyés à Home Assistant (ha_lang_t, ha_text.h). */
+    uint8_t  ha_lang;
+
 #ifdef TARGET_BLACKLABEL
     /* TotalControl 2 REST API credentials (=email + password du compte
      * user sur appapi.extraflame.it). Requis pour récupérer stove_id
