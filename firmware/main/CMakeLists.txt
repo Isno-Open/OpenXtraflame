@@ -89,6 +89,7 @@ idf_component_register(
         "stove_map.c"
         "bus_scan.c"
         "read_only.c"
+        "duct.c"
         "ha_text.c"
         "collect.c"
         "collect_run.c"

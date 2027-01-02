@@ -1,14 +1,17 @@
 <script setup lang="ts">
 // Tableau de bord : une barre d'etat avec les commandes Allumer, Eteindre, Reset alarme, puis l'etat du poele, la
 // consigne (cadran a tirer), la puissance demandee (segments, la reelle dessous), les temperatures,
-// les ventilations et les compteurs que le poele donne. Chaque commande n'est active que si le module dit qu'elle
+// les ventilations (leur mode, et la consigne d'une canalisation dont la sonde est lue) et les compteurs que le poele donne. Chaque commande n'est active que si le module dit qu'elle
 // servirait (commands de /status.json, decide par stove_plan comme a l'execution), comme le module d'origine. La
 // consigne disparait pour un type qui n'en a pas de reglable (I_CALD).
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import api from '../api/index';
 import { refresh, state, toast, failureText } from '../store';
 import { firmwareText, t, type Message } from '../i18n/index';
-import { BUTTON, DASHBOARD_HIDDEN_STORAGE_KEY, TONE, HTTP_CONFLICT, SECTION, STOVE_COMMAND, STOVE_SETTING, STOVE_STATE, TAB, type StoveCommand, type StoveSetting } from '../domain';
+import {
+  BUTTON, DASHBOARD_HIDDEN_STORAGE_KEY, FAN_MODE, FAN_TARGET, TONE, HTTP_CONFLICT, SECTION, STOVE_COMMAND, STOVE_SETTING, STOVE_STATE, TAB,
+  type Duct, type FanMode, type FanTarget, type StoveCommand, type StoveSetting,
+} from '../domain';
 import OpBadge from '#isno-ui/components/OpBadge.vue';
 import OpButton from '#isno-ui/components/OpButton.vue';
 import OpCard from '#isno-ui/components/OpCard.vue';
@@ -29,11 +32,16 @@ const fixed = (n: number | undefined, digits: number): string => (n == null ? '-
    pas envoyes, ils reprennent la valeur du poele apres un moment. La valeur du poele reste ecrite a cote. */
 const setpoint = ref(0);
 const power = ref(0);
-const editing = { setpoint: false, power: false };
+/* La consigne de chaque canalisation, choisie a cote de sa temperature (cle duct1, duct2). */
+const ductSet = ref<Record<Duct, number>>({ 1: 0, 2: 0 });
+const editing = { setpoint: false, power: false, duct1: false, duct2: false };
 /* Un numero par geste : la reponse d'un envoi ne clot la modification que si rien n'a ete touche depuis. */
-const edits = { setpoint: 0, power: 0 };
+const edits = { setpoint: 0, power: 0, duct1: 0, duct2: 0 };
+type Editable = keyof typeof editing;
+const DUCT_EDIT: Record<Duct, Editable> = { 1: 'duct1', 2: 'duct2' };
+const ductStove = (d: Duct): number | undefined => stove.value?.model?.extra[`set_can${d}`];
 const timers: Partial<Record<keyof typeof editing, ReturnType<typeof setTimeout>>> = {};
-function touch(what: keyof typeof editing): void {
+function touch(what: Editable): void {
   editing[what] = true;
   edits[what] += 1;
   clearTimeout(timers[what]);
@@ -44,6 +52,7 @@ function sync(): void {
   if (!s) return;
   if (!editing.setpoint) setpoint.value = s.setpoint;
   if (!editing.power) power.value = s.power;
+  for (const d of [1, 2] as const) if (!editing[DUCT_EDIT[d]]) ductSet.value[d] = ductStove(d) ?? 0;
 }
 watch(stove, sync, { immediate: true });
 onBeforeUnmount(() => Object.values(timers).forEach(clearTimeout));
@@ -78,11 +87,10 @@ const setPower = (v: number): void => {
 };
 const powerPending = computed(() => !!stove.value && power.value !== stove.value.power);
 
-async function send(setting: StoveSetting, value: number): Promise<void> {
-  const what = setting === STOVE_SETTING.power ? 'power' : 'setpoint';
+async function sendEdit(what: Editable, post: () => Promise<unknown>): Promise<void> {
   const sent = edits[what];
   try {
-    await api.stoveSetting(setting, value);
+    await post();
     /* Une valeur choisie pendant l'envoi reste a l'ecran, avec son delai a elle. */
     if (edits[what] === sent) {
       editing[what] = false;
@@ -91,6 +99,8 @@ async function send(setting: StoveSetting, value: number): Promise<void> {
     setTimeout(refresh, REFRESH_AFTER_SETTING_MS);
   } catch (e) { toast(t('Commande poêle refusée ({0})', failureText(e))); }
 }
+const send = (setting: StoveSetting, value: number): Promise<void> =>
+  sendEdit(setting === STOVE_SETTING.power ? 'power' : 'setpoint', () => api.stoveSetting(setting, value));
 const sendSetpoint = (): void => { if (setpointValid.value) send(STOVE_SETTING.setpoint, setpoint.value); };
 const sendPower = (): void => { if (powerValid.value) send(STOVE_SETTING.power, power.value); };
 
@@ -170,21 +180,55 @@ const chart = computed(() => {
 });
 const smokePercent = computed(() => Math.min(100, Math.max(0, ((stove.value?.t_smoke ?? 0) / SMOKE_SCALE_MAX) * 100)));
 
-/* Les ventilations du type, seulement celles que son bloc extra donne (canalisations sur la Terry Plus) ; la
-   consigne d'un canal est celle reglee, pas une mesure (aucune sonde de canal n'est lisible). */
-const FANS: readonly { fan: string; label: Message; set?: string }[] = [
-  { fan: 'fan_amb', label: 'Ambiance' },
-  { fan: 'fan_can1', label: 'Canal 1', set: 'set_can1' },
-  { fan: 'fan_can2', label: 'Canal 2', set: 'set_can2' },
+/* Les ventilations du type, seulement celles que son bloc extra donne (canalisations sur la Terry Plus). Sur un type
+   en modes, le mode se choisit comme sur la telecommande : COMFORT ou AUTO pour l'ambiante, OFF en plus pour un canal
+   (duct_fan_mode_allowed, firmware/main/duct.c). La temperature et la consigne d'un canal seulement quand sa sonde est
+   lue (t_can1, t_can2) : sans sonde la telecommande n'offre pas de consigne, la case n'en montre pas non plus. */
+const CAN_MODES = [FAN_MODE.off, FAN_MODE.comfort, FAN_MODE.auto] as const;
+const FANS: readonly { fan: string; target: FanTarget; label: Message; modes: readonly FanMode[]; duct?: Duct }[] = [
+  { fan: 'fan_amb', target: FAN_TARGET.amb, label: 'Ambiance', modes: [FAN_MODE.comfort, FAN_MODE.auto] },
+  { fan: 'fan_can1', target: FAN_TARGET.can1, label: 'Canal 1', modes: CAN_MODES, duct: 1 },
+  { fan: 'fan_can2', target: FAN_TARGET.can2, label: 'Canal 2', modes: CAN_MODES, duct: 2 },
 ];
 const fans = computed(() => {
   const m = stove.value?.model;
   if (!m) return [];
   return FANS.flatMap(f => {
-    const v = m.extra[f.fan], set = f.set === undefined ? undefined : m.extra[f.set];
-    return v === undefined ? [] : [{ key: f.fan, label: t(f.label), mode: fanText(v, m), set }];
+    const v = m.extra[f.fan];
+    if (v === undefined) return [];
+    const probe = f.duct === undefined ? undefined : m.extra[`t_can${f.duct}`];
+    /* La consigne se regle a partir de celle lue sur le poele : tant qu'elle ne l'est pas (absente du bloc), pas de
+       reglage, jamais un depart de 0 (revue Codex de la PR #68). */
+    const settable = f.duct !== undefined && probe !== undefined && m.duct_temp_max > 0 && ductStove(f.duct) !== undefined;
+    return [{
+      key: f.fan, label: t(f.label), target: f.target, value: v, text: fanText(v, m), modes: m.fan_modes ? f.modes : [],
+      duct: settable ? f.duct : undefined, probe,
+    }];
   });
 });
+async function setFanMode(target: FanTarget, mode: FanMode, current: number): Promise<void> {
+  if (readOnly.value || mode === current) return;
+  try {
+    await api.fanMode(target, mode);
+    setTimeout(refresh, REFRESH_AFTER_SETTING_MS);
+  } catch (e) { toast(t('Commande poêle refusée ({0})', failureText(e))); }
+}
+const ductValid = (d: Duct): boolean => {
+  const m = stove.value?.model, v = ductSet.value[d];
+  return !!m && !readOnly.value && Number.isInteger(v) && v >= m.duct_temp_min && v <= m.duct_temp_max;
+};
+const setDuct = (d: Duct, v: number): void => {
+  const m = stove.value?.model;
+  if (!m || readOnly.value) return;
+  ductSet.value[d] = Math.min(m.duct_temp_max, Math.max(m.duct_temp_min, v));
+  touch(DUCT_EDIT[d]);
+};
+const ductPending = (d: Duct): boolean => ductStove(d) !== undefined && ductSet.value[d] !== ductStove(d);
+/* Seule une consigne qui change part : la meme valeur reecrirait l'EEPROM pour rien. */
+const sendDuct = (d: Duct): void => {
+  const v = ductSet.value[d];
+  if (ductValid(d) && ductPending(d)) sendEdit(DUCT_EDIT[d], () => api.ductSetpoint(d, v));
+};
 /* Les pellets sont calcules des heures par niveau : un type qui ne les donne pas (toutes a 0 alors que le poele a
    tourne) n'a pas de consommation connue, la case la tait. */
 const pelletKnown = computed(() => {
@@ -331,9 +375,22 @@ const secondRow = computed(() => (['smoke', 'pellets', 'hours', 'starts'] as con
       <template #actions><svg class="ico hic" viewBox="0 0 24 24" aria-hidden="true"><path v-for="d in ICON.wind" :key="d" :d="d" /></svg></template>
       <div class="fan-list">
         <div v-for="f in fans" :key="f.key" class="fan">
-          <span class="sub">{{ f.label }}</span>
-          <OpBadge :tone="TONE.accent">{{ f.mode }}</OpBadge>
-          <span v-if="f.set !== undefined" class="sub">{{ t('consigne {0} °C', f.set) }}</span>
+          <span class="sub fan-name">{{ f.label }}</span>
+          <div v-if="f.modes.length" class="modes" role="group" :aria-label="t('Mode de la ventilation {0}', f.label)">
+            <OpChip v-for="mode in f.modes" :key="mode" :on="mode === f.value" :disabled="readOnly"
+                    @click="setFanMode(f.target, mode, f.value)">{{ fanText(mode, stove!.model!) }}</OpChip>
+          </div>
+          <OpBadge v-else :tone="TONE.accent">{{ f.text }}</OpBadge>
+          <div v-if="f.duct !== undefined" class="duct">
+            <span class="duct-temp" :title="t('Température mesurée par la sonde')">{{ fixed(f.probe, 1) }}<small>°C</small></span>
+            <OpButton small :aria-label="t('Baisser la consigne de {0}', f.label)" :disabled="readOnly || ductSet[f.duct] <= stove!.model!.duct_temp_min"
+                      @click="setDuct(f.duct, ductSet[f.duct] - 1)">−</OpButton>
+            <span class="sub" :class="{ warn: ductPending(f.duct) }">{{ t('consigne {0} °C', ductSet[f.duct]) }}</span>
+            <OpButton small :aria-label="t('Monter la consigne de {0}', f.label)" :disabled="readOnly || ductSet[f.duct] >= stove!.model!.duct_temp_max"
+                      @click="setDuct(f.duct, ductSet[f.duct] + 1)">+</OpButton>
+            <OpButton small :variant="ductPending(f.duct) ? BUTTON.primary : BUTTON.ghost" :disabled="!ductValid(f.duct) || !ductPending(f.duct)"
+                      :aria-label="t('Envoyer la consigne de {0}', f.label)" @click="sendDuct(f.duct)">✓</OpButton>
+          </div>
         </div>
       </div>
     </OpCard>
@@ -410,8 +467,13 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .second .sub{margin-top:auto}
 
 /* Ventilations */
-.fan-list{display:flex;flex-wrap:wrap;gap:12px 40px}
-.fan{display:flex;align-items:center;gap:10px}
+.fan-list{display:grid;gap:12px}
+.fan{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+.fan-name{min-width:6.5rem}
+.modes{display:flex;flex-wrap:wrap;gap:6px}
+.duct{display:flex;align-items:center;gap:8px;margin-left:auto}
+.duct-temp{font-size:1.3rem;font-weight:700;font-variant-numeric:tabular-nums}
+.duct-temp small{font-size:.85rem;font-weight:500;color:var(--muted);margin-left:2px}
 
 .customize{display:grid;justify-items:end;gap:8px}
 .choices{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}

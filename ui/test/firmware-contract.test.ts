@@ -6,7 +6,7 @@
 // echouent, au lieu d'une page qui affiche « Etat 3 » ou qui envoie un champ que plus personne ne lit.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { COLLECT_ERROR, COLLECT_SPACE, FAN_MODE, FRAME_DIR, HA_LANG, OTA_STATE, READ_ONLY_MODE, STOVE_COMMAND, STOVE_STATE, STOVE_TABLE_STATUS } from '../src/domain';
+import { COLLECT_ERROR, COLLECT_SPACE, FAN_MODE, FAN_TARGET, FRAME_DIR, HA_LANG, OTA_STATE, READ_ONLY_MODE, STOVE_COMMAND, STOVE_STATE, STOVE_TABLE_STATUS } from '../src/domain';
 import { FIRMWARE_TEXTS } from '../src/i18n/dict';
 import type { ConfigUpdate, PelletConfig } from '../src/api/types';
 import { ALARM_KEY_LABEL, MODEL_EXTRA } from '../src/model';
@@ -68,13 +68,19 @@ describe('valeurs numerotees', () => {
     for (const [key, value] of Object.entries(FAN_MODE)) expect(define(stoveMapH, `SM_FAN_MODE_${upper(key)}`), key).toBe(value);
     expect((stoveMapH.match(/\bSM_FAN_MODE_[A-Z_]+\s*=/g) ?? []).length).toBe(Object.keys(FAN_MODE).length);
   });
+  it('FAN_TARGET suit les noms de route de duct.c, et les modes ceux de duct.h', () => {
+    const names = read('duct.c').match(/names\[DUCT_FAN_COUNT\] = \{([^}]*)\}/)?.[1] ?? '';
+    expect([...names.matchAll(/"([a-z0-9]+)"/g)].map(m => m[1])).toEqual(Object.values(FAN_TARGET));
+    const ductH = read('duct.h');
+    for (const [key, value] of Object.entries(FAN_MODE)) expect(define(ductH, `DUCT_MODE_${upper(key)}`), key).toBe(value);
+  });
 });
 
 /* Le bloc model (mn_stove_extra_json) : les cles que la page nomme sont celles que le firmware ecrit, dans les deux
    sens. Une cle ajoutee au firmware sans libelle se verrait sous son nom brut ; une cle retiree laisserait un libelle
    mort. */
 describe('type de poele', () => {
-  const extraKeys = [...micronovaC.matchAll(/\bX_(?:RAW|HALF|RPM)\s*\(\s*"([a-z0-9_]+)"/g)].map(m => m[1] ?? '');
+  const extraKeys = [...micronovaC.matchAll(/\bX_(?:RAW|HALF|RPM|DUCT|VALUED)\s*\(\s*"([a-z0-9_]+)"/g)].map(m => m[1] ?? '');
   const x4 = micronovaC.match(/cJSON_AddNumberToObject\(x, "([a-z0-9_]+)"/g) ?? [];
   const firmwareExtra = new Set([...extraKeys, ...x4.map(m => m.replace(/.*"([a-z0-9_]+)"/, '$1'))]);
   it('chaque registre du bloc extra a son libelle, et chaque libelle sa cle', () => {

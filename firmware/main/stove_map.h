@@ -108,6 +108,13 @@ typedef struct {
     /* Position du brasero mobile, comme « POS PUL » de la télécommande
      * (0 = fermé) ; hors table Black Label. */
     uint16_t brazier_pos;
+    /* Sondes NTC des entrées Z1 / Z2 (canaux de ventilation 1 et 2), °C =
+     * octet / 2 ; une entrée pontée lit hors échelle (duct.h). Hors table
+     * Black Label. SM_NA = pas lue. */
+    uint16_t t_duct[2];
+    /* Bornes de la consigne d'un canal (SET_CAN1/2_TEMP) que la télécommande
+     * propose ; 0/0 = la consigne d'un canal ne se règle pas depuis le module. */
+    uint8_t duct_temp_min, duct_temp_max;
 
     /* Codes d'alarme propres au type (RAM 0x33) ; 0 = sans objet. */
     uint8_t al_sonda_h20, al_comando_coclea, al_press_min, al_sonda_boiler;

@@ -152,6 +152,10 @@
     "t_chamber_k": "0x5A",
     "t_board": "0xAD",
     "brazier_pos": "0x7D",
+    "t_duct1": "0x18",
+    "t_duct2": "0x1A",
+    "duct_temp_min": 7,
+    "duct_temp_max": 37,
     "al_porta_aperta": "0x90"
   },
   "notes": {
@@ -162,6 +166,9 @@
     "t_chamber_k": "0x5A est le thermocouple de la chambre (« sonde K courbe en chambre » de la vue éclatée) : retiré de son logement poêle éteint, il est descendu à 28 °C, remis il remonte (76). Les ventilateurs des canaux démarrent quand 0x5A dépasse 150 °C (docs/REGISTRES.md).",
     "t_board": "Température de la carte, ÷ 2 : 59 et 58 quand le menu « Stato stufa » de la télécommande affiche T.SCHEDA 29,5 puis 29 °C (2026-12-13).",
     "brazier_pos": "Position du brasero : pendant le nettoyage final elle va de 0 à 80 environ et revient à 0 une fois fermé, comme POS PUL à la télécommande (de 19 à 88 en nettoyage, 0 fermé) ; 0 poêle en marche (2026-12-13, deux nettoyages).",
+    "t_duct1": "Sonde NTC 10k sur Z1, Terry Plus 2026-12-31 : 38 à l'air (19 °C), 62 dans une bouillotte, puis redescend en refroidissant ; 251 avec Z1 pontée. La télécommande ne propose la consigne du canal 1 qu'avec la sonde branchée.",
+    "t_duct2": "Sonde sur Z2, même jour : 39 à l'air, 101 dans une bouillotte (50,5 °C) ; 223 avec Z2 pontée. 0xA8 en porte une copie (mêmes valeurs lues à une seconde d'écart), non lue.",
+    "duct_temp_min": "La télécommande règle la consigne d'un canal de 7 à 37 °C et s'arrête aux deux bouts (la table Black Label dit 6 à 38). Écrire SET_CAN1_TEMP (0x80) suffit : le poêle en recopie la valeur en 0x97 (0x9A pour le canal 2), vérifié le 2026-12-31.",
     "al_porta_aperta": "0x90 tant qu'une porte est ouverte (réservoir de pellets, porte du foyer ou tiroir à cendres : même code pour les trois, sans doute des contacts en série), 0 une fois refermée ; la télécommande affiche « CHIUDERE SERBATOIO-PORTA » (2026-12-13)."
   }
 }

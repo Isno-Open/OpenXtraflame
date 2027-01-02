@@ -130,6 +130,7 @@ typedef enum {
 
 #include "stove_map.h"
 #include "stove_command.h"
+#include "duct.h"
 
 const char *mn_stove_type_name(stove_type_t t);
 /* Type en service. TARGET_EXTERNAL : celui choisi dans la config (stove_type),
@@ -252,6 +253,12 @@ bool mn_chrono_supported(void);
 esp_err_t mn_set_setpoint(int celsius);
 /* Consigne d'un programme horaire, à l'adresse EEPROM donnée : même borne. */
 esp_err_t mn_set_chrono_setpoint(mn_ram_addr_t addr, int celsius);
+/* Mode d'une ventilation (duct.h) ; NOT_SUPPORTED si le type n'a pas de modes. */
+esp_err_t mn_set_fan_mode(duct_fan_t fan, int mode);
+/* Consigne d'une canalisation (1 ou 2), dans duct_temp_min..max ;
+ * INVALID_STATE sans sonde lue dans l'échelle. */
+bool mn_duct_probe_present(int duct);
+esp_err_t mn_set_duct_setpoint(int duct, int celsius);
 
 /* Get current RAM shadow value */
 uint8_t mn_get_ram(mn_ram_addr_t addr);

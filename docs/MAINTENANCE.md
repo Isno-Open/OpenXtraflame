@@ -151,6 +151,8 @@ Exposé MQTT :
 | `/api/collect` | POST | `{"label","client_unix"}` : lance une collecte ; `409` si un balayage tourne, `507` si 4 sont gardées, `500` si une collecte gardée est illisible |
 | `/api/collect/package` | GET | Le paquet à télécharger : toutes les collectes, avec leurs valeurs |
 | `/api/collect/delete` | POST | `{"id"}` : efface une collecte |
+| `/api/stove/fan/<amb\|can1\|can2>/<mode>` | POST | Mode d'une ventilation sur les types en modes (Terry Plus) : 0 OFF (canaux seulement), 1 COMFORT, 2 AUTO ; `400` si mal formé ou mode refusé, `409` si le type n'a pas de modes, `403` en lecture seule |
+| `/api/stove/duct_setpoint/<1\|2>/<°C>` | POST | Consigne d'une canalisation, dans les bornes du type (7 à 37 sur la Terry Plus) ; `409` sans sonde lue sur son entrée, `403` en lecture seule |
 | `/api/history/alarms` | GET | Ring buffer alarmes JSON |
 | `/api/maint/reset_service` | POST | Zéro le compteur service |
 | `/api/maint/reset_cleaning` | POST | Zéro le compteur nettoyage brasero |

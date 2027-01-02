@@ -141,18 +141,90 @@ describe('tableau de bord, selon le poele', () => {
     await app.find('button[aria-label="Baisser la consigne"]').trigger('click');  // de retour a la valeur du poele
     expect(sendSetpoint().classes()).not.toContain('primary');
   });
-  it('les ventilations du type se montrent, en mode et avec la consigne du canal', async () => {
-    const fans = () => app.findAll('.op-card').find(c => c.text().includes('Ventilations'));
+  const fans = () => app.findAll('.op-card').find(c => c.text().includes('Ventilations'));
+  const modeChip = (fan: string, mode: string) =>
+    fans()!.find(`[aria-label="Mode de la ventilation ${fan}"]`).findAll('.op-chip').find(c => c.text() === mode)!;
+  const withExtra = async (extra: Record<string, number>, more: FakeBox['stove'] = {}): Promise<void> => {
+    box.stove = { ...more, model: { ...stoveModel(), extra } };
+    await settle(5000);
+  };
+  it('les ventilations du type se montrent, chacune avec son mode choisi', async () => {
     expect(fans()?.text()).toContain('Canal 1');
-    expect(fans()?.text()).toContain('AUTO');                                  // fan_can1 2, type en modes
-    expect(fans()?.text()).not.toContain('Canal 2');                           // pas dans le bloc extra du type
-    box.stove = { model: { ...stoveModel(), extra: { fan_can1: 1, set_can1: 24 } } };
-    await settle(5000);
-    expect(fans()?.text()).toContain('COMFORT');
-    expect(fans()?.text()).toContain('consigne 24 °C');
-    box.stove = { model: { ...stoveModel(), extra: {} } };                     // aucune ventilation : la case disparait
-    await settle(5000);
+    expect(modeChip('Canal 1', 'AUTO').attributes('aria-pressed')).toBe('true');   // fan_can1 2, type en modes
+    expect(modeChip('Canal 1', 'OFF').attributes('aria-pressed')).toBe('false');
+    expect(fans()?.text()).not.toContain('Canal 2');                               // pas dans le bloc extra du type
+    await withExtra({});                                                           // aucune ventilation : la case disparait
     expect(fans()).toBeUndefined();
+    box.stove = {};
+    await settle(5000);
+  });
+  it('sans sonde lue, un canal ne montre ni temperature ni consigne', async () => {
+    await withExtra({ fan_can1: 1, set_can1: 24 });
+    expect(modeChip('Canal 1', 'COMFORT').attributes('aria-pressed')).toBe('true');
+    expect(fans()?.text()).not.toContain('24');
+    expect(fans()?.find('.duct').exists()).toBe(false);
+    box.stove = {};
+    await settle(5000);
+  });
+  it('le mode se choisit comme sur la telecommande : OFF seulement pour un canal', async () => {
+    await withExtra({ fan_amb: 2, fan_can1: 2 });
+    const amb = fans()!.find('[aria-label="Mode de la ventilation Ambiance"]').findAll('.op-chip').map(c => c.text());
+    expect(amb).toEqual(['COMFORT', 'AUTO']);
+    const sent = () => box.calls.filter(c => c.path.startsWith('/api/stove/fan/')).map(c => c.path);
+    await modeChip('Canal 1', 'AUTO').trigger('click');                            // deja choisi : rien ne part
+    expect(sent()).toEqual([]);
+    await modeChip('Canal 1', 'OFF').trigger('click');
+    await modeChip('Ambiance', 'COMFORT').trigger('click');
+    await settle(0);
+    expect(sent()).toEqual(['/api/stove/fan/can1/0', '/api/stove/fan/amb/1']);
+    box.stove = {};
+    await settle(5000);
+  });
+  it('un type en niveaux garde le niveau lu, sans choix de mode', async () => {
+    box.stove = { model: { ...stoveModel(), fan_modes: false, extra: { fan_amb: 3 } } };
+    await settle(5000);
+    expect(fans()?.findAll('.op-chip')).toHaveLength(0);
+    expect(fans()?.find('.op-badge').exists()).toBe(true);
+    box.stove = {};
+    await settle(5000);
+  });
+  it('avec sa sonde lue, un canal montre sa temperature et regle sa consigne dans les bornes du type', async () => {
+    await withExtra({ fan_can2: 2, set_can2: 36, t_can2: 19.5 });
+    expect(fans()?.find('.duct-temp').text()).toBe('19.5°C');
+    expect(fans()?.text()).toContain('consigne 36 °C');
+    const plus = () => fans()!.find('button[aria-label="Monter la consigne de Canal 2"]');
+    const send = () => fans()!.find('button[aria-label="Envoyer la consigne de Canal 2"]');
+    expect(send().classes()).not.toContain('primary');
+    expect(send().attributes('disabled')).toBeDefined();                          // rien de neuf : rien a reecrire
+    await plus().trigger('click');                                                 // 37, la borne du type
+    expect(plus().attributes('disabled')).toBeDefined();
+    expect(send().classes()).toContain('primary');
+    await send().trigger('click');
+    await settle(0);
+    expect(posted('/api/stove/duct_setpoint/2/37')).toHaveLength(1);
+    await fans()!.find('button[aria-label="Baisser la consigne de Canal 2"]').trigger('click');
+    box.stove = {};
+    await settle(70 * 1000);                                                       // le choix non envoye reprend la valeur du poele
+  });
+  it('une consigne de canal pas encore lue ne se regle pas a partir de 0', async () => {
+    await withExtra({ fan_can2: 2, t_can2: 19.5 });                               // sonde lue, consigne pas encore
+    expect(fans()?.find('.duct').exists()).toBe(false);
+    expect(fans()?.text()).not.toContain('consigne 0');
+    box.stove = {};
+    await settle(5000);
+  });
+  it('une sonde lue sur un type sans consigne de canal reglable ne donne pas de reglage', async () => {
+    box.stove = { model: { ...stoveModel(), duct_temp_max: 0, extra: { fan_can2: 2, set_can2: 30, t_can2: 19.5 } } };
+    await settle(5000);
+    expect(fans()?.find('.duct').exists()).toBe(false);
+    box.stove = {};
+    await settle(5000);
+  });
+  it('en lecture seule, ni mode ni consigne de canal ne partent', async () => {
+    await withExtra({ fan_can2: 2, set_can2: 30, t_can2: 19.5 }, { read_only: true });
+    expect(modeChip('Canal 2', 'OFF').attributes('disabled')).toBeDefined();
+    for (const label of ['Monter la consigne de Canal 2', 'Baisser la consigne de Canal 2', 'Envoyer la consigne de Canal 2'])
+      expect(fans()!.find(`button[aria-label="${label}"]`).attributes('disabled'), label).toBeDefined();
     box.stove = {};
     await settle(5000);
   });

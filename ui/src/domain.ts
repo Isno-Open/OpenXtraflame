@@ -64,6 +64,12 @@ export type StoveState = ValueOf<typeof STOVE_STATE>;
 /* Ventilation en MODE, sur les types ou fan_modes est vrai (Terry Plus) : SM_FAN_MODE_* de firmware/main/stove_map.h. */
 export const FAN_MODE = { off: 0, comfort: 1, auto: 2 } as const;
 export type FanMode = ValueOf<typeof FAN_MODE>;
+/* Les ventilations dont le module ecrit le mode, par leur nom de route (/api/stove/fan/<nom>/<mode>) : les noms de
+   duct_fan_from_name, firmware/main/duct.c. */
+export const FAN_TARGET = { amb: 'amb', can1: 'can1', can2: 'can2' } as const;
+export type FanTarget = ValueOf<typeof FAN_TARGET>;
+/* Les canalisations dont la consigne se regle (/api/stove/duct_setpoint/<1|2>/<°C>), quand leur sonde est lue. */
+export type Duct = 1 | 2;
 
 /* Ce qui fonde les adresses d'un type de poele (champ status) : les valeurs de `status` dans
    stoves/stove.schema.json, que le firmware rend telles quelles (stove_map_status_name). */

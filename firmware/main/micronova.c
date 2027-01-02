@@ -27,6 +27,7 @@
 #include "stove_command.h"
 #include "bus_scan.h"
 #include "read_only.h"
+#include "duct.h"
 #include "config_nvs.h"
 #include "hardware_config.h"
 #include "alarm_history.h"
@@ -217,6 +218,15 @@ static bool mn_enqueue_write(uint16_t addr, uint8_t value);
  * celles qui mettent une écriture en file y touchent sans verrou, et une
  * écriture d'octet ne peut pas effacer le drapeau d'une adresse voisine. */
 static volatile uint8_t mn_ram_known_flag[MN_RAM_MAX];
+/* Adresses dont la mémoire tient une vraie valeur : lue au moins une fois,
+ * ou écrite (la valeur voulue). Au démarrage, aucune : le zéro de la mémoire
+ * n'est pas une valeur du poêle, et la page n'en fait pas un réglage de
+ * départ (revue Codex de la PR #68). Un bit par adresse, jamais remis à zéro,
+ * changé seulement sous write_q_lock (la lecture, dans sa section critique). */
+static uint8_t mn_ram_valued[MN_RAM_MAX / 8];
+static portMUX_TYPE write_q_lock;   /* défini plus bas, avec la file d'écriture */
+static inline void mn_ram_mark_valued(uint16_t a) { if (a < MN_RAM_MAX) mn_ram_valued[a >> 3] |= (uint8_t)(1u << (a & 7)); }
+static inline bool mn_ram_has_value(uint16_t a) { return a < MN_RAM_MAX && ((mn_ram_valued[a >> 3] >> (a & 7)) & 1u); }
 
 /* Écritures encore en file, par adresse (compté sous write_q_lock : +1 à
  * l'entrée, -1 quand la tâche du bus la prend). Tant qu'il en reste une, une
@@ -235,12 +245,20 @@ esp_err_t mn_write_register(mn_ram_addr_t addr, uint8_t value)
         ESP_LOGW(TAG, "write queue full, dropped [0x%02x] = 0x%02x", addr, value);
         return ESP_ERR_NO_MEM;   /* jamais un succès pour une écriture perdue */
     }
-    mn_set_ram(addr, value);
+    const bool stored = mn_set_ram(addr, value) == ESP_OK;
     /* La mémoire tient maintenant la valeur VOULUE, pas une lecture : si
      * l'écriture échoue sur le bus (pas de réponse), un nouvel envoi de la
      * même valeur doit repartir au lieu d'être sauté comme « inchangé »
      * (relecture de la PR #22). La prochaine lecture réussie la confirme. */
     mn_ram_known_flag[addr] = 0;
+    /* Une vraie valeur, si elle est bien en mémoire (mn_set_ram peut échouer,
+     * mutex pris). Sous le verrou de la file, comme la lecture qui marque
+     * aussi : un bit par adresse, un octet partagé entre tâches. */
+    if (stored) {
+        taskENTER_CRITICAL(&write_q_lock);
+        mn_ram_mark_valued(addr);
+        taskEXIT_CRITICAL(&write_q_lock);
+    }
     ESP_LOGI(TAG, "queued write [0x%02x] = 0x%02x", addr, value);
     return ESP_OK;
 }
@@ -384,6 +402,56 @@ esp_err_t mn_set_setpoint(int celsius)
     const stove_map_t *m = mn_stove_map();
     if (!mn_setpoint_settable()) return ESP_ERR_NOT_SUPPORTED;
     return mn_write_bounded((mn_ram_addr_t)m->set_amb, celsius, m->amb_min, m->amb_max);
+}
+
+/* Les valeurs écrites dans TANG_VEL / CAN1_VEL / CAN2_VEL sont celles de duct.h. */
+_Static_assert((int)SM_FAN_MODE_OFF == (int)DUCT_MODE_OFF, "SM_FAN_MODE_OFF");
+_Static_assert((int)SM_FAN_MODE_COMFORT == (int)DUCT_MODE_COMFORT, "SM_FAN_MODE_COMFORT");
+_Static_assert((int)SM_FAN_MODE_AUTO == (int)DUCT_MODE_AUTO, "SM_FAN_MODE_AUTO");
+
+/* Un réglage EEPROM des ventilations et canalisations : seulement s'il change
+ * (duct_write_needed), la lecture seule refusée comme pour toute écriture. */
+static esp_err_t mn_write_setting(mn_ram_addr_t addr, uint8_t value)
+{
+    if (mn_read_only()) return ESP_ERR_NOT_ALLOWED;
+    if (!duct_write_needed(mn_ram_known(addr), mn_get_ram(addr), value)) return ESP_OK;
+    return mn_write_register(addr, value);
+}
+
+esp_err_t mn_set_fan_mode(duct_fan_t fan, int mode)
+{
+    const stove_map_t *m = mn_stove_map();
+    if (!m->fan_modes) return ESP_ERR_NOT_SUPPORTED;
+    uint16_t addr = fan == DUCT_FAN_AMB  ? m->tang_vel
+                  : fan == DUCT_FAN_CAN1 ? m->can1_vel
+                  : fan == DUCT_FAN_CAN2 ? m->can2_vel : SM_NA;
+    if (addr == SM_NA) return ESP_ERR_NOT_SUPPORTED;
+    if (!duct_fan_mode_allowed(fan, mode)) return ESP_ERR_INVALID_ARG;
+    return mn_write_setting((mn_ram_addr_t)addr, (uint8_t)mode);
+}
+
+/* Vrai si la sonde de la canalisation (1 ou 2) a été lue et répond dans
+ * l'échelle : sans sonde la télécommande n'offre pas non plus la consigne. */
+bool mn_duct_probe_present(int duct)
+{
+    if (duct < 1 || duct > 2) return false;
+    uint16_t addr = mn_stove_map()->t_duct[duct - 1];
+    if (addr == SM_NA || !mn_ram_known((mn_ram_addr_t)addr)) return false;
+    return duct_probe_present(mn_get_ram((mn_ram_addr_t)addr));
+}
+
+esp_err_t mn_set_duct_setpoint(int duct, int celsius)
+{
+    const stove_map_t *m = mn_stove_map();
+    if (duct < 1 || duct > 2) return ESP_ERR_INVALID_ARG;
+    uint16_t addr = duct == 1 ? m->can1_temp : m->can2_temp;
+    if (m->duct_temp_max == 0 || addr == SM_NA) return ESP_ERR_NOT_SUPPORTED;
+    if (!mn_duct_probe_present(duct)) return ESP_ERR_INVALID_STATE;
+    if (celsius < m->duct_temp_min || celsius > m->duct_temp_max) {
+        ESP_LOGW(TAG, "refused duct setpoint %d, outside %d..%d", celsius, m->duct_temp_min, m->duct_temp_max);
+        return ESP_ERR_INVALID_ARG;
+    }
+    return mn_write_setting((mn_ram_addr_t)addr, (uint8_t)celsius);
 }
 
 esp_err_t mn_set_chrono_setpoint(mn_ram_addr_t addr, int celsius)
@@ -746,6 +814,8 @@ static void build_poll_lists(stove_type_t t)
     poll_list_add(m->t_camera);
     poll_list_add(m->t_chamber_k);
     poll_list_add(m->t_board);
+    poll_list_add(m->t_duct[0]);
+    poll_list_add(m->t_duct[1]);
     poll_list_add(m->fumes_fan);
     poll_list_add(m->t_puffer_sup);
     poll_list_add(m->t_puffer_inf);
@@ -1076,7 +1146,7 @@ static bool mn_do_transaction(uint8_t cmd, uint16_t reg_addr, uint8_t value_to_w
         taskENTER_CRITICAL(&write_q_lock);
         if (!is_write && mn_write_pending[reg_addr] != 0) { superseded = true; state_reg = false; }
         if (state_reg && cksum_ok) mn_state_read = true;
-        mn_ram_known_flag[reg_addr] = (!is_write && cksum_ok && !superseded && stored) ? 1 : 0;
+        mn_ram_known_flag[reg_addr] = (!is_write && cksum_ok && !superseded && stored) ? 1 : 0; if (mn_ram_known_flag[reg_addr]) mn_ram_mark_valued(reg_addr);
         taskEXIT_CRITICAL(&write_q_lock);
     }
     mn_debug_push(MN_DIR_TX_REPLY, addr, is_write ? value_to_write : value);
@@ -2073,6 +2143,8 @@ char *mn_stove_extra_json(void)
     cJSON_AddNumberToObject(o, "amb_max",  m->amb_max);
     cJSON_AddNumberToObject(o, "temp_min", m->temp_min);
     cJSON_AddNumberToObject(o, "temp_max", m->temp_max);
+    cJSON_AddNumberToObject(o, "duct_temp_min", m->duct_temp_min);
+    cJSON_AddNumberToObject(o, "duct_temp_max", m->duct_temp_max);
 
     cJSON *x = cJSON_CreateObject();
     /* mn_mutex est NULL en safe mode (tâche bus non démarrée). */
@@ -2096,11 +2168,24 @@ char *mn_stove_extra_json(void)
         X_RAW ("t_return_raw",   m->t_h2o_rit);
         X_RAW ("set_water",      m->set_temp);
         X_RAW ("fan_amb_enable", m->tang_enable);
-        X_RAW ("fan_amb",        m->tang_vel);
-        X_RAW ("fan_can1",       m->can1_vel);
-        X_RAW ("fan_can2",       m->can2_vel);
-        X_RAW ("set_can1",       m->can1_temp);
-        X_RAW ("set_can2",       m->can2_temp);
+        /* Ce que la page règle (mode, consigne de canalisation) : rendu
+         * seulement une fois lu ou écrit, jamais le zéro du démarrage. */
+#define X_VALUED(key, addr) do { const uint16_t a_ = (addr); \
+            if (a_ != SM_NA && mn_ram_has_value(a_)) cJSON_AddNumberToObject(x, key, mn_ram_shadow[a_]); } while (0)
+        X_VALUED("fan_amb",      m->tang_vel);
+        X_VALUED("fan_can1",     m->can1_vel);
+        X_VALUED("fan_can2",     m->can2_vel);
+        X_VALUED("set_can1",     m->can1_temp);
+        X_VALUED("set_can2",     m->can2_temp);
+#undef X_VALUED
+        /* Sonde de canalisation : rendue seulement lue et dans l'échelle
+         * (entrée pontée ou libre = hors échelle, pas une température). */
+#define X_DUCT(key, addr) do { const uint16_t a_ = (addr); \
+            if (a_ != SM_NA && a_ < MN_RAM_MAX && mn_ram_known_flag[a_] && duct_probe_present(mn_ram_shadow[a_])) \
+                cJSON_AddNumberToObject(x, key, mn_ram_shadow[a_] / 2.0); } while (0)
+        X_DUCT("t_can1",         m->t_duct[0]);
+        X_DUCT("t_can2",         m->t_duct[1]);
+#undef X_DUCT
         X_RAW ("chrono_master",  m->chrono_enable);
         X_RAW ("checkpellet",    m->checkpellet);
         /* tr/min = octet × 10 + offset ; octet 0 = extracteur arrêté (0, pas l'offset). */
